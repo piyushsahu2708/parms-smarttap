@@ -1,0 +1,114 @@
+from django.shortcuts import get_object_or_404, redirect
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
+from rest_framework.response import Response
+
+from .models import CardSlot, Shop, TapEvent
+from .serializers import ShopSerializer
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_hub(request, code):
+    slot = get_object_or_404(CardSlot, code__iexact=code)
+    shop = getattr(slot, 'shop', None)
+    if not shop or shop.status != 'active':
+        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
+
+    TapEvent.objects.create(shop=shop, event_type='hub_view')
+    return Response(ShopSerializer(shop).data)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_review_redirect(request, code):
+    slot = get_object_or_404(CardSlot, code__iexact=code)
+    shop = getattr(slot, 'shop', None)
+    if not shop or shop.status != 'active' or not shop.google_review_url:
+        return Response({'detail': 'Review link not available.'}, status=status.HTTP_404_NOT_FOUND)
+
+    TapEvent.objects.create(shop=shop, event_type='review_click')
+    return redirect(shop.google_review_url)
+
+
+@api_view(['GET', 'PATCH'])
+@permission_classes([IsAuthenticated])
+def owner_shop_view(request):
+    shop = getattr(request.user, 'shop', None)
+    if not shop:
+        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if request.method == 'GET':
+        return Response(ShopSerializer(shop).data)
+
+    if shop.review_url_locked and 'google_review_url' in request.data:
+        incoming = (request.data.get('google_review_url') or '').strip()
+        if incoming != (shop.google_review_url or '').strip():
+            return Response(
+                {'detail': 'Google Review URL is locked by Parms Admin.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+    serializer = ShopSerializer(shop, data=request.data, partial=True)
+    if serializer.is_valid():
+        serializer.save()
+        return Response(serializer.data)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_shop_list(request):
+    shops = Shop.objects.select_related('card_slot').order_by('-created_at')
+    return Response(ShopSerializer(shops, many=True).data)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_approve_shop(request, shop_id):
+    shop = get_object_or_404(Shop, id=shop_id)
+    card_code = (
+        request.data.get('card_code')
+        or request.data.get('slot_code')
+        or ''
+    ).strip().lower()
+    if not card_code:
+        return Response({'detail': 'card_code is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    slot, _ = CardSlot.objects.get_or_create(code=card_code)
+    existing_shop = getattr(slot, 'shop', None)
+    if existing_shop and existing_shop.id != shop.id:
+        return Response({'detail': f'Slot {card_code} is already assigned.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    old_slot = shop.card_slot
+    shop.card_slot = slot
+    shop.status = 'active'
+    shop.save()
+
+    slot.is_assigned = True
+    slot.save()
+
+    if old_slot and old_slot.id != slot.id and not getattr(old_slot, 'shop', None):
+        old_slot.is_assigned = False
+        old_slot.save()
+
+    return Response(ShopSerializer(shop).data)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_switch_plan(request, shop_id):
+    shop = get_object_or_404(Shop, id=shop_id)
+    shop.plan_tier = 'growth' if shop.plan_tier == 'starter' else 'starter'
+    shop.save()
+    return Response(ShopSerializer(shop).data)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_toggle_review_lock(request, shop_id):
+    shop = get_object_or_404(Shop, id=shop_id)
+    shop.review_url_locked = not shop.review_url_locked
+    shop.save()
+    return Response(ShopSerializer(shop).data)

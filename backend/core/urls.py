@@ -1,0 +1,12 @@
+from django.urls import path
+from . import views
+
+urlpatterns = [
+    path('hub/<str:code>/', views.public_hub),
+    path('hub/<str:code>/review/', views.public_review_redirect),
+    path('owner/shop/', views.owner_shop_view),
+    path('admin/shops/', views.admin_shop_list),
+    path('admin/shops/<int:shop_id>/approve/', views.admin_approve_shop),
+    path('admin/shops/<int:shop_id>/switch-plan/', views.admin_switch_plan),
+    path('admin/shops/<int:shop_id>/toggle-review-lock/', views.admin_toggle_review_lock),
+]
