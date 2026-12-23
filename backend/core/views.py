@@ -1,5 +1,10 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
@@ -19,10 +24,87 @@ def _get_shop_owner(shop):
     return None
 
 
+def _frontend_base_url():
+    return getattr(settings, 'FRONTEND_URL', 'https://parms-smarttap.vercel.app').rstrip('/')
+
+
 @api_view(['GET', 'HEAD'])
 @permission_classes([AllowAny])
 def health_check(request):
     return Response({'status': 'ok'}, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def password_reset_request(request):
+    identifier = (request.data.get('email') or request.data.get('identifier') or '').strip()
+    if not identifier:
+        return Response(
+            {'detail': 'Please enter your registered email or username.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user = User.objects.filter(email__iexact=identifier).first()
+    if not user:
+        user = User.objects.filter(username__iexact=identifier).first()
+
+    if user and user.email:
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        reset_link = f"{_frontend_base_url()}/reset-password/{uid}/{token}"
+
+        send_mail(
+            subject='Parms SmartTap — Reset Your Password',
+            message=(
+                f'Hi {user.username},\n\n'
+                f'Use the link below to reset your Parms SmartTap password:\n'
+                f'{reset_link}\n\n'
+                f'If you did not request this, you can safely ignore this email.\n\n'
+                f'— Parms Group Company'
+            ),
+            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None) or settings.EMAIL_HOST_USER,
+            recipient_list=[user.email],
+            fail_silently=False,
+        )
+
+    return Response(
+        {'detail': 'If an account with that email exists, a password reset link has been sent.'},
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def password_reset_confirm(request):
+    uid = (request.data.get('uid') or '').strip()
+    token = (request.data.get('token') or '').strip()
+    new_password = request.data.get('new_password') or ''
+
+    if not uid or not token or len(new_password) < 6:
+        return Response(
+            {'detail': 'Invalid request or password must be at least 6 characters.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        user_id = force_str(urlsafe_base64_decode(uid))
+        user = User.objects.get(pk=user_id)
+    except Exception:
+        return Response({'detail': 'Invalid reset link.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if not default_token_generator.check_token(user, token):
+        return Response(
+            {'detail': 'This reset link is invalid or has expired.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user.set_password(new_password)
+    user.save(update_fields=['password'])
+
+    return Response(
+        {'detail': 'Password updated successfully. You can now sign in.'},
+        status=status.HTTP_200_OK,
+    )
 
 
 @api_view(['POST'])
@@ -111,7 +193,7 @@ def public_review_redirect(request, code):
     if shop.google_review_url:
         return redirect(shop.google_review_url)
 
-    return redirect(f'https://parms-smarttap.vercel.app/s/{slot.code}')
+    return redirect(f'{_frontend_base_url()}/s/{slot.code}')
 
 
 @api_view(['GET', 'PATCH'])

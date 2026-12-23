@@ -3,6 +3,8 @@ from . import views
 
 urlpatterns = [
     path('health/', views.health_check),
+    path('password-reset/', views.password_reset_request),
+    path('password-reset/confirm/', views.password_reset_confirm),
     path('hub/<str:code>/', views.public_hub),
     path('hub/<str:code>/review/', views.public_review_redirect),
     path('shops/request/', views.shop_request_view),

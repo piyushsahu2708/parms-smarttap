@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 
 const PublicHub = lazy(() => import('./pages/PublicHub'));
 const Login = lazy(() => import('./pages/Login'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const RequestAccount = lazy(() => import('./pages/RequestAccount'));
 const OwnerDashboard = lazy(() => import('./pages/OwnerDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
@@ -47,6 +49,8 @@ export default function App() {
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/s/:code" element={<PublicHub />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
             <Route path="/request" element={<RequestAccount />} />
             <Route path="/app/*" element={<OwnerDashboard />} />
             <Route path="/admin/*" element={<AdminDashboard />} />
