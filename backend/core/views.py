@@ -11,6 +11,14 @@ from .serializers import ShopSerializer
 User = get_user_model()
 
 
+def _get_shop_owner(shop):
+    for attr in ('owner', 'user'):
+        user = getattr(shop, attr, None)
+        if user is not None:
+            return user
+    return None
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def shop_request_view(request):
@@ -149,6 +157,11 @@ def admin_approve_shop(request, shop_id):
     shop.card_slot = slot
     shop.status = 'active'
     shop.save()
+
+    owner = _get_shop_owner(shop)
+    if owner and not owner.is_active:
+        owner.is_active = True
+        owner.save(update_fields=['is_active'])
 
     slot.is_assigned = True
     slot.save()
