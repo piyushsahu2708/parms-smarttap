@@ -235,7 +235,7 @@ export default function PublicHub() {
         className="mx-auto max-w-md overflow-hidden rounded-[28px] border border-[#C9A23F]/55 shadow-2xl"
         style={{
           backgroundImage:
-            "linear-gradient(180deg, rgba(5,22,15,0.52) 0%, rgba(5,18,12,0.74) 55%, rgba(4,13,9,0.92) 100%), url('/hub-bg.jpg')",
+            "linear-gradient(180deg, rgba(5,22,15,0.52) 0%, rgba(5,18,12,0.74) 55%, rgba(4,13,9,0.92) 100%), url('/hub-bg.png')",
           backgroundSize: 'cover',
           backgroundPosition: 'center top',
           backgroundRepeat: 'no-repeat',
