@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ParmsLogoMark from './ParmsLogoMark';
 
 export default function SplashBurst({
@@ -8,6 +8,8 @@ export default function SplashBurst({
   onDone,
 }) {
   const storageKey = 'parms_splash_seen_v1';
+  const timersRef = useRef([]);
+
   const [phase, setPhase] = useState(() => {
     if (!oncePerSession) return 'idle';
     try {
@@ -20,14 +22,18 @@ export default function SplashBurst({
   useEffect(() => {
     if (phase === 'done') {
       onDone?.();
-      return;
     }
+    return () => {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+    };
+  }, [phase, onDone]);
 
-    // 1. Pehle layers dheere-dheere bahar nikalna shuru hongi
-    const expandTimer = window.setTimeout(() => setPhase('expand'), 150);
-    // 2. Phir center logo + saari layers burst/fade out hongi
-    const burstTimer = window.setTimeout(() => setPhase('burst'), 1500);
-    // 3. Login screen smoothly open
+  const handleTap = () => {
+    if (phase !== 'idle') return;
+    setPhase('expand');
+
+    const burstTimer = window.setTimeout(() => setPhase('burst'), 1200);
     const doneTimer = window.setTimeout(() => {
       try {
         if (oncePerSession) sessionStorage.setItem(storageKey, '1');
@@ -35,15 +41,10 @@ export default function SplashBurst({
         // ignore storage errors
       }
       setPhase('done');
-      onDone?.();
-    }, 2300);
+    }, 2000);
 
-    return () => {
-      window.clearTimeout(expandTimer);
-      window.clearTimeout(burstTimer);
-      window.clearTimeout(doneTimer);
-    };
-  }, [phase, oncePerSession, onDone]);
+    timersRef.current = [burstTimer, doneTimer];
+  };
 
   if (phase === 'done') return null;
 
@@ -52,8 +53,14 @@ export default function SplashBurst({
 
   return (
     <div
-      aria-hidden="true"
-      className={`fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#040b16] transition-opacity duration-500 ease-out ${
+      onClick={handleTap}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') handleTap();
+      }}
+      aria-label="Tap Parms logo to enter login"
+      className={`fixed inset-0 z-50 flex cursor-pointer select-none items-center justify-center overflow-hidden bg-[#040b16] transition-opacity duration-500 ease-out ${
         isBurst ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -108,12 +115,21 @@ export default function SplashBurst({
       {/* Center Logo */}
       <div
         className={`relative z-10 flex flex-col items-center gap-3 transition-all duration-700 ease-out ${
-          isBurst ? 'scale-[1.9] opacity-0' : 'scale-100 opacity-100'
+          isBurst
+            ? 'scale-[1.9] opacity-0'
+            : isExpanded
+              ? 'scale-105 opacity-100'
+              : 'scale-100 opacity-100 active:scale-95'
         }`}
       >
-        <div className="flex h-28 w-28 items-center justify-center rounded-3xl border border-[#D4A72C]/50 bg-[#07152b] shadow-2xl shadow-[#0F4C9C]/50">
+        <div
+          className={`flex h-28 w-28 items-center justify-center rounded-3xl border border-[#D4A72C]/50 bg-[#07152b] shadow-2xl shadow-[#0F4C9C]/50 ${
+            phase === 'idle' ? 'animate-pulse' : ''
+          }`}
+        >
           <ParmsLogoMark className="h-20 w-20" />
         </div>
+
         <div className="text-center">
           <div className="text-lg font-extrabold tracking-[0.22em] text-white">
             {brandName}
@@ -121,6 +137,11 @@ export default function SplashBurst({
           <div className="text-[10px] font-semibold tracking-[0.18em] text-[#D4A72C]">
             {subLabel}
           </div>
+          {phase === 'idle' && (
+            <div className="mt-4 text-xs tracking-widest uppercase text-slate-400">
+              Tap to enter
+            </div>
+          )}
         </div>
       </div>
     </div>
