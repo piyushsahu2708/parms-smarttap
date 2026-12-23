@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import ParmsLogoMark from './ParmsLogoMark';
 
 export default function SplashBurst({
@@ -8,7 +8,6 @@ export default function SplashBurst({
   onDone,
 }) {
   const storageKey = 'parms_splash_seen_v1';
-  const timersRef = useRef([]);
 
   const [phase, setPhase] = useState(() => {
     if (!oncePerSession) return 'idle';
@@ -20,30 +19,31 @@ export default function SplashBurst({
   });
 
   useEffect(() => {
+    if (phase === 'expand') {
+      const t = window.setTimeout(() => setPhase('burst'), 1100);
+      return () => window.clearTimeout(t);
+    }
+
+    if (phase === 'burst') {
+      const t = window.setTimeout(() => {
+        try {
+          if (oncePerSession) sessionStorage.setItem(storageKey, '1');
+        } catch {
+          // ignore storage errors
+        }
+        setPhase('done');
+      }, 800);
+      return () => window.clearTimeout(t);
+    }
+
     if (phase === 'done') {
       onDone?.();
     }
-    return () => {
-      timersRef.current.forEach((id) => window.clearTimeout(id));
-      timersRef.current = [];
-    };
-  }, [phase, onDone]);
+  }, [phase, oncePerSession, onDone]);
 
   const handleTap = () => {
     if (phase !== 'idle') return;
     setPhase('expand');
-
-    const burstTimer = window.setTimeout(() => setPhase('burst'), 1200);
-    const doneTimer = window.setTimeout(() => {
-      try {
-        if (oncePerSession) sessionStorage.setItem(storageKey, '1');
-      } catch {
-        // ignore storage errors
-      }
-      setPhase('done');
-    }, 2000);
-
-    timersRef.current = [burstTimer, doneTimer];
   };
 
   if (phase === 'done') return null;
