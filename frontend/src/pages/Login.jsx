@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api';
 import SplashBurst from '../components/SplashBurst';
@@ -18,31 +18,26 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const splashDoneHandled = useRef(false);
 
-  // Already logged-in user ko seedha dashboard bhejo
-  useEffect(() => {
+  const handleSplashDone = useCallback(async () => {
+    if (splashDoneHandled.current) return;
+    splashDoneHandled.current = true;
+
     const token = localStorage.getItem('parms_access_token');
     if (!token) return;
 
-    let active = true;
-    const checkSession = async () => {
-      try {
-        await api.get(resolveAuthPath('/admin/shops/'));
-        if (active) navigate('/admin', { replace: true });
-      } catch (err) {
-        if (!active) return;
-        if (err?.response?.status === 401) {
-          localStorage.removeItem('parms_access_token');
-          localStorage.removeItem('parms_refresh_token');
-        } else {
-          navigate('/app', { replace: true });
-        }
+    try {
+      await api.get(resolveAuthPath('/admin/shops/'));
+      navigate('/admin', { replace: true });
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        localStorage.removeItem('parms_access_token');
+        localStorage.removeItem('parms_refresh_token');
+        return;
       }
-    };
-    checkSession();
-    return () => {
-      active = false;
-    };
+      navigate('/app', { replace: true });
+    }
   }, [navigate]);
 
   const handleSubmit = async (e) => {
@@ -101,7 +96,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
-      <SplashBurst oncePerSession={true} />
+      <SplashBurst oncePerSession={false} onDone={handleSplashDone} />
 
       <form
         onSubmit={handleSubmit}
