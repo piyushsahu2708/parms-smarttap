@@ -14,6 +14,7 @@ export default function RequestAccount() {
     category: 'Restaurant / Cafe',
   });
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const handleChange = (e) => {
@@ -24,37 +25,25 @@ export default function RequestAccount() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setSuccess('');
     setSubmitting(true);
 
-    const endpoints = [
-      '/shops/request/',
-      '/auth/request-shop/',
-      '/shop-requests/',
-      '/requests/',
-    ];
-
     try {
-      let lastErr = null;
-      for (const path of endpoints) {
-        try {
-          await api.post(path, form);
-          navigate('/login');
-          return;
-        } catch (err) {
-          lastErr = err;
-          if (err?.response?.status !== 404) {
-            throw err;
-          }
-        }
-      }
-      throw lastErr;
+      await api.post('/shops/request/', {
+        ...form,
+        shop_name: form.shop_name.trim(),
+        phone: form.phone.trim(),
+        city: form.city.trim(),
+        email: form.email.trim(),
+        username: form.username.trim(),
+      });
+      setSuccess('Request submitted! Admin approval ke baad login kar sakte ho.');
+      setTimeout(() => navigate('/login'), 1200);
     } catch (err) {
       const status = err?.response?.status;
       const data = err?.response?.data;
-      const failedUrl = err?.config?.url || '';
-
       if (typeof data === 'string' && data.includes('<!doctype html>')) {
-        setError(`Error ${status || 404} on ${failedUrl}: Backend route not found.`);
+        setError(`Error ${status || 404}: /api/shops/request/ backend par nahi mila.`);
       } else {
         setError(
           data?.detail ||
@@ -75,6 +64,7 @@ export default function RequestAccount() {
       >
         <h1 className="text-xl font-bold text-white">Request Shop Account</h1>
         {error && <p className="text-sm text-rose-400 break-words">{error}</p>}
+        {success && <p className="text-sm text-emerald-400">{success}</p>}
 
         <input
           name="shop_name"

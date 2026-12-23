@@ -4,6 +4,7 @@ from . import views
 urlpatterns = [
     path('hub/<str:code>/', views.public_hub),
     path('hub/<str:code>/review/', views.public_review_redirect),
+    path('shops/request/', views.shop_request_view),
     path('owner/shop/', views.owner_shop_view),
     path('admin/shops/', views.admin_shop_list),
     path('admin/shops/<int:shop_id>/approve/', views.admin_approve_shop),

@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.shortcuts import get_object_or_404, redirect
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -6,6 +7,69 @@ from rest_framework.response import Response
 
 from .models import CardSlot, Shop, TapEvent
 from .serializers import ShopSerializer
+
+User = get_user_model()
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def shop_request_view(request):
+    data = request.data
+    shop_name = (data.get('shop_name') or '').strip()
+    username = (data.get('username') or '').strip()
+    password = data.get('password') or ''
+    email = (data.get('email') or '').strip()
+    phone = (data.get('phone') or '').strip()
+    city = (data.get('city') or '').strip()
+    category = (data.get('category') or '').strip()
+
+    if not shop_name or not username or not password:
+        return Response(
+            {'detail': 'shop_name, username, and password are required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if User.objects.filter(username=username).exists():
+        return Response(
+            {'detail': 'Username already exists.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user = User.objects.create_user(
+        username=username,
+        email=email,
+        password=password,
+        is_active=False,
+    )
+
+    shop_fields = {f.name for f in Shop._meta.get_fields()}
+    shop_kwargs = {}
+
+    if 'name' in shop_fields:
+        shop_kwargs['name'] = shop_name
+    elif 'shop_name' in shop_fields:
+        shop_kwargs['shop_name'] = shop_name
+
+    if 'owner' in shop_fields:
+        shop_kwargs['owner'] = user
+    elif 'user' in shop_fields:
+        shop_kwargs['user'] = user
+
+    if 'phone' in shop_fields:
+        shop_kwargs['phone'] = phone
+    if 'city' in shop_fields:
+        shop_kwargs['city'] = city
+    if 'category' in shop_fields:
+        shop_kwargs['category'] = category
+    if 'status' in shop_fields:
+        shop_kwargs['status'] = 'pending'
+
+    shop = Shop.objects.create(**shop_kwargs)
+
+    return Response(
+        {'id': shop.id, 'detail': 'Shop request submitted for approval.'},
+        status=status.HTTP_201_CREATED,
+    )
 
 
 @api_view(['GET'])
