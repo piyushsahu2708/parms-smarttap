@@ -1,8 +1,17 @@
 const CACHE_NAME = 'parms-smarttap-v1';
+const PRECACHE_URLS = ['/', '/index.html'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/index.html']))
+    caches.open(CACHE_NAME).then(async (cache) => {
+      for (const url of PRECACHE_URLS) {
+        try {
+          await cache.add(url);
+        } catch {
+          // Ignore individual precache failures so install never blocks
+        }
+      }
+    })
   );
   self.skipWaiting();
 });

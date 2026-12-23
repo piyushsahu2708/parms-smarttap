@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Lock, Unlock } from 'lucide-react';
+import { Lock, QrCode, Unlock } from 'lucide-react';
 import api from '../api';
+import DualQRCard from '../components/DualQRCard';
 
 export default function AdminDashboard() {
   const [shops, setShops] = useState([]);
   const [slotInputs, setSlotInputs] = useState({});
+  const [openQrShopId, setOpenQrShopId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -108,70 +110,96 @@ export default function AdminDashboard() {
         )}
 
         <div className="space-y-3">
-          {shops.map((shop) => (
-            <div
-              key={shop.id}
-              className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 md:flex-row md:items-center md:justify-between"
-            >
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-white">{shop.name}</span>
-                  <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-emerald-400">
-                    {shop.status}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  {shop.business_category} · {shop.city} · Plan: {shop.plan_tier} · Slot:{' '}
-                  {shop.card_code || 'none'}
-                </p>
-              </div>
+          {shops.map((shop) => {
+            const hubViews = shop.hub_views_count ?? shop.total_taps ?? shop.hub_taps ?? 0;
+            const reviewClicks = shop.review_clicks_count ?? 0;
+            const isQrOpen = openQrShopId === shop.id;
 
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  placeholder="pt-002"
-                  value={slotInputs[shop.id] ?? shop.card_code ?? ''}
-                  onChange={(e) =>
-                    setSlotInputs({ ...slotInputs, [shop.id]: e.target.value })
-                  }
-                  className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => approveShop(shop)}
-                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
-                >
-                  {shop.status === 'active' ? 'Re-assign Slot' : 'Approve & Assign'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchPlan(shop.id)}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-700"
-                >
-                  Switch Plan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleReviewLock(shop.id)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium ${
-                    shop.review_url_locked
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
-                      : 'bg-slate-800 text-slate-200 border border-slate-700'
-                  }`}
-                >
-                  {shop.review_url_locked ? (
-                    <>
-                      <Lock className="h-3.5 w-3.5" /> Locked
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="h-3.5 w-3.5" /> Lock Review URL
-                    </>
-                  )}
-                </button>
+            return (
+              <div
+                key={shop.id}
+                className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-4"
+              >
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-white">{shop.name}</span>
+                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-emerald-400">
+                        {shop.status}
+                      </span>
+                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
+                        Hub: {hubViews}
+                      </span>
+                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-sky-300">
+                        Reviews: {reviewClicks}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">
+                      {shop.business_category} · {shop.city} · Plan: {shop.plan_tier} · Slot:{' '}
+                      {shop.card_code || 'none'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="pt-002"
+                      value={slotInputs[shop.id] ?? shop.card_code ?? ''}
+                      onChange={(e) =>
+                        setSlotInputs({ ...slotInputs, [shop.id]: e.target.value })
+                      }
+                      className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => approveShop(shop)}
+                      className="rounded-lg bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+                    >
+                      {shop.status === 'active' ? 'Re-assign Slot' : 'Approve & Assign'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchPlan(shop.id)}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-700"
+                    >
+                      Switch Plan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleReviewLock(shop.id)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium ${
+                        shop.review_url_locked
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                          : 'bg-slate-800 text-slate-200 border border-slate-700'
+                      }`}
+                    >
+                      {shop.review_url_locked ? (
+                        <>
+                          <Lock className="h-3.5 w-3.5" /> Locked
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="h-3.5 w-3.5" /> Lock Review URL
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOpenQrShopId(isQrOpen ? null : shop.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800"
+                    >
+                      <QrCode className="h-3.5 w-3.5 text-emerald-400" />
+                      {isQrOpen ? 'Hide QRs' : 'Get QRs'}
+                    </button>
+                  </div>
+                </div>
+
+                {isQrOpen && (
+                  <DualQRCard slotCode={shop.card_code} shopName={shop.name} />
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

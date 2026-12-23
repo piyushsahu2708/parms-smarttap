@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, Copy, Lock, LogOut, Save, Sparkles } from 'lucide-react';
 import api from '../api';
+import DualQRCard from '../components/DualQRCard';
 import ShopQrCard from '../components/ShopQrCard';
 
 const EMPTY_FORM = {
@@ -99,7 +100,8 @@ export default function OwnerDashboard() {
   const isGrowth = shop?.plan_tier === 'growth';
   const hubCode = shop?.card_code || 'pt-002';
   const publicHubUrl = `${getPublicHubOrigin()}/s/${hubCode}`;
-  const hubTaps = shop?.total_taps ?? shop?.hub_taps ?? 0;
+  const hubTaps = shop?.hub_views_count ?? shop?.total_taps ?? shop?.hub_taps ?? 0;
+  const reviewClicks = shop?.review_clicks_count ?? 0;
 
   const handleCopyHub = async () => {
     try {
@@ -237,6 +239,10 @@ export default function OwnerDashboard() {
               <div className="text-2xl font-bold text-emerald-400">{hubTaps}</div>
               <div className="text-xs text-slate-400">Hub Taps</div>
             </div>
+            <div className="text-right">
+              <div className="text-2xl font-bold text-sky-400">{reviewClicks}</div>
+              <div className="text-xs text-slate-400">Review Clicks</div>
+            </div>
             <button
               type="button"
               onClick={handleLogout}
@@ -247,6 +253,8 @@ export default function OwnerDashboard() {
             </button>
           </div>
         </div>
+
+        <DualQRCard slotCode={hubCode} shopName={shop?.name} />
 
         <form
           onSubmit={handleSave}

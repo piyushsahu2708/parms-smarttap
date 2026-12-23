@@ -12,51 +12,109 @@ import {
 } from 'lucide-react';
 import api from '../api';
 
+const RETRY_DELAYS_MS = [1500, 3000, 5000];
+
 export default function PublicHub() {
   const { code } = useParams();
-  const [shop, setShop] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const slotCode = (code || '').trim().toLowerCase();
+  const cacheKey = `parms_hub_cache_${slotCode}`;
+
+  const [shop, setShop] = useState(() => {
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [loading, setLoading] = useState(() => {
+    try {
+      return !localStorage.getItem(cacheKey);
+    } catch {
+      return true;
+    }
+  });
+  const [waking, setWaking] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!slotCode) return;
     let active = true;
-    const loadHub = async () => {
-      setLoading(true);
+    let wakeTimer = null;
+    let retryTimer = null;
+
+    const loadHub = async (attempt = 0) => {
       setError('');
+      wakeTimer = window.setTimeout(() => {
+        if (active) setWaking(true);
+      }, 3000);
+
       try {
-        const res = await api.get(`/hub/${code}/`);
-        if (active) setShop(res.data);
-      } catch (err) {
-        if (active) {
-          setError(
-            err.response?.data?.detail ||
-              'Yeh Parms SmartTap card abhi kisi shop ko assign nahi hua hai.'
-          );
+        const res = await api.get(`/hub/${slotCode}/`, { timeout: 25000 });
+        if (!active) return;
+        setShop(res.data);
+        setLoading(false);
+        setWaking(false);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(res.data));
+        } catch {
+          // ignore storage quota errors
         }
+      } catch (err) {
+        if (!active) return;
+        const status = err.response?.status;
+        const isTransient = !status || status >= 500 || err.code === 'ECONNABORTED';
+
+        if (isTransient && attempt < RETRY_DELAYS_MS.length) {
+          setWaking(true);
+          retryTimer = window.setTimeout(() => {
+            if (active) loadHub(attempt + 1);
+          }, RETRY_DELAYS_MS[attempt]);
+          return;
+        }
+
+        setWaking(false);
+        setLoading(false);
+        setShop((currentShop) => {
+          if (!currentShop) {
+            setError(
+              err.response?.data?.detail ||
+                'Yeh Parms SmartTap card abhi kisi shop ko assign nahi hua hai.'
+            );
+          }
+          return currentShop;
+        });
       } finally {
-        if (active) setLoading(false);
+        if (wakeTimer) window.clearTimeout(wakeTimer);
       }
     };
-    loadHub();
+
+    loadHub(0);
+
     return () => {
       active = false;
+      if (wakeTimer) window.clearTimeout(wakeTimer);
+      if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [code]);
+  }, [slotCode, cacheKey]);
 
-  if (loading) {
+  if (loading && !shop) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6 text-slate-300">
-        Loading hub...
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-center text-slate-300">
+        <p className="text-base font-medium">
+          {waking ? 'Server wake ho raha hai, thoda wait karo...' : 'Loading hub...'}
+        </p>
+        <p className="mt-1 text-xs text-slate-500">Slot: {slotCode}</p>
       </div>
     );
   }
 
-  if (error || !shop) {
+  if (error && !shop) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center space-y-2">
           <span className="inline-block rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-0.5 text-xs text-amber-300">
-            Slot: {code}
+            Slot: {slotCode}
           </span>
           <h1 className="text-lg font-bold text-white">Ready to Assign</h1>
           <p className="text-sm text-slate-400">
@@ -69,7 +127,7 @@ export default function PublicHub() {
 
   const mapsLink = shop.maps_url ?? shop.google_maps_url ?? '';
   const baseURL = api.defaults.baseURL || 'http://127.0.0.1:8000/api';
-  const reviewRedirectUrl = `${baseURL.replace(/\/$/, '')}/hub/${code}/review/`;
+  const reviewRedirectUrl = `${baseURL.replace(/\/$/, '')}/hub/${slotCode}/review/`;
 
   const whatsappDigits = (shop.whatsapp_number || '').replace(/\D/g, '');
   const whatsappUrl = whatsappDigits ? `https://wa.me/${whatsappDigits}` : '';
@@ -85,12 +143,18 @@ export default function PublicHub() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-between p-5">
       <div className="w-full max-w-md space-y-4 pt-6">
+        {waking && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-center text-xs text-amber-200">
+            Live server sync ho raha hai — cached view dikh raha hai.
+          </div>
+        )}
+
         <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center shadow-xl">
           <span className="inline-block rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
             {shop.business_category || 'Business'} · {shop.city || 'India'}
           </span>
           <h1 className="mt-3 text-2xl font-bold text-white">{shop.name}</h1>
-          <p className="mt-1 text-xs text-slate-400">Slot: {shop.card_code || code}</p>
+          <p className="mt-1 text-xs text-slate-400">Slot: {shop.card_code || slotCode}</p>
         </div>
 
         {shop.plan_tier === 'growth' && shop.offer_banner && (
