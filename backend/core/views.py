@@ -19,6 +19,12 @@ def _get_shop_owner(shop):
     return None
 
 
+@api_view(['GET', 'HEAD'])
+@permission_classes([AllowAny])
+def health_check(request):
+    return Response({'status': 'ok'}, status=status.HTTP_200_OK)
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def shop_request_view(request):
@@ -97,11 +103,15 @@ def public_hub(request, code):
 def public_review_redirect(request, code):
     slot = get_object_or_404(CardSlot, code__iexact=code)
     shop = getattr(slot, 'shop', None)
-    if not shop or shop.status != 'active' or not shop.google_review_url:
-        return Response({'detail': 'Review link not available.'}, status=status.HTTP_404_NOT_FOUND)
+    if not shop or shop.status != 'active':
+        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
 
     TapEvent.objects.create(shop=shop, event_type='review_click')
-    return redirect(shop.google_review_url)
+
+    if shop.google_review_url:
+        return redirect(shop.google_review_url)
+
+    return redirect(f'https://parms-smarttap.vercel.app/s/{slot.code}')
 
 
 @api_view(['GET', 'PATCH'])
