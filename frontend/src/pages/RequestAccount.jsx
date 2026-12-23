@@ -1,44 +1,69 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../api';
 
 export default function RequestAccount() {
+  const navigate = useNavigate();
   const [form, setForm] = useState({
-    username: '',
-    password: '',
-    email: '',
     shop_name: '',
     phone: '',
     city: 'Pune',
-    business_category: 'clinic',
+    email: '',
+    username: '',
+    password: '',
+    category: 'Restaurant / Cafe',
   });
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    setMessage('');
-    setLoading(true);
+    setSubmitting(true);
+
+    const endpoints = [
+      '/shops/request/',
+      '/auth/request-shop/',
+      '/shop-requests/',
+      '/requests/',
+    ];
+
     try {
-      const res = await api.post('/auth/request-account/', form);
-      setMessage(res.data?.message || 'Request submitted. Waiting for approval.');
+      let lastErr = null;
+      for (const path of endpoints) {
+        try {
+          await api.post(path, form);
+          navigate('/login');
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (err?.response?.status !== 404) {
+            throw err;
+          }
+        }
+      }
+      throw lastErr;
     } catch (err) {
-      if (!err.response) {
-        setError('Backend unreachable (check Django runserver on :8000 or CORS).');
+      const status = err?.response?.status;
+      const data = err?.response?.data;
+      const failedUrl = err?.config?.url || '';
+
+      if (typeof data === 'string' && data.includes('<!doctype html>')) {
+        setError(`Error ${status || 404} on ${failedUrl}: Backend route not found.`);
       } else {
-        const data = err.response.data;
-        const detail =
-          typeof data === 'string'
-            ? data
-            : Object.entries(data || {})
-                .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
-                .join(' | ');
-        setError(`Error ${err.response.status}: ${detail || 'Submission failed.'}`);
+        setError(
+          data?.detail ||
+            (data && typeof data === 'object' ? JSON.stringify(data) : '') ||
+            `Request failed (${status || 'network error'}).`
+        );
       }
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
@@ -49,51 +74,78 @@ export default function RequestAccount() {
         className="w-full max-w-md space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-6"
       >
         <h1 className="text-xl font-bold text-white">Request Shop Account</h1>
-        {message && <p className="text-sm text-emerald-400">{message}</p>}
-        {error && <p className="text-xs text-rose-400 break-words">{error}</p>}
-        {[
-          ['shop_name', 'Shop / Clinic Name'],
-          ['phone', 'Phone Number'],
-          ['city', 'City'],
-          ['email', 'Email'],
-          ['username', 'Login Username'],
-        ].map(([key, label]) => (
-          <input
-            key={key}
-            placeholder={label}
-            value={form[key]}
-            onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-            required
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-          />
-        ))}
+        {error && <p className="text-sm text-rose-400 break-words">{error}</p>}
+
         <input
-          type="password"
-          placeholder="Password (min 6 chars)"
-          value={form.password}
-          onChange={(e) => setForm({ ...form, password: e.target.value })}
+          name="shop_name"
+          placeholder="Shop Name"
+          value={form.shop_name}
+          onChange={handleChange}
           required
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
         />
+        <input
+          name="phone"
+          placeholder="Phone"
+          value={form.phone}
+          onChange={handleChange}
+          required
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+        />
+        <input
+          name="city"
+          placeholder="City"
+          value={form.city}
+          onChange={handleChange}
+          required
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+        />
+        <input
+          name="email"
+          type="email"
+          placeholder="Email"
+          value={form.email}
+          onChange={handleChange}
+          required
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+        />
+        <input
+          name="username"
+          placeholder="Username"
+          value={form.username}
+          onChange={handleChange}
+          required
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+        />
+        <input
+          name="password"
+          type="password"
+          placeholder="Password"
+          value={form.password}
+          onChange={handleChange}
+          required
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+        />
+
         <select
-          value={form.business_category}
-          onChange={(e) => setForm({ ...form, business_category: e.target.value })}
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          name="category"
+          value={form.category}
+          onChange={handleChange}
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
         >
-          <option value="clinic">Clinic / Doctor</option>
-          <option value="hospital">Hospital</option>
-          <option value="restaurant">Restaurant / Cafe</option>
-          <option value="gym">Gym / Fitness</option>
-          <option value="salon">Salon / Spa</option>
-          <option value="retail">Retail / Garments</option>
-          <option value="other">Other</option>
+          <option value="Restaurant / Cafe">Restaurant / Cafe</option>
+          <option value="Clinic / Doctor">Clinic / Doctor</option>
+          <option value="Gym / Fitness">Gym / Fitness</option>
+          <option value="Retail / Store">Retail / Store</option>
         </select>
+
         <button
-          disabled={loading}
+          disabled={submitting}
           className="w-full rounded-xl bg-emerald-500 py-2.5 font-semibold text-slate-950 disabled:opacity-60"
         >
-          {loading ? 'Submitting...' : 'Submit for Approval'}
+          {submitting ? 'Submitting...' : 'Submit for Approval'}
         </button>
+
         <p className="text-center text-xs text-slate-400">
           Already approved?{' '}
           <Link to="/login" className="text-emerald-400 underline">
