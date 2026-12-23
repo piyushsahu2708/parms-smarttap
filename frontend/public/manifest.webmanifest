@@ -1,12 +1,12 @@
 {
   "name": "Parms SmartTap",
-  "short_name": "SmartTap",
-  "description": "Manage your NFC/QR Public Hub, Google Reviews, and Links",
-  "start_url": "/app",
+  "short_name": "Parms",
+  "description": "Parms Group Company NFC & Dual-QR SmartTap PWA",
+  "start_url": "/login",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#10b981",
+  "background_color": "#040b16",
+  "theme_color": "#0B2545",
   "icons": [
     {
       "src": "/icon-192.png",

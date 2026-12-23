@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api';
+import SplashBurst from '../components/SplashBurst';
+import ParmsLogoMark from '../components/ParmsLogoMark';
 
 function resolveAuthPath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
@@ -72,13 +74,23 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
+      <SplashBurst oncePerSession={true} />
+
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6"
+        className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6 shadow-2xl shadow-[#0F4C9C]/20"
       >
-        <h1 className="text-xl font-bold text-white">Parms SmartTap Login</h1>
-        {error && <p className="text-sm text-rose-400">{error}</p>}
+        <div className="mb-2 flex flex-col items-center">
+          <ParmsLogoMark className="h-16 w-16" />
+          <span className="mt-2 text-[10px] font-semibold tracking-[0.22em] text-[#D4A72C]">
+            PARMS GROUP COMPANY
+          </span>
+          <h1 className="mt-1 text-xl font-bold text-white">Parms SmartTap Login</h1>
+        </div>
+
+        {error && <p className="text-sm text-rose-400 text-center">{error}</p>}
+
         <input
           type="text"
           placeholder="Username"
@@ -86,7 +98,7 @@ export default function Login() {
           onChange={(e) => setUsername(e.target.value)}
           required
           autoComplete="username"
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
         />
         <input
           type="password"
@@ -95,17 +107,17 @@ export default function Login() {
           onChange={(e) => setPassword(e.target.value)}
           required
           autoComplete="current-password"
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
         />
         <button
           disabled={loading}
-          className="w-full rounded-xl bg-emerald-500 py-2.5 font-semibold text-slate-950 disabled:opacity-60"
+          className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] hover:bg-[#e5ba40] disabled:opacity-60 transition"
         >
           {loading ? 'Signing in...' : 'Sign In'}
         </button>
         <p className="text-center text-xs text-slate-400">
           New shop?{' '}
-          <Link to="/request" className="text-emerald-400 underline">
+          <Link to="/request" className="text-[#D4A72C] underline hover:text-[#e5ba40]">
             Request Shop Account
           </Link>
         </p>
