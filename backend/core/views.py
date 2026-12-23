@@ -28,6 +28,14 @@ def _frontend_base_url():
     return getattr(settings, 'FRONTEND_URL', 'https://parms-smarttap.vercel.app').rstrip('/')
 
 
+def _serialize_owner_shop(shop, owner, fallback_user):
+    data = ShopSerializer(shop).data
+    active_user = owner or fallback_user
+    data['username'] = active_user.username if active_user else ''
+    data['account_email'] = active_user.email if active_user else ''
+    return data
+
+
 @api_view(['GET', 'HEAD'])
 @permission_classes([AllowAny])
 def health_check(request):
@@ -203,8 +211,10 @@ def owner_shop_view(request):
     if not shop:
         return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
 
+    owner = _get_shop_owner(shop)
+
     if request.method == 'GET':
-        return Response(ShopSerializer(shop).data)
+        return Response(_serialize_owner_shop(shop, owner, request.user))
 
     if shop.review_url_locked and 'google_review_url' in request.data:
         incoming = (request.data.get('google_review_url') or '').strip()
@@ -214,10 +224,24 @@ def owner_shop_view(request):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+    if 'account_email' in request.data:
+        target_user = owner or request.user
+        new_email = (request.data.get('account_email') or '').strip()
+        if (
+            new_email
+            and User.objects.filter(email__iexact=new_email).exclude(pk=target_user.pk).exists()
+        ):
+            return Response(
+                {'detail': 'This email is already linked to another account.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target_user.email = new_email
+        target_user.save(update_fields=['email'])
+
     serializer = ShopSerializer(shop, data=request.data, partial=True)
     if serializer.is_valid():
         serializer.save()
-        return Response(serializer.data)
+        return Response(_serialize_owner_shop(shop, owner, request.user))
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 

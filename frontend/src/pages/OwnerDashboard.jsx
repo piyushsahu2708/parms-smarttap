@@ -48,6 +48,8 @@ export default function OwnerDashboard() {
 
   const [form, setForm] = useState({
     name: '',
+    username: '',
+    account_email: '',
     business_category: '',
     city: '',
     plan_tier: 'starter',
@@ -66,6 +68,26 @@ export default function OwnerDashboard() {
     return token ? { Authorization: `Bearer ${token}` } : {};
   }, []);
 
+  const syncShopState = (data) => {
+    setShop(data);
+    setForm({
+      name: data?.name || '',
+      username: data?.username || '',
+      account_email: data?.account_email || '',
+      business_category: data?.business_category || '',
+      city: data?.city || '',
+      plan_tier: data?.plan_tier || 'starter',
+      offer_banner: data?.offer_banner || '',
+      google_review_url: data?.google_review_url || '',
+      whatsapp_number: data?.whatsapp_number || '',
+      instagram_url: data?.instagram_url || '',
+      facebook_url: data?.facebook_url || '',
+      maps_url: data?.maps_url || data?.google_maps_url || '',
+      upi_link: data?.upi_link || '',
+      show_parms_branding: data?.show_parms_branding !== false,
+    });
+  };
+
   useEffect(() => {
     let active = true;
     const loadOwnerShop = async () => {
@@ -76,22 +98,7 @@ export default function OwnerDashboard() {
           headers: authHeaders,
         });
         if (!active) return;
-        const data = res.data;
-        setShop(data);
-        setForm({
-          name: data?.name || '',
-          business_category: data?.business_category || '',
-          city: data?.city || '',
-          plan_tier: data?.plan_tier || 'starter',
-          offer_banner: data?.offer_banner || '',
-          google_review_url: data?.google_review_url || '',
-          whatsapp_number: data?.whatsapp_number || '',
-          instagram_url: data?.instagram_url || '',
-          facebook_url: data?.facebook_url || '',
-          maps_url: data?.maps_url || data?.google_maps_url || '',
-          upi_link: data?.upi_link || '',
-          show_parms_branding: data?.show_parms_branding !== false,
-        });
+        syncShopState(res.data);
       } catch (err) {
         if (!active) return;
         if (err?.response?.status === 401) {
@@ -135,10 +142,14 @@ export default function OwnerDashboard() {
     setStatusMsg('');
     setErrorMsg('');
     try {
-      const res = await api.patch(resolvePath('/owner/shop/'), form, {
+      const payload = {
+        ...form,
+        account_email: (form.account_email || '').trim(),
+      };
+      const res = await api.patch(resolvePath('/owner/shop/'), payload, {
         headers: authHeaders,
       });
-      setShop(res.data);
+      syncShopState(res.data);
       setStatusMsg('Changes saved & live stand updated.');
     } catch (err) {
       setErrorMsg(err?.response?.data?.detail || 'Save karne mein error aaya.');
@@ -613,6 +624,31 @@ export default function OwnerDashboard() {
             className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3.5"
           >
             <h1 className="text-lg font-bold text-white">Shop & Plan Settings</h1>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs text-slate-400">Login Username</span>
+                <input
+                  type="text"
+                  value={form.username}
+                  disabled
+                  className="w-full rounded-xl border border-slate-800 bg-[#070D17]/70 px-3 py-2.5 text-sm text-slate-400"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-slate-400">Recovery Email</span>
+                <input
+                  type="email"
+                  value={form.account_email}
+                  onChange={handleField('account_email')}
+                  placeholder="owner@shop.com"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+            </div>
+            <p className="text-[11px] text-slate-400 -mt-1.5">
+              Forgot Password reset link isi email par bheja jayega.
+            </p>
 
             <label className="block space-y-1">
               <span className="text-xs text-slate-400">Shop Name</span>
