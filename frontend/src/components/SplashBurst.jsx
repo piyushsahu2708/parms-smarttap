@@ -9,11 +9,11 @@ export default function SplashBurst({
 }) {
   const storageKey = 'parms_splash_seen_v1';
   const [phase, setPhase] = useState(() => {
-    if (!oncePerSession) return 'hold';
+    if (!oncePerSession) return 'idle';
     try {
-      return sessionStorage.getItem(storageKey) ? 'done' : 'hold';
+      return sessionStorage.getItem(storageKey) ? 'done' : 'idle';
     } catch {
-      return 'hold';
+      return 'idle';
     }
   });
 
@@ -23,7 +23,11 @@ export default function SplashBurst({
       return;
     }
 
-    const burstTimer = window.setTimeout(() => setPhase('burst'), 500);
+    // 1. Pehle layers dheere-dheere bahar nikalna shuru hongi
+    const expandTimer = window.setTimeout(() => setPhase('expand'), 150);
+    // 2. Phir center logo + saari layers burst/fade out hongi
+    const burstTimer = window.setTimeout(() => setPhase('burst'), 1500);
+    // 3. Login screen smoothly open
     const doneTimer = window.setTimeout(() => {
       try {
         if (oncePerSession) sessionStorage.setItem(storageKey, '1');
@@ -32,9 +36,10 @@ export default function SplashBurst({
       }
       setPhase('done');
       onDone?.();
-    }, 1250);
+    }, 2300);
 
     return () => {
+      window.clearTimeout(expandTimer);
       window.clearTimeout(burstTimer);
       window.clearTimeout(doneTimer);
     };
@@ -42,32 +47,71 @@ export default function SplashBurst({
 
   if (phase === 'done') return null;
 
+  const isExpanded = phase === 'expand' || phase === 'burst';
+  const isBurst = phase === 'burst';
+
   return (
     <div
       aria-hidden="true"
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[#040b16] transition-opacity duration-300 ${
-        phase === 'burst' ? 'opacity-0 pointer-events-none' : 'opacity-100'
+      className={`fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#040b16] transition-opacity duration-500 ease-out ${
+        isBurst ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* Blast / Shockwave Rings */}
+      {/* Layer 1 — Inner Gold Ring */}
       <span
-        className={`absolute h-32 w-32 rounded-full border-2 border-[#D4A72C]/70 transition-all duration-700 ease-out ${
-          phase === 'burst' ? 'scale-[7.5] opacity-0' : 'scale-100 opacity-90'
+        style={{ transitionDelay: '0ms' }}
+        className={`absolute h-32 w-32 rounded-full border-2 border-[#D4A72C]/80 transition-all duration-1000 ease-out ${
+          isBurst
+            ? 'scale-[4.5] opacity-0'
+            : isExpanded
+              ? 'scale-[1.7] opacity-75'
+              : 'scale-90 opacity-0'
         }`}
       />
+
+      {/* Layer 2 — Royal Blue Ring */}
       <span
-        className={`absolute h-32 w-32 rounded-full bg-[#0F4C9C]/35 blur-xl transition-all duration-700 ease-out ${
-          phase === 'burst' ? 'scale-[6] opacity-0' : 'scale-95 opacity-80'
+        style={{ transitionDelay: '180ms' }}
+        className={`absolute h-32 w-32 rounded-full border-2 border-[#0F4C9C]/75 transition-all duration-1000 ease-out ${
+          isBurst
+            ? 'scale-[6] opacity-0'
+            : isExpanded
+              ? 'scale-[2.5] opacity-60'
+              : 'scale-90 opacity-0'
+        }`}
+      />
+
+      {/* Layer 3 — Outer Gold Soft Ring */}
+      <span
+        style={{ transitionDelay: '360ms' }}
+        className={`absolute h-32 w-32 rounded-full border border-[#D4A72C]/50 transition-all duration-1000 ease-out ${
+          isBurst
+            ? 'scale-[7.5] opacity-0'
+            : isExpanded
+              ? 'scale-[3.3] opacity-45'
+              : 'scale-90 opacity-0'
+        }`}
+      />
+
+      {/* Layer 4 — Ambient Blue Glow Wave */}
+      <span
+        style={{ transitionDelay: '220ms' }}
+        className={`absolute h-36 w-36 rounded-full bg-[#0F4C9C]/25 blur-2xl transition-all duration-1000 ease-out ${
+          isBurst
+            ? 'scale-[7] opacity-0'
+            : isExpanded
+              ? 'scale-[2.8] opacity-80'
+              : 'scale-75 opacity-0'
         }`}
       />
 
       {/* Center Logo */}
       <div
-        className={`relative flex flex-col items-center gap-3 transition-transform duration-700 ease-out ${
-          phase === 'burst' ? 'scale-[2.3]' : 'scale-100'
+        className={`relative z-10 flex flex-col items-center gap-3 transition-all duration-700 ease-out ${
+          isBurst ? 'scale-[1.9] opacity-0' : 'scale-100 opacity-100'
         }`}
       >
-        <div className="flex h-28 w-28 items-center justify-center rounded-3xl border border-[#D4A72C]/40 bg-[#07152b] shadow-2xl shadow-[#0F4C9C]/40">
+        <div className="flex h-28 w-28 items-center justify-center rounded-3xl border border-[#D4A72C]/50 bg-[#07152b] shadow-2xl shadow-[#0F4C9C]/50">
           <ParmsLogoMark className="h-20 w-20" />
         </div>
         <div className="text-center">
