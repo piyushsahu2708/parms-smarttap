@@ -18,6 +18,11 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Token already saved hai toh login form mat dikhao
+  const [checkingSession, setCheckingSession] = useState(() =>
+    Boolean(localStorage.getItem('parms_access_token'))
+  );
   const splashDoneHandled = useRef(false);
 
   const handleSplashDone = useCallback(async () => {
@@ -25,7 +30,10 @@ export default function Login() {
     splashDoneHandled.current = true;
 
     const token = localStorage.getItem('parms_access_token');
-    if (!token) return;
+    if (!token) {
+      setCheckingSession(false);
+      return;
+    }
 
     try {
       await api.get(resolveAuthPath('/admin/shops/'));
@@ -34,6 +42,7 @@ export default function Login() {
       if (err?.response?.status === 401) {
         localStorage.removeItem('parms_access_token');
         localStorage.removeItem('parms_refresh_token');
+        setCheckingSession(false);
         return;
       }
       navigate('/app', { replace: true });
@@ -98,51 +107,60 @@ export default function Login() {
     <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
       <SplashBurst oncePerSession={false} onDone={handleSplashDone} />
 
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6 shadow-2xl shadow-[#0F4C9C]/20"
-      >
-        <div className="mb-2 flex flex-col items-center">
-          <ParmsLogoMark className="h-16 w-16" />
-          <span className="mt-2 text-[10px] font-semibold tracking-[0.22em] text-[#D4A72C]">
-            PARMS GROUP COMPANY
+      {checkingSession ? (
+        <div className="flex flex-col items-center gap-3 text-center">
+          <ParmsLogoMark className="h-14 w-14 opacity-90" />
+          <span className="text-xs tracking-[0.2em] text-[#D4A72C]">
+            OPENING DASHBOARD...
           </span>
-          <h1 className="mt-1 text-xl font-bold text-white">Parms SmartTap Login</h1>
         </div>
-
-        {error && <p className="text-sm text-rose-400 text-center">{error}</p>}
-
-        <input
-          type="text"
-          placeholder="Username"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          required
-          autoComplete="username"
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          autoComplete="current-password"
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
-        />
-        <button
-          disabled={loading}
-          className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] hover:bg-[#e5ba40] disabled:opacity-60 transition"
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6 shadow-2xl shadow-[#0F4C9C]/20"
         >
-          {loading ? 'Signing in...' : 'Sign In'}
-        </button>
-        <p className="text-center text-xs text-slate-400">
-          New shop?{' '}
-          <Link to="/request" className="text-[#D4A72C] underline hover:text-[#e5ba40]">
-            Request Shop Account
-          </Link>
-        </p>
-      </form>
+          <div className="mb-2 flex flex-col items-center">
+            <ParmsLogoMark className="h-16 w-16" />
+            <span className="mt-2 text-[10px] font-semibold tracking-[0.22em] text-[#D4A72C]">
+              PARMS GROUP COMPANY
+            </span>
+            <h1 className="mt-1 text-xl font-bold text-white">Parms SmartTap Login</h1>
+          </div>
+
+          {error && <p className="text-sm text-rose-400 text-center">{error}</p>}
+
+          <input
+            type="text"
+            placeholder="Username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            autoComplete="username"
+            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            autoComplete="current-password"
+            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
+          />
+          <button
+            disabled={loading}
+            className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] hover:bg-[#e5ba40] disabled:opacity-60 transition"
+          >
+            {loading ? 'Signing in...' : 'Sign In'}
+          </button>
+          <p className="text-center text-xs text-slate-400">
+            New shop?{' '}
+            <Link to="/request" className="text-[#D4A72C] underline hover:text-[#e5ba40]">
+              Request Shop Account
+            </Link>
+          </p>
+        </form>
+      )}
     </div>
   );
 }
