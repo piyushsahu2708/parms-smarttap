@@ -4,6 +4,8 @@ import api from '../api';
 import SplashBurst from '../components/SplashBurst';
 import ParmsLogoMark from '../components/ParmsLogoMark';
 
+const SUPPORT_WHATSAPP = '919876543210'; // apna real WhatsApp number (country code ke saath, bina +) daal dena
+
 function resolveAuthPath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
   if (base.endsWith('/api')) {
@@ -19,7 +21,6 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Token already saved hai toh login form mat dikhao
   const [checkingSession, setCheckingSession] = useState(() =>
     Boolean(localStorage.getItem('parms_access_token'))
   );
@@ -103,6 +104,10 @@ export default function Login() {
     }
   };
 
+  const forgotPasswordUrl = `https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(
+    `Hi Parms SmartTap Support, I forgot my password for username: ${username.trim() || '(enter username)'}. Please help reset it.`
+  )}`;
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
       <SplashBurst oncePerSession={false} onDone={handleSplashDone} />
@@ -138,15 +143,29 @@ export default function Login() {
             autoComplete="username"
             className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
           />
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
-          />
+
+          <div className="space-y-1.5">
+            <input
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              autoComplete="current-password"
+              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
+            />
+            <div className="flex justify-end">
+              <a
+                href={forgotPasswordUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-medium text-[#D4A72C] hover:text-[#e5ba40] hover:underline"
+              >
+                Forgot password?
+              </a>
+            </div>
+          </div>
+
           <button
             disabled={loading}
             className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] hover:bg-[#e5ba40] disabled:opacity-60 transition"
