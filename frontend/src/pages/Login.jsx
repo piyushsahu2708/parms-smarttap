@@ -2,6 +2,14 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api';
 
+function resolveAuthPath(path) {
+  const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
+  if (base.endsWith('/api')) {
+    return path;
+  }
+  return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
@@ -14,18 +22,50 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post('/token/', { username, password });
-      localStorage.setItem('parms_access_token', res.data.access);
-      localStorage.setItem('parms_refresh_token', res.data.refresh);
+      const tokenPath = resolveAuthPath('/token/');
+      const shopsPath = resolveAuthPath('/admin/shops/');
+
+      const res = await api.post(tokenPath, {
+        username: username.trim(),
+        password,
+      });
+
+      const accessToken = res?.data?.access;
+      const refreshToken = res?.data?.refresh;
+
+      if (!accessToken) {
+        setError('Login succeeded, but access token was missing.');
+        return;
+      }
+
+      localStorage.setItem('parms_access_token', accessToken);
+      if (refreshToken) {
+        localStorage.setItem('parms_refresh_token', refreshToken);
+      }
 
       try {
-        await api.get('/admin/shops/');
+        await api.get(shopsPath, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
         navigate('/admin');
       } catch {
         navigate('/app');
       }
-    } catch {
-      setError('Invalid username or password.');
+    } catch (err) {
+      const status = err?.response?.status;
+      const detail =
+        err?.response?.data?.detail ||
+        err?.response?.data?.non_field_errors?.[0];
+
+      if (status === 404) {
+        setError('Auth endpoint not found (/api/token/). Check backend urls.py.');
+      } else if (status === 401 || status === 400) {
+        setError(detail || 'Invalid username or password.');
+      } else if (!err?.response) {
+        setError('Cannot reach backend server. Check VITE_API_URL and CORS.');
+      } else {
+        setError(detail || `Login failed (HTTP ${status}).`);
+      }
     } finally {
       setLoading(false);
     }
@@ -45,6 +85,7 @@ export default function Login() {
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           required
+          autoComplete="username"
           className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
         />
         <input
@@ -53,6 +94,7 @@ export default function Login() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
+          autoComplete="current-password"
           className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
         />
         <button
