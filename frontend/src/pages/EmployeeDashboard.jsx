@@ -9,7 +9,7 @@ function resolvePath(path) {
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
-function headers() {
+function getAuthHeaders() {
   const t = localStorage.getItem('parms_access_token');
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
@@ -33,6 +33,10 @@ export default function EmployeeDashboard() {
     business_category: 'other',
     google_review_url: '',
     whatsapp_number: '',
+    instagram_url: '',
+    facebook_url: '',
+    maps_url: '',
+    upi_link: '',
   });
   const [quotaReq, setQuotaReq] = useState({ quantity: 25, city: 'Pune', reason: '' });
 
@@ -40,14 +44,14 @@ export default function EmployeeDashboard() {
     setErrMsg('');
     try {
       const [slotsRes, shopsRes] = await Promise.all([
-        api.get(resolvePath('/employee/slots/available/'), { headers: headers() }),
-        api.get(resolvePath('/employee/shops/'), { headers: headers() }),
+        api.get(resolvePath('/employee/slots/available/'), { headers: getAuthHeaders() }),
+        api.get(resolvePath('/employee/shops/'), { headers: getAuthHeaders() }),
       ]);
       const avail = Array.isArray(slotsRes.data) ? slotsRes.data : [];
       setSlots(avail);
       setMyShops(Array.isArray(shopsRes.data) ? shopsRes.data : []);
-      if (avail.length > 0 && !form.card_code) {
-        setForm((prev) => ({ ...prev, card_code: avail[0].code }));
+      if (avail.length > 0) {
+        setForm((prev) => ({ ...prev, card_code: prev.card_code || avail[0].code }));
       }
     } catch (err) {
       setErrMsg(err?.response?.data?.detail || 'Employee data load nahi ho paya.');
@@ -65,8 +69,8 @@ export default function EmployeeDashboard() {
     setErrMsg('');
     setMsg('');
     try {
-      const res = await api.post(resolvePath('/employee/onboard/'), form, { headers: headers() });
-      setMsg(`Shop "${res.data.name}" onboarded on slot ${res.data.card_code}.`);
+      const res = await api.post(resolvePath('/employee/onboard/'), form, { headers: getAuthHeaders() });
+      setMsg(`Shop "${res.data.name}" onboarded on slot ${res.data.card_code} (2 QRs active).`);
       setForm({
         card_code: '',
         shop_name: '',
@@ -78,6 +82,10 @@ export default function EmployeeDashboard() {
         business_category: 'other',
         google_review_url: '',
         whatsapp_number: '',
+        instagram_url: '',
+        facebook_url: '',
+        maps_url: '',
+        upi_link: '',
       });
       await loadData();
     } catch (err) {
@@ -93,7 +101,7 @@ export default function EmployeeDashboard() {
     setErrMsg('');
     setMsg('');
     try {
-      await api.post(resolvePath('/employee/requests/slots/'), quotaReq, { headers: headers() });
+      await api.post(resolvePath('/employee/requests/slots/'), quotaReq, { headers: getAuthHeaders() });
       setMsg('Extra slot request admin ko bhej di gayi hai.');
       setQuotaReq({ quantity: 25, city: 'Pune', reason: '' });
     } catch (err) {
@@ -140,7 +148,7 @@ export default function EmployeeDashboard() {
 
         <form onSubmit={handleOnboard} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
           <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
-            <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot & Add Google Review URL
+            <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot & Initial Links
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <select
@@ -182,7 +190,7 @@ export default function EmployeeDashboard() {
             />
             <input
               type="password"
-              placeholder="Owner temporary password"
+              placeholder="Owner temporary password (min 6)"
               required
               minLength={6}
               value={form.owner_password}
@@ -194,6 +202,20 @@ export default function EmployeeDashboard() {
               placeholder="WhatsApp number"
               value={form.whatsapp_number}
               onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })}
+              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+            />
+            <input
+              type="url"
+              placeholder="Instagram URL"
+              value={form.instagram_url}
+              onChange={(e) => setForm({ ...form, instagram_url: e.target.value })}
+              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+            />
+            <input
+              type="url"
+              placeholder="Google Maps URL"
+              value={form.maps_url}
+              onChange={(e) => setForm({ ...form, maps_url: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
           </div>

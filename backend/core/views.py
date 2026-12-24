@@ -83,7 +83,6 @@ def _normalize_email(raw_email: str) -> str:
 
 
 def _cache_incr_limited(key: str, limit: int, window_seconds: int) -> bool:
-    """Returns True if allowed, False if rate-limited."""
     try:
         current = cache.get(key)
         if current is None:
@@ -223,44 +222,25 @@ def _send_otp_via_gmail_webhook(to_email: str, username: str, otp: str):
     webhook_url = (getattr(settings, 'GMAIL_WEBHOOK_URL', '') or '').strip()
     if not webhook_url:
         return False, 'GMAIL_WEBHOOK_URL not configured'
-
     secret = (getattr(settings, 'GMAIL_WEBHOOK_SECRET', '') or '').strip()
-    body_obj = {
+    raw_payload = json.dumps({
         'to': to_email,
         'username': username,
         'otp': otp,
         'expires_minutes': OTP_TTL_MINUTES,
         'subject': 'Parms SmartTap — Your Password Reset OTP',
-    }
-    raw_payload = json.dumps(body_obj).encode('utf-8')
-
-    headers = {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'User-Agent': 'ParmsSmartTap/1.0',
-    }
+    }).encode('utf-8')
+    headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
     if secret:
-        signature = hmac.new(secret.encode('utf-8'), raw_payload, hashlib.sha256).hexdigest()
-        headers['X-Webhook-Signature'] = signature
+        sig = hmac.new(secret.encode('utf-8'), raw_payload, hashlib.sha256).hexdigest()
+        headers['X-Webhook-Signature'] = sig
         headers['X-Webhook-Secret'] = secret
-
     req = url_request.Request(webhook_url, data=raw_payload, headers=headers, method='POST')
     try:
         with url_request.urlopen(req, timeout=15) as resp:
-            raw_resp = resp.read().decode('utf-8', errors='replace').strip()
-            if not (200 <= resp.status < 300):
-                return False, f'HTTP {resp.status}: {raw_resp}'
-            if raw_resp:
-                try:
-                    parsed = json.loads(raw_resp)
-                    if isinstance(parsed, dict) and parsed.get('ok') is False:
-                        return False, f"Apps Script error: {parsed.get('error', 'unknown')}"
-                except ValueError:
-                    pass
-            return True, ''
+            return 200 <= resp.status < 300, ''
     except url_error.HTTPError as exc:
-        err_body = exc.read().decode('utf-8', errors='replace')
-        return False, f'HTTP {exc.code}: {err_body}'
+        return False, f'HTTP {exc.code}'
     except Exception as exc:
         return False, str(exc)
 
@@ -269,40 +249,21 @@ def _send_reset_email_via_resend(to_email, subject, text_body):
     api_key = (getattr(settings, 'RESEND_API_KEY', '') or '').strip()
     if not api_key:
         return False, 'RESEND_API_KEY not configured'
-
     from_addr = (
         getattr(settings, 'RESEND_FROM_EMAIL', '')
         or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
         or 'onboarding@resend.dev'
     ).strip()
-
-    payload = json.dumps({
-        'from': from_addr,
-        'to': [to_email],
-        'subject': subject,
-        'text': text_body,
-    }).encode('utf-8')
-
+    payload = json.dumps({'from': from_addr, 'to': [to_email], 'subject': subject, 'text': text_body}).encode('utf-8')
     req = url_request.Request(
         'https://api.resend.com/emails',
         data=payload,
-        headers={
-            'Authorization': f'Bearer {api_key}',
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'User-Agent': 'ParmsSmartTap/1.0',
-        },
+        headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
         method='POST',
     )
-
     try:
         with url_request.urlopen(req, timeout=15) as resp:
-            if 200 <= resp.status < 300:
-                return True, ''
-            return False, f'HTTP {resp.status}'
-    except url_error.HTTPError as exc:
-        body = exc.read().decode('utf-8', errors='replace')
-        return False, f'HTTP {exc.code}: {body}'
+            return 200 <= resp.status < 300, ''
     except Exception as exc:
         return False, str(exc)
 
@@ -312,39 +273,23 @@ def _deliver_otp_email(to_email: str, username: str, otp: str) -> bool:
     message = (
         f'Hi {username},\n\n'
         f'Your 6-digit OTP to reset your Parms SmartTap password is: {otp}\n\n'
-        f'This OTP is valid for {OTP_TTL_MINUTES} minutes.\n'
-        f'If you did not request this, you can safely ignore this email.\n\n'
-        f'— Parms Group Company'
+        f'Valid for {OTP_TTL_MINUTES} minutes.\n— Parms Group Company'
     )
-
-    ok, err = _send_otp_via_gmail_webhook(to_email, username, otp)
+    ok, _ = _send_otp_via_gmail_webhook(to_email, username, otp)
     if ok:
         return True
-    if err != 'GMAIL_WEBHOOK_URL not configured':
-        logger.error('OTP Gmail webhook failed for %s: %s', to_email, err)
-
-    from_email = (
-        getattr(settings, 'DEFAULT_FROM_EMAIL', '')
-        or getattr(settings, 'EMAIL_HOST_USER', '')
-        or 'noreply@parmsgroup.in'
-    )
     try:
         send_mail(
             subject=subject,
             message=message,
-            from_email=from_email,
+            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'),
             recipient_list=[to_email],
             fail_silently=False,
         )
         return True
-    except Exception as exc:
-        logger.error('OTP SMTP failed for %s: %s', to_email, exc)
-
-    ok_resend, resend_err = _send_reset_email_via_resend(to_email, subject, message)
-    if ok_resend:
-        return True
-    logger.error('OTP Resend fallback failed for %s: %s', to_email, resend_err)
-    return False
+    except Exception:
+        ok_resend, _ = _send_reset_email_via_resend(to_email, subject, message)
+        return ok_resend
 
 
 @api_view(['GET', 'HEAD'])
@@ -465,66 +410,30 @@ def auth_me_view(request):
 def auth_forgot_password(request):
     email = _normalize_email(request.data.get('email'))
     username = (request.data.get('username') or '').strip()
-
     if not email or '@' not in email:
-        return Response(
-            {'detail': 'Please enter a valid registered email address.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    client_ip = _get_client_ip(request)
-    if not _cache_incr_limited(f'otp_req_ip:{client_ip}', limit=15, window_seconds=900):
+        return Response({'detail': 'Please enter a valid registered email address.'}, status=status.HTTP_400_BAD_REQUEST)
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'otp_req_ip:{ip}', 15, 900) or not _cache_incr_limited(f'otp_req_email:{email}', 6, 900):
         return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
-    if not _cache_incr_limited(f'otp_req_email:{email}', limit=6, window_seconds=900):
-        return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
-
     target_users = _resolve_target_users(email=email, username=username)
     if target_users:
-        primary_user = target_users[0]
-        user_ids = [u.id for u in target_users]
         now = timezone.now()
-
-        latest_otp = (
-            PasswordResetOTP.objects.filter(user_id__in=user_ids)
-            .order_by('-created_at')
-            .first()
-        )
+        user_ids = [u.id for u in target_users]
+        latest_otp = PasswordResetOTP.objects.filter(user_id__in=user_ids).order_by('-created_at').first()
         if latest_otp and (now - latest_otp.created_at).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
             return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
-
         otp = f'{secrets.randbelow(1_000_000):06d}'
         otp_hash = make_password(otp)
         expires_at = now + timedelta(minutes=OTP_TTL_MINUTES)
-
         with transaction.atomic():
-            PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(
-                is_used=True,
-                consumed_at=now,
-            )
+            PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(is_used=True, consumed_at=now)
             created_records = [
-                PasswordResetOTP.objects.create(
-                    user=u,
-                    email=email,
-                    otp_hash=otp_hash,
-                    expires_at=expires_at,
-                    max_attempts=OTP_MAX_ATTEMPTS,
-                )
+                PasswordResetOTP.objects.create(user=u, email=email, otp_hash=otp_hash, expires_at=expires_at, max_attempts=OTP_MAX_ATTEMPTS)
                 for u in target_users
             ]
-
-        label = (
-            primary_user.username
-            if len(target_users) == 1
-            else ', '.join(u.username for u in target_users)
-        )
-        delivered = _deliver_otp_email(email, label, otp)
-        if not delivered:
+        if not _deliver_otp_email(email, target_users[0].username, otp):
             PasswordResetOTP.objects.filter(id__in=[r.id for r in created_records]).delete()
-            return Response(
-                {'detail': 'Unable to send OTP right now. Please try again shortly.'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
+            return Response({'detail': 'Unable to send OTP right now.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
     return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
 
 
@@ -535,84 +444,31 @@ def auth_reset_password(request):
     username = (request.data.get('username') or '').strip()
     otp = (request.data.get('otp') or '').strip()
     new_password = request.data.get('new_password') or ''
-    confirm_password = request.data.get('confirm_password')
-
-    if not email or not otp or not new_password:
-        return Response(
-            {'detail': 'Email, OTP, and new password are required.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    if confirm_password is not None and new_password != confirm_password:
-        return Response(
-            {'detail': 'Passwords do not match.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    if len(new_password) < 8:
-        return Response(
-            {'detail': 'New password must be at least 8 characters.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    client_ip = _get_client_ip(request)
-    if not _cache_incr_limited(f'otp_verify_ip:{client_ip}', limit=25, window_seconds=900):
-        return Response(
-            {'detail': 'Too many attempts. Please try again later.'},
-            status=status.HTTP_429_TOO_MANY_REQUESTS,
-        )
-
+    if not email or not otp or len(new_password) < 8:
+        return Response({'detail': 'Email, OTP, and password (min 8 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
     target_users = _resolve_target_users(email=email, username=username)
     if not target_users:
         return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
-
     user_ids = [u.id for u in target_users]
     now = timezone.now()
-
     with transaction.atomic():
-        records = list(
-            PasswordResetOTP.objects.select_for_update()
-            .filter(user_id__in=user_ids, is_used=False)
-            .order_by('-created_at')
-        )
-        if not records:
-            return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
-
+        records = list(PasswordResetOTP.objects.select_for_update().filter(user_id__in=user_ids, is_used=False).order_by('-created_at'))
         active_records = [r for r in records if not r.is_expired()]
         if not active_records:
             return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        primary_record = active_records[0]
-        if primary_record.is_locked():
-            PasswordResetOTP.objects.filter(id__in=[r.id for r in active_records]).update(
-                is_used=True,
-                consumed_at=now,
-            )
-            return Response(
-                {'detail': 'Maximum OTP attempts exceeded. Request a new OTP.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if not check_password(otp, primary_record.otp_hash):
+        primary = active_records[0]
+        if primary.is_locked() or not check_password(otp, primary.otp_hash):
             for r in active_records:
                 r.attempts += 1
-                update_fields = ['attempts']
                 if r.is_locked():
                     r.is_used = True
                     r.consumed_at = now
-                    update_fields.extend(['is_used', 'consumed_at'])
-                r.save(update_fields=update_fields)
+                r.save()
             return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
-
         for u in target_users:
             u.set_password(new_password)
             u.save(update_fields=['password'])
-
-        PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(
-            is_used=True,
-            consumed_at=now,
-        )
-
+        PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(is_used=True, consumed_at=now)
     return Response({'message': 'Password reset successful.'}, status=status.HTTP_200_OK)
 
 
@@ -620,56 +476,17 @@ def auth_reset_password(request):
 @permission_classes([AllowAny])
 def password_reset_request(request):
     identifier = (request.data.get('email') or request.data.get('identifier') or '').strip()
-    if not identifier:
-        return Response(
-            {'detail': 'Please enter your registered email or username.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    user = User.objects.filter(email__iexact=identifier).first()
-    if not user:
-        user = User.objects.filter(username__iexact=identifier).first()
-
+    user = User.objects.filter(email__iexact=identifier).first() or User.objects.filter(username__iexact=identifier).first()
     if user and user.email:
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
-        reset_link = f"{_frontend_base_url()}/reset-password/{uid}/{token}"
-        subject = 'Parms SmartTap — Reset Your Password'
-        body = (
-            f'Hi {user.username},\n\n'
-            f'Use the link below to reset your Parms SmartTap password:\n'
-            f'{reset_link}\n\n'
-            f'If you did not request this, you can safely ignore this email.\n\n'
-            f'— Parms Group Company'
-        )
-        from_email = (
-            getattr(settings, 'DEFAULT_FROM_EMAIL', '')
-            or getattr(settings, 'EMAIL_HOST_USER', '')
-            or 'noreply@parmsgroup.in'
-        )
-
+        reset_link = f'{_frontend_base_url()}/reset-password/{uid}/{token}'
+        body = f'Hi {user.username},\n\nReset link:\n{reset_link}\n\n— Parms Group Company'
         try:
-            send_mail(
-                subject=subject,
-                message=body,
-                from_email=from_email,
-                recipient_list=[user.email],
-                fail_silently=False,
-            )
-        except Exception as exc:
-            logger.error('Password reset SMTP failed for %s: %s', user.email, exc)
-            ok, api_err = _send_reset_email_via_resend(user.email, subject, body)
-            if not ok:
-                logger.error('Password reset Resend fallback failed for %s: %s', user.email, api_err)
-                return Response(
-                    {'detail': 'Could not send reset email. Please try again.'},
-                    status=status.HTTP_502_BAD_GATEWAY,
-                )
-
-    return Response(
-        {'detail': 'If an account with that email exists, a password reset link has been sent.'},
-        status=status.HTTP_200_OK,
-    )
+            send_mail('Parms SmartTap — Reset Your Password', body, getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'), [user.email], fail_silently=False)
+        except Exception:
+            _send_reset_email_via_resend(user.email, 'Parms SmartTap — Reset Your Password', body)
+    return Response({'detail': 'If an account with that email exists, a password reset link has been sent.'}, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
@@ -678,32 +495,17 @@ def password_reset_confirm(request):
     uid = (request.data.get('uid') or '').strip()
     token = (request.data.get('token') or '').strip()
     new_password = request.data.get('new_password') or ''
-
     if not uid or not token or len(new_password) < 6:
-        return Response(
-            {'detail': 'Invalid request or password must be at least 6 characters.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
+        return Response({'detail': 'Invalid request or password too short.'}, status=status.HTTP_400_BAD_REQUEST)
     try:
-        user_id = force_str(urlsafe_base64_decode(uid))
-        user = User.objects.get(pk=user_id)
+        user = User.objects.get(pk=force_str(urlsafe_base64_decode(uid)))
     except Exception:
         return Response({'detail': 'Invalid reset link.'}, status=status.HTTP_400_BAD_REQUEST)
-
     if not default_token_generator.check_token(user, token):
-        return Response(
-            {'detail': 'This reset link is invalid or has expired.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
+        return Response({'detail': 'Reset link invalid or expired.'}, status=status.HTTP_400_BAD_REQUEST)
     user.set_password(new_password)
     user.save(update_fields=['password'])
-
-    return Response(
-        {'detail': 'Password updated successfully. You can now sign in.'},
-        status=status.HTTP_200_OK,
-    )
+    return Response({'detail': 'Password updated successfully.'}, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
@@ -720,21 +522,17 @@ def public_hub(request, code):
     owner = _get_shop_owner(shop) if shop else None
     if _is_dummy_slot_shop(shop, owner):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
-
     TapEvent.objects.create(shop=shop, event_type='hub_view')
-
-    raw_data = ShopSerializer(shop).data
-    payload = {
+    return Response({
         'card_code': slot.code,
-        'name': raw_data.get('name') or raw_data.get('shop_name') or '',
-        'city': raw_data.get('city') or '',
-        'category': raw_data.get('category') or raw_data.get('business_category') or '',
-        'google_review_url': raw_data.get('google_review_url') or '',
-        'whatsapp_number': raw_data.get('whatsapp_number') or '',
+        'name': shop.name,
+        'city': shop.city,
+        'category': shop.business_category,
+        'google_review_url': shop.google_review_url,
+        'whatsapp_number': shop.whatsapp_number,
         'status': shop.status,
         'claimable': False,
-    }
-    return Response(payload)
+    })
 
 
 @api_view(['POST'])
@@ -744,10 +542,7 @@ def claim_slot_view(request, code):
     shop = getattr(slot, 'shop', None)
     owner = _get_shop_owner(shop) if shop else None
     if shop and not _is_dummy_slot_shop(shop, owner):
-        return Response(
-            {'detail': 'This slot is already claimed. Please sign in.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return Response({'detail': 'This slot is already claimed. Please sign in.'}, status=status.HTTP_400_BAD_REQUEST)
 
     data = request.data
     shop_name = (data.get('shop_name') or '').strip()
@@ -761,79 +556,38 @@ def claim_slot_view(request, code):
     whatsapp_number = (data.get('whatsapp_number') or '').strip()
 
     if not shop_name or not username or not email or len(password) < 6:
-        return Response(
-            {'detail': 'shop_name, username, valid email, and password (min 6 chars) are required.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
+        return Response({'detail': 'shop_name, username, valid email, and password (min 6 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
     if User.objects.filter(username__iexact=username).exists():
         return Response({'detail': 'Username already taken.'}, status=status.HTTP_400_BAD_REQUEST)
-
     if User.objects.filter(email__iexact=email).exists():
         return Response({'detail': 'Email already linked to an account.'}, status=status.HTTP_400_BAD_REQUEST)
 
     with transaction.atomic():
         old_owner = owner if (owner and owner.username.startswith('slot_') and not owner.is_staff) else None
-        new_owner = User.objects.create_user(
-            username=username,
-            email=email,
-            password=password,
-            is_active=True,
-        )
+        new_owner = User.objects.create_user(username=username, email=email, password=password, is_active=True)
         if not shop:
             shop = Shop(card_slot=slot)
-        owner_attr = 'owner' if 'owner' in _shop_field_names() else 'user'
-        setattr(shop, owner_attr, new_owner)
-
-        UserProfile.objects.update_or_create(
-            user=new_owner,
-            defaults={
-                'role': 'owner',
-                'approval_status': 'approved',
-                'phone': phone,
-                'city': city,
-            },
-        )
-
-        fields = _shop_field_names()
-        if 'name' in fields:
-            shop.name = shop_name
-        elif 'shop_name' in fields:
-            shop.shop_name = shop_name
-        if 'city' in fields:
-            shop.city = city
-        if 'business_category' in fields:
-            shop.business_category = category
-        if 'category' in fields:
-            shop.category = category
-        if 'phone' in fields and phone:
+        shop.owner = new_owner
+        shop.name = shop_name
+        shop.city = city
+        shop.business_category = category
+        if phone:
             shop.phone = phone
-        if 'whatsapp_number' in fields and whatsapp_number:
+        if whatsapp_number:
             shop.whatsapp_number = whatsapp_number
-        if 'google_review_url' in fields and google_review_url:
+        if google_review_url:
             shop.google_review_url = google_review_url
-        if 'status' in fields:
-            shop.status = 'active'
-        if 'review_url_locked' in fields:
-            shop.review_url_locked = True
+        shop.status = 'active'
+        shop.review_url_locked = True
         shop.save()
-
         if old_owner:
             old_owner.delete()
-
+        UserProfile.objects.update_or_create(user=new_owner, defaults={'role': 'owner', 'approval_status': 'approved', 'phone': phone, 'city': city})
         slot.is_assigned = True
         slot.save(update_fields=['is_assigned'])
         record_audit(new_owner, 'slot_claimed', 'shop', shop.id, {'card_code': slot.code})
 
-    return Response(
-        {
-            'detail': 'Slot claimed successfully. You can now sign in.',
-            'username': new_owner.username,
-            'account_email': new_owner.email,
-            'card_code': slot.code,
-        },
-        status=status.HTTP_200_OK,
-    )
+    return Response({'detail': 'Slot claimed successfully.', 'username': new_owner.username, 'card_code': slot.code}, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
@@ -844,31 +598,20 @@ def public_review_redirect(request, code):
     owner = _get_shop_owner(shop) if shop else None
     if _is_dummy_slot_shop(shop, owner):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
-
     TapEvent.objects.create(shop=shop, event_type='review_click')
-
     if shop.google_review_url:
         return redirect(shop.google_review_url)
-
     return redirect(f'{_frontend_base_url()}/s/{slot.code}')
 
+
+# --- Phase 4 Owner Endpoints ---
 
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def owner_shop_view(request):
     shop = _find_user_shop(request.user)
     if not shop:
-        return Response(
-            {
-                'detail': 'No shop linked to this account.',
-                'username': request.user.username,
-                'account_email': request.user.email or '',
-            },
-            status=status.HTTP_404_NOT_FOUND,
-        )
-
-    owner = _get_shop_owner(shop)
-
+        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
     if request.method == 'GET':
         return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
 
@@ -881,18 +624,11 @@ def owner_shop_view(request):
             )
 
     if 'account_email' in request.data:
-        target_user = owner or request.user
         new_email = _normalize_email(request.data.get('account_email'))
-        if (
-            new_email
-            and User.objects.filter(email__iexact=new_email).exclude(pk=target_user.pk).exists()
-        ):
-            return Response(
-                {'detail': 'This email is already linked to another account.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        target_user.email = new_email
-        target_user.save(update_fields=['email'])
+        if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=request.user.pk).exists():
+            return Response({'detail': 'This email is already linked to another account.'}, status=status.HTTP_400_BAD_REQUEST)
+        request.user.email = new_email
+        request.user.save(update_fields=['email'])
 
     allowed_fields = {
         'name',
@@ -907,18 +643,155 @@ def owner_shop_view(request):
         'offer_banner',
         'show_parms_branding',
     }
-    fields = _shop_field_names()
-    payload = {k: v for k, v in request.data.items() if k in allowed_fields and k in fields}
-
+    payload = {k: v for k, v in request.data.items() if k in allowed_fields}
     serializer = ShopSerializer(shop, data=payload, partial=True)
-    if serializer.is_valid():
-        serializer.save()
-        record_audit(request.user, 'owner_shop_updated', 'shop', shop.id, {'fields': sorted(payload.keys())})
-        return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    record_audit(request.user, 'owner_shop_updated', 'shop', shop.id, {'fields': sorted(payload.keys())})
+    return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
 
 
-# --- Phase 2 Admin Endpoints ---
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def owner_requests_view(request):
+    shop = _find_user_shop(request.user)
+    if request.method == 'GET':
+        qs = ChangeRequest.objects.filter(requested_by=request.user).order_by('-created_at')
+        return Response(ChangeRequestSerializer(qs, many=True).data)
+    if not shop:
+        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+
+    new_url = (request.data.get('requested_value') or request.data.get('google_review_url') or '').strip()
+    reason = (request.data.get('reason') or '').strip()
+    if not new_url.startswith(('http://', 'https://')):
+        return Response({'detail': 'Enter a valid http/https Google Review URL.'}, status=status.HTTP_400_BAD_REQUEST)
+    if ChangeRequest.objects.filter(shop=shop, request_type='review_url_change', status='pending').exists():
+        return Response({'detail': 'A Google Review URL change request is already pending.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    req_obj = ChangeRequest.objects.create(
+        request_type='review_url_change',
+        shop=shop,
+        requested_by=request.user,
+        current_value=shop.google_review_url or '',
+        requested_value=new_url,
+        reason=reason,
+        status='pending',
+    )
+    record_audit(request.user, 'review_url_request_created', 'change_request', req_obj.id, {'shop_id': shop.id})
+    return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
+
+
+# --- Phase 3 Employee Endpoints ---
+
+@api_view(['GET'])
+@permission_classes([IsApprovedEmployeeOrAdmin])
+def employee_available_slots(request):
+    city = (request.query_params.get('city') or '').strip()
+    qs = Shop.objects.select_related('card_slot', 'owner').filter(
+        card_slot__isnull=False,
+        card_slot__is_assigned=False,
+        owner__username__startswith='slot_',
+    )
+    if city:
+        qs = qs.filter(city__iexact=city)
+    return Response([
+        {'slot_id': s.card_slot.id, 'code': s.card_slot.code, 'city': s.city, 'plan_tier': s.plan_tier}
+        for s in qs.order_by('card_slot__code')[:150]
+    ])
+
+
+@api_view(['POST'])
+@permission_classes([IsApprovedEmployeeOrAdmin])
+def employee_onboard_shop(request):
+    card_code = (request.data.get('card_code') or '').strip().lower()
+    shop_name = (request.data.get('shop_name') or '').strip()
+    owner_username = (request.data.get('owner_username') or '').strip()
+    owner_email = _normalize_email(request.data.get('owner_email'))
+    owner_password = request.data.get('owner_password') or ''
+    phone = (request.data.get('phone') or '').strip()
+    city = (request.data.get('city') or 'Pune').strip()
+    category = (request.data.get('business_category') or 'other').strip()
+    google_review_url = (request.data.get('google_review_url') or '').strip()
+    whatsapp_number = (request.data.get('whatsapp_number') or '').strip()
+    instagram_url = (request.data.get('instagram_url') or '').strip()
+    facebook_url = (request.data.get('facebook_url') or '').strip()
+    maps_url = (request.data.get('maps_url') or '').strip()
+    upi_link = (request.data.get('upi_link') or '').strip()
+
+    if not card_code or not shop_name or not owner_username or not owner_email or len(owner_password) < 6:
+        return Response(
+            {'detail': 'card_code, shop_name, owner_username, owner_email, and password (min 6 chars) are required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if User.objects.filter(username__iexact=owner_username).exists():
+        return Response({'detail': 'Owner username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+    if User.objects.filter(email__iexact=owner_email).exists():
+        return Response({'detail': 'Owner email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    slot = get_object_or_404(CardSlot, code__iexact=card_code)
+    shop = getattr(slot, 'shop', None)
+    if not shop or slot.is_assigned:
+        return Response({'detail': f'Slot {card_code} is not an available unassigned slot.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        old_owner = shop.owner if (shop.owner and shop.owner.username.startswith('slot_') and not shop.owner.is_staff) else None
+        owner = User.objects.create_user(username=owner_username, email=owner_email, password=owner_password, is_active=True)
+        UserProfile.objects.update_or_create(
+            user=owner,
+            defaults={'role': 'owner', 'approval_status': 'approved', 'phone': phone, 'city': city},
+        )
+        shop.owner = owner
+        shop.onboarded_by = request.user
+        shop.name = shop_name
+        shop.phone = phone
+        shop.city = city
+        shop.business_category = category
+        shop.google_review_url = google_review_url
+        shop.whatsapp_number = whatsapp_number
+        shop.instagram_url = instagram_url
+        shop.facebook_url = facebook_url
+        shop.maps_url = maps_url
+        shop.upi_link = upi_link
+        shop.status = 'active'
+        shop.review_url_locked = True
+        shop.save()
+        if old_owner:
+            old_owner.delete()
+        slot.is_assigned = True
+        slot.save(update_fields=['is_assigned'])
+        record_audit(request.user, 'employee_onboarded_shop', 'shop', shop.id, {'card_code': slot.code, 'owner': owner.username})
+
+    return Response(_serialize_shop_with_user(shop), status=status.HTTP_201_CREATED)
+
+
+@api_view(['GET'])
+@permission_classes([IsApprovedEmployeeOrAdmin])
+def employee_shops_view(request):
+    qs = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').filter(onboarded_by=request.user).order_by('-created_at')
+    return Response([_serialize_shop_with_user(shop) for shop in qs])
+
+
+@api_view(['POST'])
+@permission_classes([IsApprovedEmployeeOrAdmin])
+def employee_request_slots_view(request):
+    quantity = int(request.data.get('quantity') or 25)
+    city = (request.data.get('city') or 'Pune').strip()
+    reason = (request.data.get('reason') or '').strip()
+    if quantity < 5 or quantity > 250:
+        return Response({'detail': 'Quantity must be between 5 and 250.'}, status=status.HTTP_400_BAD_REQUEST)
+    req_obj = ChangeRequest.objects.create(
+        request_type='slot_batch_request',
+        requested_by=request.user,
+        current_value=city,
+        requested_value=f'{quantity} slots ({city})',
+        reason=reason,
+        status='pending',
+    )
+    record_audit(request.user, 'slot_batch_requested', 'change_request', req_obj.id, {'quantity': quantity, 'city': city})
+    return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
+
+
+# --- Admin Endpoints ---
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
@@ -947,7 +820,7 @@ def admin_slot_list(request):
             'hub_url': f'{frontend_base}/s/{slot.code}',
             'review_qr_url': f'{api_base}/hub/{slot.code}/review/',
             'shop_id': shop.id if is_claimed else None,
-            'shop_name': (getattr(shop, 'name', None) or getattr(shop, 'shop_name', '')) if is_claimed else 'Unclaimed Stand',
+            'shop_name': shop.name if is_claimed else 'Unclaimed Stand',
             'status': shop.status if is_claimed else 'unassigned',
             'username': owner.username if is_claimed else '',
             'account_email': owner.email if is_claimed else '',
@@ -962,73 +835,35 @@ def admin_create_slots_batch(request):
     pad = max(1, min(6, int(request.data.get('pad') or 3)))
     city = (request.data.get('city') or 'Pune').strip()
     plan_tier = (request.data.get('plan_tier') or 'starter').strip().lower()
+    start = int(request.data.get('start') or 1)
+    end = int(request.data.get('end') or 100)
+    if start < 1 or end < start or (end - start) > 250:
+        return Response({'detail': 'Provide valid start/end range (max 250 slots per batch).'}, status=status.HTTP_400_BAD_REQUEST)
 
-    codes = request.data.get('codes')
-    if not isinstance(codes, list) or not codes:
-        start = int(request.data.get('start') or 1)
-        end = int(request.data.get('end') or 100)
-        if start < 1 or end < start or (end - start) > 250:
-            return Response(
-                {'detail': 'Provide valid start/end range (max 250 slots per batch).'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        codes = [f'{prefix}{str(i).zfill(pad)}' for i in range(start, end + 1)]
-
-    created = []
-    skipped = []
-
+    codes = [f'{prefix}{str(i).zfill(pad)}' for i in range(start, end + 1)]
+    created, skipped = [], []
     with transaction.atomic():
-        for raw_code in codes:
-            code = str(raw_code).strip().lower()
-            if not code:
-                continue
+        for code in codes:
             slot, _ = CardSlot.objects.get_or_create(code=code)
-            existing_shop = getattr(slot, 'shop', None)
-            if existing_shop:
+            if getattr(slot, 'shop', None):
                 skipped.append(code)
                 continue
-
             _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
             created.append(code)
-
-        record_audit(
-            request.user,
-            'slots_batch_created',
-            'slot_batch',
-            prefix,
-            {'created_count': len(created), 'skipped_count': len(skipped)},
-        )
-
-    return Response(
-        {
-            'created_count': len(created),
-            'skipped_count': len(skipped),
-            'created': created,
-            'skipped': skipped,
-        },
-        status=status.HTTP_201_CREATED,
-    )
+        record_audit(request.user, 'slots_batch_created', 'slot_batch', prefix, {'created_count': len(created), 'skipped_count': len(skipped)})
+    return Response({'created_count': len(created), 'skipped_count': len(skipped), 'created': created, 'skipped': skipped}, status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_approve_shop(request, shop_id):
     shop = get_object_or_404(Shop, id=shop_id)
-    card_code = (
-        request.data.get('card_code')
-        or request.data.get('slot_code')
-        or ''
-    ).strip().lower()
+    card_code = (request.data.get('card_code') or request.data.get('slot_code') or '').strip().lower()
     if not card_code:
         return Response({'detail': 'card_code is required.'}, status=status.HTTP_400_BAD_REQUEST)
-
     slot, _ = CardSlot.objects.get_or_create(code=card_code)
     existing_shop = getattr(slot, 'shop', None)
-    if (
-        existing_shop
-        and existing_shop.id != shop.id
-        and not _is_dummy_slot_shop(existing_shop, _get_shop_owner(existing_shop))
-    ):
+    if existing_shop and existing_shop.id != shop.id and not _is_dummy_slot_shop(existing_shop, _get_shop_owner(existing_shop)):
         return Response({'detail': f'Slot {card_code} is already assigned.'}, status=status.HTTP_400_BAD_REQUEST)
 
     with transaction.atomic():
@@ -1037,25 +872,15 @@ def admin_approve_shop(request, shop_id):
             existing_shop.delete()
             if old_dummy_owner and old_dummy_owner.username.startswith('slot_') and not old_dummy_owner.is_staff:
                 old_dummy_owner.delete()
-
         old_slot = shop.card_slot
         shop.card_slot = slot
         shop.status = 'active'
         shop.save()
-
-        owner = _get_shop_owner(shop)
-        if owner and not owner.is_active:
-            owner.is_active = True
-            owner.save(update_fields=['is_active'])
-
         slot.is_assigned = True
         slot.save(update_fields=['is_assigned'])
-
         if old_slot and old_slot.id != slot.id and not getattr(old_slot, 'shop', None):
             _create_dummy_slot_stand(old_slot, city=shop.city, plan_tier=shop.plan_tier)
-
         record_audit(request.user, 'slot_assigned', 'shop', shop.id, {'card_code': card_code})
-
     return Response(_serialize_shop_with_user(shop))
 
 
@@ -1094,7 +919,6 @@ def admin_toggle_shop_active(request, shop_id):
 def admin_delete_shop(request, shop_id):
     shop = get_object_or_404(Shop, id=shop_id)
     delete_owner = str(request.query_params.get('delete_owner', 'true')).lower() in ('1', 'true', 'yes')
-
     with transaction.atomic():
         slot = shop.card_slot
         owner = _get_shop_owner(shop)
@@ -1102,26 +926,13 @@ def admin_delete_shop(request, shop_id):
         slot_code = slot.code if slot else ''
         city = shop.city or 'Pune'
         plan_tier = shop.plan_tier or 'starter'
-
         shop.delete()
         if delete_owner and owner and not owner.is_staff and not owner.is_superuser:
             owner.delete()
-
         if slot:
             _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
-
-        record_audit(
-            request.user,
-            'shop_deleted',
-            'shop',
-            shop_id,
-            {'name': shop_name, 'slot_code': slot_code, 'owner_deleted': delete_owner, 'slot_reset': True},
-        )
-
-    return Response(
-        {'detail': f'Shop "{shop_name}" deleted and slot {slot_code} reset to Unclaimed Stand.'},
-        status=status.HTTP_200_OK,
-    )
+        record_audit(request.user, 'shop_deleted', 'shop', shop_id, {'name': shop_name, 'slot_code': slot_code, 'slot_reset': True})
+    return Response({'detail': f'Shop "{shop_name}" deleted and slot {slot_code} reset to Unclaimed Stand.'}, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
@@ -1136,7 +947,6 @@ def admin_employee_list(request):
 def admin_employee_action(request, profile_id, action_name):
     profile = get_object_or_404(UserProfile, id=profile_id, role='employee')
     now = timezone.now()
-
     with transaction.atomic():
         if action_name == 'approve':
             profile.approval_status = 'approved'
@@ -1154,16 +964,8 @@ def admin_employee_action(request, profile_id, action_name):
             profile.user.save(update_fields=['is_active'])
         else:
             return Response({'detail': 'Invalid employee action.'}, status=status.HTTP_400_BAD_REQUEST)
-
         profile.save(update_fields=['approval_status', 'approved_by', 'approved_at'])
-        record_audit(
-            request.user,
-            f'employee_{action_name}',
-            'profile',
-            profile.id,
-            {'username': profile.user.username},
-        )
-
+        record_audit(request.user, f'employee_{action_name}', 'profile', profile.id, {'username': profile.user.username})
     return Response(UserProfileSerializer(profile).data)
 
 
@@ -1180,16 +982,11 @@ def admin_request_review(request, req_id, decision):
     change_req = get_object_or_404(ChangeRequest, id=req_id)
     if decision not in ('approve', 'reject'):
         return Response({'detail': 'Invalid decision.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    note = (request.data.get('admin_note') or '').strip()
     now = timezone.now()
-
     with transaction.atomic():
         change_req.status = 'approved' if decision == 'approve' else 'rejected'
         change_req.reviewed_by = request.user
-        change_req.admin_note = note
         change_req.reviewed_at = now
-
         if decision == 'approve':
             if change_req.request_type == 'review_url_change' and change_req.shop:
                 change_req.shop.google_review_url = change_req.requested_value.strip()
@@ -1197,16 +994,8 @@ def admin_request_review(request, req_id, decision):
             elif change_req.request_type == 'plan_upgrade' and change_req.shop:
                 change_req.shop.plan_tier = 'growth'
                 change_req.shop.save(update_fields=['plan_tier'])
-
         change_req.save()
-        record_audit(
-            request.user,
-            f'request_{decision}d',
-            'change_request',
-            change_req.id,
-            {'type': change_req.request_type, 'requested_value': change_req.requested_value},
-        )
-
+        record_audit(request.user, f'request_{decision}d', 'change_request', change_req.id, {'type': change_req.request_type})
     return Response(ChangeRequestSerializer(change_req).data)
 
 

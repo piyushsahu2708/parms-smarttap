@@ -120,6 +120,14 @@ export default function OwnerDashboard() {
     }
   };
 
+  const handleLogout = () => {
+    localStorage.removeItem('parms_access_token');
+    localStorage.removeItem('parms_refresh_token');
+    localStorage.removeItem('parms_role');
+    sessionStorage.removeItem('parms_admin_verified_token');
+    navigate('/login', { replace: true });
+  };
+
   useEffect(() => {
     const token = localStorage.getItem('parms_access_token');
     if (!token) {
@@ -156,10 +164,12 @@ export default function OwnerDashboard() {
         await loadOwnerRequests(headers);
       } catch (err) {
         if (!active) return;
-        const status = err?.response?.status;
-        if (status === 401) {
+        const statusCode = err?.response?.status;
+        if (statusCode === 401) {
           localStorage.removeItem('parms_access_token');
           localStorage.removeItem('parms_refresh_token');
+          localStorage.removeItem('parms_role');
+          sessionStorage.removeItem('parms_admin_verified_token');
           navigate('/login', { replace: true });
           return;
         }
@@ -193,12 +203,12 @@ export default function OwnerDashboard() {
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
+  const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
   const publicHubUrl = hasAssignedSlot
     ? shop?.public_hub_url || `${origin}/s/${rawSlotCode}`
     : '';
   const reviewUrl = hasAssignedSlot
-    ? shop?.review_redirect_url ||
-      `${(api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '')}/hub/${rawSlotCode}/review/`
+    ? shop?.review_redirect_url || `${apiBase}/hub/${rawSlotCode}/review/`
     : '';
   const hubQrImageUrl = hasAssignedSlot
     ? `https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=12&data=${encodeURIComponent(
@@ -232,6 +242,10 @@ export default function OwnerDashboard() {
       syncShopState(res.data);
       setStatusMsg('Changes saved & live stand updated.');
     } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
       setErrorMsg(err?.response?.data?.detail || 'Save karne mein error aaya.');
     } finally {
       setSaving(false);
@@ -260,6 +274,10 @@ export default function OwnerDashboard() {
       setStatusMsg('Google Review URL change request admin ko bhej di gayi hai.');
       await loadOwnerRequests(headers);
     } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
       setErrorMsg(err?.response?.data?.detail || 'Request submit nahi ho payi.');
     } finally {
       setSubmittingReq(false);
@@ -302,14 +320,6 @@ export default function OwnerDashboard() {
     } finally {
       setWritingNfc(false);
     }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('parms_access_token');
-    localStorage.removeItem('parms_refresh_token');
-    localStorage.removeItem('parms_role');
-    sessionStorage.removeItem('parms_admin_verified_token');
-    navigate('/login', { replace: true });
   };
 
   const weeklyBars = [
