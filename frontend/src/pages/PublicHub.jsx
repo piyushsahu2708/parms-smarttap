@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   BadgeCheck,
   Bell,
@@ -27,11 +27,11 @@ const SPIN_REWARDS = [
   'Complimentary Add-On',
 ];
 
-function resolveHubPath(slug) {
+function resolveApiPath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
-  const cleanSlug = encodeURIComponent((slug || '').trim().toLowerCase());
-  const path = `/hub/${cleanSlug}/`;
-  return base.endsWith('/api') ? path : `/api${path}`;
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  if (base.endsWith('/api')) return clean;
+  return clean.startsWith('/api/') ? clean : `/api${clean}`;
 }
 
 function normalizeWhatsAppUrl(number, shopName) {
@@ -62,8 +62,9 @@ function GoldFiligree({ className = '' }) {
 }
 
 export default function PublicHub() {
-  const { shopSlug } = useParams();
-  const slug = (shopSlug || 'pt-003').toLowerCase();
+  const { shopSlug, code } = useParams();
+  const navigate = useNavigate();
+  const slug = (shopSlug || code || 'pt-003').trim().toLowerCase();
   const cacheKey = `parms_hub_cache_${slug}`;
 
   const [shop, setShop] = useState(() => {
@@ -77,6 +78,22 @@ export default function PublicHub() {
   const [loading, setLoading] = useState(!shop);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState('');
+
+  // Claim flow state for unclaimed / dummy slots
+  const [claimForm, setClaimForm] = useState({
+    shop_name: '',
+    username: '',
+    email: '',
+    password: '',
+    phone: '',
+    city: 'Pune',
+    business_category: 'other',
+    google_review_url: '',
+    whatsapp_number: '',
+  });
+  const [claiming, setClaiming] = useState(false);
+  const [claimError, setClaimError] = useState('');
+  const [claimedSuccess, setClaimedSuccess] = useState('');
 
   const stampKey = `parms_stamps_${slug}`;
   const [stamps, setStamps] = useState(() => {
@@ -104,7 +121,7 @@ export default function PublicHub() {
       else if (!shop) setLoading(true);
       setError('');
 
-      const endpoint = resolveHubPath(slug);
+      const endpoint = resolveApiPath(`/hub/${encodeURIComponent(slug)}/`);
       let lastErr = null;
 
       for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -162,6 +179,38 @@ export default function PublicHub() {
   const instaHref = shop?.instagram_url || '';
   const upiHref = shop?.upi_link || '';
 
+  const handleClaimSubmit = async (e) => {
+    e.preventDefault();
+    setClaiming(true);
+    setClaimError('');
+    setClaimedSuccess('');
+    try {
+      const endpoint = resolveApiPath(`/hub/${encodeURIComponent(slug)}/claim/`);
+      const res = await api.post(endpoint, claimForm);
+      setClaimedSuccess(
+        res?.data?.detail || 'Slot claimed successfully. You can now sign in.'
+      );
+      setShop((prev) => ({
+        ...(prev || {}),
+        claimable: false,
+        name: claimForm.shop_name,
+        city: claimForm.city,
+        business_category: claimForm.business_category,
+        whatsapp_number: claimForm.whatsapp_number,
+        google_review_url: claimForm.google_review_url,
+      }));
+      try {
+        localStorage.removeItem(cacheKey);
+      } catch {
+        // ignore
+      }
+    } catch (err) {
+      setClaimError(err?.response?.data?.detail || 'Claim submit nahi ho paya.');
+    } finally {
+      setClaiming(false);
+    }
+  };
+
   const handleCollectStamp = () => {
     setStamps((prev) => {
       const next = prev >= 6 ? 1 : prev + 1;
@@ -197,7 +246,7 @@ export default function PublicHub() {
     setSubmittingLead(true);
     setLeadStatus('');
     try {
-      const path = apiBase.endsWith('/api') ? `/hub/${slug}/lead/` : `/api/hub/${slug}/lead/`;
+      const path = resolveApiPath(`/hub/${encodeURIComponent(slug)}/lead/`);
       await api.post(path, { phone: cleaned, opt_in_offers: optIn });
       setLeadStatus('Subscribed! Weekly offers & updates enabled.');
       setMobile('');
@@ -215,7 +264,7 @@ export default function PublicHub() {
   };
 
   const shopName = shop?.name || 'Omkar — Pune';
-  const category = shop?.business_category || 'Specialty & Services';
+  const category = shop?.business_category || shop?.category || 'Specialty & Services';
   const city = shop?.city || 'Pune';
   const offerBanner = shop?.offer_banner || '';
   const showBranding = shop?.show_parms_branding !== false;
@@ -225,6 +274,116 @@ export default function PublicHub() {
       <div className="min-h-screen bg-[#061510] flex flex-col items-center justify-center gap-3 p-6 text-center text-[#F3E6C4]">
         <ParmsLogoMark className="h-14 w-14" />
         <p className="text-sm font-medium">Loading {slug} hub...</p>
+      </div>
+    );
+  }
+
+  // Unclaimed / dummy slot self-onboarding claim screen
+  if (shop?.claimable) {
+    return (
+      <div className="min-h-screen bg-[#05120D] text-[#F5ECD4] py-4 px-3">
+        <form
+          onSubmit={handleClaimSubmit}
+          className="mx-auto max-w-md rounded-[28px] border border-[#C9A23F]/55 bg-[#0C241A] p-5 shadow-2xl space-y-3"
+        >
+          <div className="flex items-center gap-2.5">
+            <ParmsLogoMark className="h-10 w-10" />
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#E5C158]">
+                Slot {slug} · Unclaimed Stand
+              </div>
+              <h1 className="text-xl font-extrabold text-white">Claim This SmartTap Hub</h1>
+            </div>
+          </div>
+
+          <p className="text-xs text-[#C7D6CC]">
+            Apni shop details aur recovery email daalein. Claim ke baad aap login karke links aur QR manage kar sakenge.
+          </p>
+
+          {claimError && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+              {claimError}
+            </div>
+          )}
+
+          <input
+            type="text"
+            required
+            placeholder="Shop Name (e.g., Omkar Cafe)"
+            value={claimForm.shop_name}
+            onChange={(e) => setClaimForm({ ...claimForm, shop_name: e.target.value })}
+            className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+          />
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              required
+              placeholder="Login Username"
+              value={claimForm.username}
+              onChange={(e) => setClaimForm({ ...claimForm, username: e.target.value })}
+              className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+            />
+            <input
+              type="email"
+              required
+              placeholder="Owner Email"
+              value={claimForm.email}
+              onChange={(e) => setClaimForm({ ...claimForm, email: e.target.value })}
+              className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+            />
+          </div>
+
+          <input
+            type="password"
+            required
+            minLength={6}
+            placeholder="Password (min 6 chars)"
+            value={claimForm.password}
+            onChange={(e) => setClaimForm({ ...claimForm, password: e.target.value })}
+            className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+          />
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              placeholder="WhatsApp (91...)"
+              value={claimForm.whatsapp_number}
+              onChange={(e) => setClaimForm({ ...claimForm, whatsapp_number: e.target.value })}
+              className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+            />
+            <input
+              type="text"
+              placeholder="City"
+              value={claimForm.city}
+              onChange={(e) => setClaimForm({ ...claimForm, city: e.target.value })}
+              className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+            />
+          </div>
+
+          <input
+            type="url"
+            placeholder="Google Review URL (optional)"
+            value={claimForm.google_review_url}
+            onChange={(e) => setClaimForm({ ...claimForm, google_review_url: e.target.value })}
+            className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+          />
+
+          <button
+            type="submit"
+            disabled={claiming}
+            className="w-full rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-3 text-sm font-extrabold text-[#071B13] disabled:opacity-60"
+          >
+            {claiming ? 'Claiming Stand...' : 'Claim & Activate Stand'}
+          </button>
+
+          <div className="text-center text-xs text-[#C7D6CC]">
+            Already claimed?{' '}
+            <Link to="/login" className="font-semibold text-[#F2D16B] underline">
+              Sign in
+            </Link>
+          </div>
+        </form>
       </div>
     );
   }
@@ -275,6 +434,19 @@ export default function PublicHub() {
         </header>
 
         <main className="space-y-3 p-4">
+          {claimedSuccess && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-950/70 px-3.5 py-2.5 text-xs text-emerald-100">
+              <span>{claimedSuccess}</span>
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className="shrink-0 rounded-lg bg-[#D4A72C] px-2.5 py-1 font-bold text-[#071B13]"
+              >
+                Login
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-950/70 px-3.5 py-2.5 text-xs text-amber-100">
               <span>{error}</span>
@@ -515,7 +687,7 @@ export default function PublicHub() {
         {showBranding && (
           <footer className="relative border-t border-[#C9A23F]/40 bg-[#06150E]/90 px-4 py-3 text-center text-[11px] text-[#C8D6CD]">
             <div className="font-semibold text-[#EBD07D]">
-              Powered by Parms Group — smarttap.parms.in
+              Powered by Parms Group Company — smarttap.parmsgroup.in
             </div>
             <div className="text-[10px] text-[#8FA597]">
               Parms SmartTap · Tap. Connect. Grow.
