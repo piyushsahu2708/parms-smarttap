@@ -195,6 +195,10 @@ EMAIL_BACKEND = os.environ.get(
     else 'django.core.mail.backends.console.EmailBackend',
 )
 
+# Resend HTTPS API fallback for environments blocking outbound SMTP
+RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '').strip()
+RESEND_FROM_EMAIL = os.environ.get('RESEND_FROM_EMAIL', '').strip()
+
 # Frontend base URL for password reset links
 FRONTEND_URL = os.environ.get(
     'FRONTEND_URL',
