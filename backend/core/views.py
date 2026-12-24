@@ -109,6 +109,15 @@ def _frontend_base_url():
     return getattr(settings, 'FRONTEND_URL', 'https://parms-smarttap.vercel.app').rstrip('/')
 
 
+def _api_base_url(request=None):
+    configured = (getattr(settings, 'BACKEND_PUBLIC_API_URL', '') or '').strip().rstrip('/')
+    if configured:
+        return configured
+    if request is not None:
+        return request.build_absolute_uri('/api').rstrip('/')
+    return f'{_frontend_base_url()}/api'
+
+
 def _shop_field_names():
     return {f.name for f in Shop._meta.get_fields()}
 
@@ -132,11 +141,9 @@ def _set_shop_owner(kwargs, user):
 def _find_user_shop(user):
     if not user or not getattr(user, 'is_authenticated', False):
         return None
-
     direct = getattr(user, 'shop', None)
     if direct is not None:
         return direct
-
     fields = _shop_field_names()
     if 'owner' in fields:
         shop = Shop.objects.filter(owner=user).order_by('-id').first()
@@ -911,131 +918,7 @@ def owner_shop_view(request):
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-@api_view(['GET', 'POST'])
-@permission_classes([IsAuthenticated])
-def owner_requests_view(request):
-    shop = _find_user_shop(request.user)
-    if request.method == 'GET':
-        qs = ChangeRequest.objects.filter(requested_by=request.user).order_by('-created_at')
-        return Response(ChangeRequestSerializer(qs, many=True).data)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-    new_url = (request.data.get('requested_value') or request.data.get('google_review_url') or '').strip()
-    reason = (request.data.get('reason') or '').strip()
-    if not new_url.startswith(('http://', 'https://')):
-        return Response({'detail': 'Enter a valid http/https Google Review URL.'}, status=status.HTTP_400_BAD_REQUEST)
-    if ChangeRequest.objects.filter(shop=shop, request_type='review_url_change', status='pending').exists():
-        return Response({'detail': 'A Google Review URL change request is already pending.'}, status=status.HTTP_400_BAD_REQUEST)
-    req_obj = ChangeRequest.objects.create(
-        request_type='review_url_change',
-        shop=shop,
-        requested_by=request.user,
-        current_value=shop.google_review_url or '',
-        requested_value=new_url,
-        reason=reason,
-        status='pending',
-    )
-    record_audit(request.user, 'review_url_request_created', 'change_request', req_obj.id, {'shop_id': shop.id})
-    return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
-
-
-# --- Employee Endpoints ---
-
-@api_view(['GET'])
-@permission_classes([IsApprovedEmployeeOrAdmin])
-def employee_available_slots(request):
-    city = (request.query_params.get('city') or '').strip()
-    qs = Shop.objects.select_related('card_slot', 'owner').filter(
-        card_slot__isnull=False,
-        card_slot__is_assigned=False,
-        owner__username__startswith='slot_',
-    )
-    if city:
-        qs = qs.filter(city__iexact=city)
-    return Response([
-        {'slot_id': s.card_slot.id, 'code': s.card_slot.code, 'city': s.city, 'plan_tier': s.plan_tier}
-        for s in qs.order_by('card_slot__code')[:100]
-    ])
-
-
-@api_view(['POST'])
-@permission_classes([IsApprovedEmployeeOrAdmin])
-def employee_onboard_shop(request):
-    card_code = (request.data.get('card_code') or '').strip().lower()
-    shop_name = (request.data.get('shop_name') or '').strip()
-    owner_username = (request.data.get('owner_username') or '').strip()
-    owner_email = _normalize_email(request.data.get('owner_email'))
-    owner_password = request.data.get('owner_password') or ''
-    phone = (request.data.get('phone') or '').strip()
-    city = (request.data.get('city') or 'Pune').strip()
-    category = (request.data.get('business_category') or 'other').strip()
-    google_review_url = (request.data.get('google_review_url') or '').strip()
-    whatsapp_number = (request.data.get('whatsapp_number') or '').strip()
-
-    if not card_code or not shop_name or not owner_username or not owner_email or len(owner_password) < 6:
-        return Response({'detail': 'card_code, shop_name, owner_username, owner_email, and password (min 6 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(username__iexact=owner_username).exists():
-        return Response({'detail': 'Owner username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(email__iexact=owner_email).exists():
-        return Response({'detail': 'Owner email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    slot = get_object_or_404(CardSlot, code__iexact=card_code)
-    shop = getattr(slot, 'shop', None)
-    if not shop or slot.is_assigned:
-        return Response({'detail': f'Slot {card_code} is not an available unassigned slot.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    with transaction.atomic():
-        old_owner = shop.owner if (shop.owner and shop.owner.username.startswith('slot_') and not shop.owner.is_staff) else None
-        owner = User.objects.create_user(username=owner_username, email=owner_email, password=owner_password, is_active=True)
-        UserProfile.objects.update_or_create(user=owner, defaults={'role': 'owner', 'approval_status': 'approved', 'phone': phone, 'city': city})
-        shop.owner = owner
-        shop.onboarded_by = request.user
-        shop.name = shop_name
-        shop.phone = phone
-        shop.city = city
-        shop.business_category = category
-        shop.google_review_url = google_review_url
-        shop.whatsapp_number = whatsapp_number
-        shop.status = 'active'
-        shop.review_url_locked = True
-        shop.save()
-        if old_owner:
-            old_owner.delete()
-        slot.is_assigned = True
-        slot.save(update_fields=['is_assigned'])
-        record_audit(request.user, 'employee_onboarded_shop', 'shop', shop.id, {'card_code': slot.code, 'owner': owner.username})
-
-    return Response(_serialize_shop_with_user(shop), status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET'])
-@permission_classes([IsApprovedEmployeeOrAdmin])
-def employee_shops_view(request):
-    qs = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').filter(onboarded_by=request.user).order_by('-created_at')
-    return Response([_serialize_shop_with_user(shop) for shop in qs])
-
-
-@api_view(['POST'])
-@permission_classes([IsApprovedEmployeeOrAdmin])
-def employee_request_slots_view(request):
-    quantity = int(request.data.get('quantity') or 25)
-    city = (request.data.get('city') or 'Pune').strip()
-    reason = (request.data.get('reason') or '').strip()
-    if quantity < 5 or quantity > 250:
-        return Response({'detail': 'Quantity must be between 5 and 250.'}, status=status.HTTP_400_BAD_REQUEST)
-    req_obj = ChangeRequest.objects.create(
-        request_type='slot_batch_request',
-        requested_by=request.user,
-        current_value=city,
-        requested_value=f'{quantity} slots ({city})',
-        reason=reason,
-        status='pending',
-    )
-    record_audit(request.user, 'slot_batch_requested', 'change_request', req_obj.id, {'quantity': quantity, 'city': city})
-    return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
-
-
-# --- Admin Endpoints ---
+# --- Phase 2 Admin Endpoints ---
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
@@ -1049,6 +932,8 @@ def admin_shop_list(request):
 @permission_classes([IsAdminUser])
 def admin_slot_list(request):
     slots = CardSlot.objects.select_related('shop', 'shop__owner').order_by('code')
+    api_base = _api_base_url(request)
+    frontend_base = _frontend_base_url()
     result = []
     for slot in slots:
         shop = getattr(slot, 'shop', None)
@@ -1059,9 +944,10 @@ def admin_slot_list(request):
             'code': slot.code,
             'is_assigned': bool(slot.is_assigned and is_claimed),
             'is_claimed': is_claimed,
-            'hub_url': f'{_frontend_base_url()}/s/{slot.code}',
+            'hub_url': f'{frontend_base}/s/{slot.code}',
+            'review_qr_url': f'{api_base}/hub/{slot.code}/review/',
             'shop_id': shop.id if is_claimed else None,
-            'shop_name': shop.name if is_claimed else 'Unclaimed Stand',
+            'shop_name': (getattr(shop, 'name', None) or getattr(shop, 'shop_name', '')) if is_claimed else 'Unclaimed Stand',
             'status': shop.status if is_claimed else 'unassigned',
             'username': owner.username if is_claimed else '',
             'account_email': owner.email if is_claimed else '',

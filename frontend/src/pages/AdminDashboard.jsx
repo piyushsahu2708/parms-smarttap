@@ -43,7 +43,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [showPrintGrid, setShowPrintGrid] = useState(false);
+  const [showPrintGrid, setShowPrintGrid] = useState(true);
   const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
@@ -129,6 +129,7 @@ export default function AdminDashboard() {
       );
       replaceShopInState(res.data);
       setStatusMsg(`Slot ${code} assigned to ${res.data.name || 'shop'}.`);
+      await loadAll();
     } catch (err) {
       setErrorMsg(err?.response?.data?.detail || 'Slot assign nahi ho paya.');
     } finally {
@@ -195,7 +196,7 @@ export default function AdminDashboard() {
 
   const handleDeleteShop = async (shop) => {
     const ok = window.confirm(
-      `Delete "${shop.name}" aur uska owner account? Linked slot automatically release ho jayega.`
+      `Delete "${shop.name}" aur uska owner account? Linked slot automatically reset ho kar Unclaimed Stand ban jayega.`
     );
     if (!ok) return;
     setBusyId(shop.id);
@@ -205,9 +206,9 @@ export default function AdminDashboard() {
       await api.delete(resolvePath(`/admin/shops/${shop.id}/?delete_owner=true`), {
         headers: getAuthHeaders(),
       });
-      setShops((prev) => prev.filter((item) => item.id !== shop.id));
       if (selectedQrShop?.id === shop.id) setSelectedQrShop(null);
-      setStatusMsg(`"${shop.name}" deleted & slot released.`);
+      setStatusMsg(`"${shop.name}" deleted & slot reset to Unclaimed Stand.`);
+      await loadAll();
     } catch (err) {
       setErrorMsg(err?.response?.data?.detail || 'Shop delete nahi ho paya.');
     } finally {
@@ -273,11 +274,18 @@ export default function AdminDashboard() {
         { headers: getAuthHeaders() }
       );
       setStatusMsg(
-        `Batch ready: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
+        `Batch ready (2 QRs/slot): ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
       );
+      setShowPrintGrid(true);
       await loadAll();
     } catch (err) {
-      setErrorMsg(err?.response?.data?.detail || 'Batch slots create nahi ho paye.');
+      const code = err?.response?.status;
+      const detail = err?.response?.data?.detail;
+      setErrorMsg(
+        detail
+          ? `${detail}${code ? ` (HTTP ${code})` : ''}`
+          : `Batch slots create nahi ho paye (HTTP ${code || 'network'}).`
+      );
     } finally {
       setBatchBusy(false);
     }
@@ -313,7 +321,7 @@ export default function AdminDashboard() {
 
   const printableSlots = useMemo(() => {
     if (!onlyUnclaimedPrint) return slots;
-    return slots.filter((slot) => !slot.is_assigned || slot.status !== 'active');
+    return slots.filter((slot) => !slot.is_claimed && (!slot.is_assigned || slot.status !== 'active'));
   }, [slots, onlyUnclaimedPrint]);
 
   const pendingEmployeesCount = employees.filter((e) => e.approval_status === 'pending').length;
@@ -331,8 +339,8 @@ export default function AdminDashboard() {
               Parms Admin — Directory & Lock Controls
             </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Shops: {shops.length} · Slots: {slots.length} · Employees: {employees.length} · Pending:{' '}
-              {pendingEmployeesCount + pendingRequestsCount}
+              Shops: {shops.length} · Slots: {slots.length} (x2 QRs = {slots.length * 2}) ·
+              Employees: {employees.length} · Pending: {pendingEmployeesCount + pendingRequestsCount}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -814,19 +822,45 @@ export default function AdminDashboard() {
 
       {showPrintGrid && (
         <section className="mx-auto max-w-5xl mt-6 print:mt-0 print:block">
-          <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {printableSlots.map((slot) => {
               const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
-              const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(hubUrl)}`;
+              const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
+              const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(
+                hubUrl
+              )}`;
+              const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(
+                reviewQrUrl
+              )}`;
+
               return (
                 <div
                   key={slot.id || slot.code}
-                  className="rounded-xl border border-slate-700 bg-white p-2.5 text-center text-black break-inside-avoid"
+                  className="rounded-xl border border-slate-700 bg-white p-3 text-black break-inside-avoid space-y-2"
                 >
-                  <img src={qrUrl} alt={`QR ${slot.code}`} className="mx-auto h-28 w-28 object-contain" />
-                  <div className="mt-1.5 text-xs font-extrabold uppercase">{slot.code}</div>
-                  <div className="text-[10px] text-slate-600 truncate">
-                    {slot.shop_name || 'Unclaimed Stand'}
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                    <span className="text-xs font-extrabold uppercase">{slot.code}</span>
+                    <span className="text-[11px] text-slate-600 truncate max-w-[65%]">
+                      {slot.is_claimed ? slot.shop_name : 'Unclaimed Stand'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 text-center">
+                    <div className="rounded-lg border border-slate-200 p-2">
+                      <img
+                        src={hubQrImg}
+                        alt={`Social QR ${slot.code}`}
+                        className="mx-auto h-24 w-24 object-contain"
+                      />
+                      <div className="mt-1 text-[10px] font-bold text-slate-800">Social / Hub QR</div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 p-2">
+                      <img
+                        src={reviewQrImg}
+                        alt={`Google Review QR ${slot.code}`}
+                        className="mx-auto h-24 w-24 object-contain"
+                      />
+                      <div className="mt-1 text-[10px] font-bold text-amber-800">Google Review QR</div>
+                    </div>
                   </div>
                 </div>
               );
