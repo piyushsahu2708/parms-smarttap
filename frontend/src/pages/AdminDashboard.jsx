@@ -23,10 +23,13 @@ function resolvePath(path) {
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [shops, setShops] = useState([]);
+  const [slots, setSlots] = useState([]);
   const [slotInputs, setSlotInputs] = useState({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);
+  const [showPrintGrid, setShowPrintGrid] = useState(false);
+  const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [selectedQrShop, setSelectedQrShop] = useState(null);
@@ -46,33 +49,39 @@ export default function AdminDashboard() {
     return token ? { Authorization: `Bearer ${token}` } : {};
   }, []);
 
-  const loadShops = async () => {
+  const loadAll = async () => {
     setLoading(true);
     setErrorMsg('');
     try {
-      const res = await api.get(resolvePath('/admin/shops/'), {
-        headers: authHeaders,
-      });
-      const list = Array.isArray(res.data) ? res.data : [];
-      setShops(list);
+      const [shopsRes, slotsRes] = await Promise.all([
+        api.get(resolvePath('/admin/shops/'), { headers: authHeaders }),
+        api.get(resolvePath('/admin/slots/'), { headers: authHeaders }).catch(() => ({ data: [] })),
+      ]);
+
+      const shopList = Array.isArray(shopsRes.data) ? shopsRes.data : [];
+      setShops(shopList);
+
       const nextInputs = {};
-      list.forEach((s) => {
+      shopList.forEach((s) => {
         nextInputs[s.id] = s.card_code || '';
       });
       setSlotInputs(nextInputs);
+
+      const slotList = Array.isArray(slotsRes.data) ? slotsRes.data : [];
+      setSlots(slotList);
     } catch (err) {
       if (err?.response?.status === 401 || err?.response?.status === 403) {
         navigate('/login', { replace: true });
         return;
       }
-      setErrorMsg(err?.response?.data?.detail || 'Admin shops load nahi ho paye.');
+      setErrorMsg(err?.response?.data?.detail || 'Admin data load nahi ho paya.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadShops();
+    loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -169,7 +178,7 @@ export default function AdminDashboard() {
       setStatusMsg(
         `Batch ready: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
       );
-      await loadShops();
+      await loadAll();
     } catch (err) {
       setErrorMsg(err?.response?.data?.detail || 'Batch slots create nahi ho paye.');
     } finally {
@@ -184,18 +193,29 @@ export default function AdminDashboard() {
       setCopiedId(shopId);
       window.setTimeout(() => setCopiedId(null), 1500);
     } catch {
-      // ignore
+      // ignore clipboard errors
     }
+  };
+
+  const handlePrintSlots = () => {
+    setShowPrintGrid(true);
+    window.setTimeout(() => window.print(), 150);
   };
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
 
+  const printableSlots = useMemo(() => {
+    if (!onlyUnclaimedPrint) return slots;
+    return slots.filter((slot) => !slot.is_assigned || slot.status !== 'active');
+  }, [slots, onlyUnclaimedPrint]);
+
   return (
-    <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6">
-      <div className="mx-auto max-w-2xl space-y-5">
-        <header className="flex items-start justify-between gap-3">
+    <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6 print:bg-white print:text-black print:p-2">
+      {/* Main Admin UI (hidden while printing) */}
+      <div className="mx-auto max-w-2xl space-y-5 print:hidden">
+        <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
               <ShieldCheck className="h-4 w-4" /> Parms Group Admin
@@ -204,20 +224,28 @@ export default function AdminDashboard() {
               Parms Admin — Directory & Lock Controls
             </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Total shops: {shops.length} · Owner accounts & recovery emails visible below
+              Shops: {shops.length} · Slots: {slots.length} · Owner accounts & emails visible below
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => setShowPrintGrid((prev) => !prev)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-400/50"
+            >
+              <QrCode className="h-4 w-4 text-emerald-300" />{' '}
+              {showPrintGrid ? 'Hide Grid' : 'QR Grid'}
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintSlots}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
             >
               <Printer className="h-4 w-4 text-emerald-300" /> Print
             </button>
             <button
               type="button"
-              onClick={loadShops}
+              onClick={loadAll}
               disabled={loading}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-white hover:border-emerald-400/50"
             >
@@ -281,6 +309,18 @@ export default function AdminDashboard() {
                 onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })}
                 className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
               />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={onlyUnclaimedPrint}
+                onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)}
+                className="h-3.5 w-3.5 accent-emerald-400"
+              />
+              Print grid mein sirf unclaimed/dummy slots dikhao
             </label>
           </div>
 
@@ -466,6 +506,49 @@ export default function AdminDashboard() {
           </div>
         )}
       </div>
+
+      {/* Printable QR Sheet Grid (shown when toggled or printing) */}
+      {(showPrintGrid || false) && (
+        <section className="mx-auto max-w-5xl mt-6 print:mt-0 print:block">
+          <div className="mb-3 flex items-center justify-between print:mb-2">
+            <div>
+              <h2 className="text-base font-bold text-white print:text-black">
+                Parms SmartTap — Slot QR Print Sheet ({printableSlots.length})
+              </h2>
+              <p className="text-xs text-slate-400 print:text-slate-600">
+                Scan any QR to open & claim or view live hub
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3">
+            {printableSlots.map((slot) => {
+              const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
+              const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(
+                hubUrl
+              )}`;
+              return (
+                <div
+                  key={slot.id || slot.code}
+                  className="rounded-xl border border-slate-700 bg-white p-2.5 text-center text-black break-inside-avoid"
+                >
+                  <img
+                    src={qrUrl}
+                    alt={`QR ${slot.code}`}
+                    className="mx-auto h-28 w-28 object-contain"
+                  />
+                  <div className="mt-1.5 text-xs font-extrabold uppercase tracking-wide">
+                    {slot.code}
+                  </div>
+                  <div className="text-[10px] text-slate-600 truncate">
+                    {slot.shop_name || 'Unclaimed Stand'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
