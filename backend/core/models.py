@@ -1,5 +1,7 @@
-from django.db import models
+from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import models
+from django.utils import timezone
 
 
 class CardSlot(models.Model):
@@ -72,3 +74,31 @@ class TapEvent(models.Model):
 
     def __str__(self):
         return f"{self.shop.name} - {self.event_type}"
+
+
+class PasswordResetOTP(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='password_reset_otps',
+    )
+    email = models.EmailField(db_index=True)
+    otp_hash = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=5)
+    is_used = models.BooleanField(default=False)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def is_expired(self) -> bool:
+        return timezone.now() >= self.expires_at
+
+    def is_locked(self) -> bool:
+        return self.attempts >= self.max_attempts
+
+    def __str__(self):
+        return f"{self.email} ({'used' if self.is_used else 'active'})"
