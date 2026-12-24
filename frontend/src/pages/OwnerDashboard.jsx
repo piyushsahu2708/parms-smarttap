@@ -18,13 +18,14 @@ import {
   Radio,
   Save,
   Settings,
+  ShieldCheck,
   Sparkles,
   Star,
   TrendingUp,
   Wallet,
   Zap,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../api';
 import ParmsLogoMark from '../components/ParmsLogoMark';
 import DualQRCard from '../components/DualQRCard';
@@ -33,6 +34,22 @@ function resolvePath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
   if (base.endsWith('/api')) return path;
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+function decodeJwtPayload(token) {
+  try {
+    const payloadPart = token?.split('.')[1];
+    if (!payloadPart) return null;
+    const normalized = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(normalized));
+  } catch {
+    return null;
+  }
+}
+
+function hasAdminClaims(token) {
+  const payload = decodeJwtPayload(token);
+  return Boolean(payload?.is_staff || payload?.is_superuser || payload?.role === 'admin');
 }
 
 export default function OwnerDashboard() {
@@ -44,6 +61,7 @@ export default function OwnerDashboard() {
   const [writingNfc, setWritingNfc] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [isAdminUser, setIsAdminUser] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
 
   const [form, setForm] = useState({
@@ -90,9 +108,33 @@ export default function OwnerDashboard() {
 
   useEffect(() => {
     let active = true;
+    const token = localStorage.getItem('parms_access_token');
+
+    if (!token) {
+      navigate('/login', { replace: true });
+      return () => {
+        active = false;
+      };
+    }
+
     const loadOwnerShop = async () => {
       setLoading(true);
       setErrorMsg('');
+
+      if (hasAdminClaims(token)) {
+        try {
+          await api.get(resolvePath('/admin/shops/'), { headers: authHeaders });
+          if (active) {
+            navigate('/admin', { replace: true });
+          }
+          return;
+        } catch (adminErr) {
+          if (adminErr?.response?.status !== 403 && active) {
+            setIsAdminUser(true);
+          }
+        }
+      }
+
       try {
         const res = await api.get(resolvePath('/owner/shop/'), {
           headers: authHeaders,
@@ -101,15 +143,32 @@ export default function OwnerDashboard() {
         syncShopState(res.data);
       } catch (err) {
         if (!active) return;
-        if (err?.response?.status === 401) {
+        const status = err?.response?.status;
+        if (status === 401) {
+          localStorage.removeItem('parms_access_token');
+          localStorage.removeItem('parms_refresh_token');
           navigate('/login', { replace: true });
           return;
         }
+
+        try {
+          await api.get(resolvePath('/admin/shops/'), { headers: authHeaders });
+          if (active) {
+            navigate('/admin', { replace: true });
+          }
+          return;
+        } catch (adminErr) {
+          if (adminErr?.response?.status !== 403 && active) {
+            setIsAdminUser(true);
+          }
+        }
+
         setErrorMsg(err?.response?.data?.detail || 'Shop profile load nahi ho paya.');
       } finally {
         if (active) setLoading(false);
       }
     };
+
     loadOwnerShop();
     return () => {
       active = false;
@@ -255,8 +314,25 @@ export default function OwnerDashboard() {
 
         {/* Feedback Banners */}
         {errorMsg && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
-            {errorMsg}
+          <div className="space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-3 text-xs text-rose-200">
+            <p>{errorMsg}</p>
+            {isAdminUser && (
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/admin"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#D4A72C] px-3 py-1.5 font-semibold text-[#040b16]"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" /> Open Admin Console
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="rounded-lg border border-slate-600 px-3 py-1.5 text-slate-200"
+                >
+                  Sign Out
+                </button>
+              </div>
+            )}
           </div>
         )}
         {statusMsg && (
