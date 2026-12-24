@@ -4,10 +4,13 @@ import api from './api';
 
 const PublicHub = lazy(() => import('./pages/PublicHub'));
 const Login = lazy(() => import('./pages/Login'));
+const RegisterOwner = lazy(() => import('./pages/RegisterOwner'));
+const RegisterEmployee = lazy(() => import('./pages/RegisterEmployee'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const RequestAccount = lazy(() => import('./pages/RequestAccount'));
 const OwnerDashboard = lazy(() => import('./pages/OwnerDashboard'));
+const EmployeeDashboard = lazy(() => import('./pages/EmployeeDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 
 function resolveApiPath(path) {
@@ -16,6 +19,13 @@ function resolveApiPath(path) {
     return path;
   }
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+function clearAuthStorage() {
+  localStorage.removeItem('parms_access_token');
+  localStorage.removeItem('parms_refresh_token');
+  localStorage.removeItem('parms_role');
+  sessionStorage.removeItem('parms_admin_verified_token');
 }
 
 function AdminRoute({ children }) {
@@ -56,16 +66,13 @@ function AdminRoute({ children }) {
         if (!active) return;
         const code = err?.response?.status;
         if (code === 401) {
-          localStorage.removeItem('parms_access_token');
-          localStorage.removeItem('parms_refresh_token');
-          localStorage.removeItem('parms_role');
-          sessionStorage.removeItem('parms_admin_verified_token');
+          clearAuthStorage();
           setStatus('unauthorized');
         } else if (code === 403) {
           localStorage.setItem('parms_role', 'owner');
           setStatus('forbidden');
         } else {
-          setStatus('allowed');
+          setStatus('forbidden');
         }
       });
 
@@ -90,6 +97,67 @@ function AdminRoute({ children }) {
     return <Navigate to="/login" replace />;
   }
 
+  return children;
+}
+
+function EmployeeRoute({ children }) {
+  const token = localStorage.getItem('parms_access_token');
+  const [state, setState] = useState(() => (!token ? 'unauthorized' : 'checking'));
+
+  useEffect(() => {
+    const currentToken = localStorage.getItem('parms_access_token');
+    if (!currentToken) {
+      setState('unauthorized');
+      return;
+    }
+
+    let active = true;
+    api
+      .get(resolveApiPath('/auth/me/'), {
+        headers: { Authorization: `Bearer ${currentToken}` },
+      })
+      .then((res) => {
+        if (!active) return;
+        const { role, approval_status, is_staff, is_superuser } = res?.data || {};
+        if (is_staff || is_superuser || role === 'admin') {
+          localStorage.setItem('parms_role', 'admin');
+          setState('admin');
+          return;
+        }
+        if (role === 'employee' && approval_status === 'approved') {
+          localStorage.setItem('parms_role', 'employee');
+          setState('allowed');
+          return;
+        }
+        localStorage.setItem('parms_role', 'owner');
+        setState('owner');
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err?.response?.status === 401) {
+          clearAuthStorage();
+          setState('unauthorized');
+        } else {
+          setState('owner');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  if (state === 'checking') {
+    return (
+      <div className="min-h-screen bg-[#070D17] p-6 text-xs tracking-[0.2em] text-emerald-300">
+        VERIFYING EMPLOYEE ACCESS...
+      </div>
+    );
+  }
+
+  if (state === 'unauthorized') return <Navigate to="/login" replace />;
+  if (state === 'admin') return <Navigate to="/admin" replace />;
+  if (state === 'owner') return <Navigate to="/app" replace />;
   return children;
 }
 
@@ -133,10 +201,20 @@ export default function App() {
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/s/:code" element={<PublicHub />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/register/owner" element={<RegisterOwner />} />
+            <Route path="/register/employee" element={<RegisterEmployee />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
             <Route path="/request" element={<RequestAccount />} />
             <Route path="/app/*" element={<OwnerDashboard />} />
+            <Route
+              path="/employee/*"
+              element={
+                <EmployeeRoute>
+                  <EmployeeDashboard />
+                </EmployeeRoute>
+              }
+            />
             <Route
               path="/admin/*"
               element={

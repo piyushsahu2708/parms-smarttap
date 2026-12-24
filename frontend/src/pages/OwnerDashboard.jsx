@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Home,
   Link2,
+  Lock,
   LogOut,
   MapPin,
   MessageCircle,
@@ -17,12 +18,14 @@ import {
   QrCode,
   Radio,
   Save,
+  Send,
   Settings,
   ShieldCheck,
   Sparkles,
   Star,
   TrendingUp,
   Wallet,
+  X,
   Zap,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -65,6 +68,12 @@ export default function OwnerDashboard() {
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
 
+  const [ownerRequests, setOwnerRequests] = useState([]);
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [reviewReqUrl, setReviewReqUrl] = useState('');
+  const [reviewReqReason, setReviewReqReason] = useState('');
+  const [submittingReq, setSubmittingReq] = useState(false);
+
   const [form, setForm] = useState({
     name: '',
     username: '',
@@ -102,6 +111,15 @@ export default function OwnerDashboard() {
     });
   };
 
+  const loadOwnerRequests = async (headers) => {
+    try {
+      const res = await api.get(resolvePath('/owner/requests/'), { headers });
+      setOwnerRequests(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      setOwnerRequests([]);
+    }
+  };
+
   useEffect(() => {
     const token = localStorage.getItem('parms_access_token');
     if (!token) {
@@ -135,6 +153,7 @@ export default function OwnerDashboard() {
         const res = await api.get(resolvePath('/owner/shop/'), { headers });
         if (!active) return;
         syncShopState(res.data);
+        await loadOwnerRequests(headers);
       } catch (err) {
         if (!active) return;
         const status = err?.response?.status;
@@ -167,16 +186,25 @@ export default function OwnerDashboard() {
     };
   }, [navigate]);
 
-  const slotCode = (shop?.card_code || 'pt-003').toLowerCase();
+  const rawSlotCode = (shop?.card_code || '').trim().toLowerCase();
+  const hasAssignedSlot = Boolean(rawSlotCode);
+  const slotCode = rawSlotCode || 'unassigned';
+  const reviewLocked = shop?.review_url_locked !== false;
+
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
-  const publicHubUrl = shop?.public_hub_url || `${origin}/s/${slotCode}`;
-  const reviewUrl =
-    shop?.review_redirect_url ||
-    `${(api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '')}/hub/${slotCode}/review/`;
-  const hubQrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=12&data=${encodeURIComponent(
-    publicHubUrl
-  )}`;
+  const publicHubUrl = hasAssignedSlot
+    ? shop?.public_hub_url || `${origin}/s/${rawSlotCode}`
+    : '';
+  const reviewUrl = hasAssignedSlot
+    ? shop?.review_redirect_url ||
+      `${(api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '')}/hub/${rawSlotCode}/review/`
+    : '';
+  const hubQrImageUrl = hasAssignedSlot
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=12&data=${encodeURIComponent(
+        publicHubUrl
+      )}`
+    : '';
 
   const hubViews = Number(shop?.hub_views_count ?? shop?.hub_views ?? 0);
   const reviewClicks = Number(shop?.review_clicks_count ?? shop?.review_clicks ?? 0);
@@ -195,8 +223,9 @@ export default function OwnerDashboard() {
     try {
       const token = localStorage.getItem('parms_access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const { google_review_url: _ignoredReviewUrl, ...restForm } = form;
       const payload = {
-        ...form,
+        ...restForm,
         account_email: (form.account_email || '').trim(),
       };
       const res = await api.patch(resolvePath('/owner/shop/'), payload, { headers });
@@ -209,7 +238,36 @@ export default function OwnerDashboard() {
     }
   };
 
+  const handleSubmitReviewRequest = async (e) => {
+    e.preventDefault();
+    setSubmittingReq(true);
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const token = localStorage.getItem('parms_access_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      await api.post(
+        resolvePath('/owner/requests/'),
+        {
+          requested_value: reviewReqUrl.trim(),
+          reason: reviewReqReason.trim(),
+        },
+        { headers }
+      );
+      setReviewReqUrl('');
+      setReviewReqReason('');
+      setShowReviewModal(false);
+      setStatusMsg('Google Review URL change request admin ko bhej di gayi hai.');
+      await loadOwnerRequests(headers);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Request submit nahi ho payi.');
+    } finally {
+      setSubmittingReq(false);
+    }
+  };
+
   const handleCopy = async (text, key) => {
+    if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
@@ -222,6 +280,10 @@ export default function OwnerDashboard() {
   const handleWriteNfc = async () => {
     setErrorMsg('');
     setStatusMsg('');
+    if (!hasAssignedSlot) {
+      setErrorMsg('Pehle Parms Team se slot assign karwao, uske baad NFC write hoga.');
+      return;
+    }
     if (typeof window === 'undefined' || !('NDEFReader' in window)) {
       setErrorMsg(
         `Is browser mein Web NFC write supported nahi hai. NFC Tools se yeh URL write karo: ${publicHubUrl}`
@@ -245,6 +307,8 @@ export default function OwnerDashboard() {
   const handleLogout = () => {
     localStorage.removeItem('parms_access_token');
     localStorage.removeItem('parms_refresh_token');
+    localStorage.removeItem('parms_role');
+    sessionStorage.removeItem('parms_admin_verified_token');
     navigate('/login', { replace: true });
   };
 
@@ -258,6 +322,9 @@ export default function OwnerDashboard() {
     { day: 'Sun', taps: 64, clicks: 31 },
   ];
   const maxBar = Math.max(...weeklyBars.map((b) => b.taps), 1);
+  const pendingReviewReq = ownerRequests.find(
+    (r) => r.request_type === 'review_url_change' && r.status === 'pending'
+  );
 
   if (loading) {
     return (
@@ -303,6 +370,12 @@ export default function OwnerDashboard() {
           </div>
         </header>
 
+        {!hasAssignedSlot && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-200">
+            Stand slot abhi assign nahi hua hai. Parms Team / Sales Employee aapka QR/NFC stand link karega.
+          </div>
+        )}
+
         {errorMsg && (
           <div className="space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-3 text-xs text-rose-200">
             <p>{errorMsg}</p>
@@ -340,7 +413,8 @@ export default function OwnerDashboard() {
                     Namaste, {form.name || 'Shop Owner'}
                   </h1>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Slot: <span className="text-emerald-300 font-semibold">{slotCode}</span> ·{' '}
+                    Slot:{' '}
+                    <span className="text-emerald-300 font-semibold">{slotCode}</span> ·{' '}
                     {form.city || 'Pune'}
                   </p>
                   <p className="text-[11px] text-slate-400 mt-1">
@@ -351,19 +425,25 @@ export default function OwnerDashboard() {
                     </span>
                   </p>
                 </div>
-                <a
-                  href={publicHubUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300"
-                >
-                  Live Hub <ExternalLink className="h-3 w-3" />
-                </a>
+                {hasAssignedSlot ? (
+                  <a
+                    href={publicHubUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300"
+                  >
+                    Live Hub <ExternalLink className="h-3 w-3" />
+                  </a>
+                ) : (
+                  <span className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] text-slate-400">
+                    Pending Slot
+                  </span>
+                )}
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-emerald-300 font-medium">
-                  <Crown className="h-3 w-3" /> Online
+                  <Crown className="h-3 w-3" /> {shop?.status || 'pending'}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-[#121E30] px-2.5 py-1 text-teal-200 font-medium capitalize">
                   <Sparkles className="h-3 w-3" /> {form.plan_tier} Tier
@@ -403,14 +483,14 @@ export default function OwnerDashboard() {
                 <div className="flex items-center gap-2.5">
                   <Radio className="h-4 w-4 text-emerald-400" />
                   <div>
-                    <div className="text-xs font-semibold text-white">Active NTAG213 Stand</div>
+                    <div className="text-xs font-semibold text-white">NTAG213 Stand</div>
                     <div className="text-[11px] text-slate-400">
-                      Encoded · Slot {slotCode} · 1–3 cm read range
+                      {hasAssignedSlot ? `Slot ${rawSlotCode} · Ready` : 'Awaiting slot assignment'}
                     </div>
                   </div>
                 </div>
                 <span className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                  READY
+                  {hasAssignedSlot ? 'READY' : 'PENDING'}
                 </span>
               </div>
             </section>
@@ -434,14 +514,24 @@ export default function OwnerDashboard() {
                 >
                   <QrCode className="h-4 w-4 text-teal-300" /> View QR Kit
                 </button>
-                <a
-                  href={publicHubUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#121E30] px-3 py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
-                >
-                  <ExternalLink className="h-4 w-4 text-emerald-400" /> Test Tag
-                </a>
+                {hasAssignedSlot ? (
+                  <a
+                    href={publicHubUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#121E30] px-3 py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
+                  >
+                    <ExternalLink className="h-4 w-4 text-emerald-400" /> Test Tag
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowReviewModal(true)}
+                    className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#121E30] px-3 py-2.5 text-xs font-semibold text-amber-200"
+                  >
+                    <Lock className="h-4 w-4" /> Request Review URL
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setActiveTab('analytics')}
@@ -456,181 +546,230 @@ export default function OwnerDashboard() {
 
         {activeTab === 'qr' && (
           <div className="space-y-4">
-            <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h1 className="text-lg font-bold text-white">Your SmartTap QR Print Kit</h1>
-                  <p className="text-xs text-slate-400">Slot: {slotCode} · Dual-QR Table Stand</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(publicHubUrl, 'hub')}
-                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300"
-                >
-                  {copiedKey === 'hub' ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  {copiedKey === 'hub' ? 'Copied' : 'Copy Hub'}
-                </button>
+            {!hasAssignedSlot ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
+                QR Kit slot assign hone ke baad generate hoga.
               </div>
+            ) : (
+              <>
+                <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h1 className="text-lg font-bold text-white">Your SmartTap QR Print Kit</h1>
+                      <p className="text-xs text-slate-400">Slot: {rawSlotCode} · Dual-QR Table Stand</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(publicHubUrl, 'hub')}
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300"
+                    >
+                      {copiedKey === 'hub' ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedKey === 'hub' ? 'Copied' : 'Copy Hub'}
+                    </button>
+                  </div>
 
-              <DualQRCard
-                shopName={form.name || 'Parms Merchant'}
-                slotCode={slotCode}
-                hubUrl={publicHubUrl}
-                reviewUrl={reviewUrl}
-              />
-            </section>
+                  <DualQRCard
+                    shopName={form.name || 'Parms Merchant'}
+                    slotCode={rawSlotCode}
+                    hubUrl={publicHubUrl}
+                    reviewUrl={reviewUrl}
+                  />
+                </section>
 
-            <section className="rounded-2xl border border-teal-500/30 bg-[#0E1726] p-4 space-y-3.5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="flex items-center gap-2 text-base font-bold text-white">
-                    <Nfc className="h-4 w-4 text-teal-300" /> QR Code & NFC Write Prep
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {form.name || 'Shop'} · Slot {slotCode}
-                  </p>
-                </div>
-                <span className="rounded-full border border-teal-400/35 bg-teal-500/15 px-2.5 py-1 text-[11px] font-semibold text-teal-200">
-                  NTAG213 Ready
-                </span>
-              </div>
+                <section className="rounded-2xl border border-teal-500/30 bg-[#0E1726] p-4 space-y-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="flex items-center gap-2 text-base font-bold text-white">
+                        <Nfc className="h-4 w-4 text-teal-300" /> QR Code & NFC Write Prep
+                      </h2>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        {form.name || 'Shop'} · Slot {rawSlotCode}
+                      </p>
+                    </div>
+                    <span className="rounded-full border border-teal-400/35 bg-teal-500/15 px-2.5 py-1 text-[11px] font-semibold text-teal-200">
+                      NTAG213 Ready
+                    </span>
+                  </div>
 
-              <div className="flex flex-col items-center rounded-2xl bg-white p-4">
-                <img
-                  src={hubQrImageUrl}
-                  alt={`Hub QR for ${slotCode}`}
-                  className="h-48 w-48 object-contain"
-                />
-              </div>
+                  <div className="flex flex-col items-center rounded-2xl bg-white p-4">
+                    <img
+                      src={hubQrImageUrl}
+                      alt={`Hub QR for ${rawSlotCode}`}
+                      className="h-48 w-48 object-contain"
+                    />
+                  </div>
 
-              <div className="rounded-xl border border-slate-800 bg-[#070D17] px-3 py-2 text-xs text-slate-300 break-all">
-                {publicHubUrl}
-              </div>
+                  <div className="rounded-xl border border-slate-800 bg-[#070D17] px-3 py-2 text-xs text-slate-300 break-all">
+                    {publicHubUrl}
+                  </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleCopy(publicHubUrl, 'nfc_hub')}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
-                >
-                  {copiedKey === 'nfc_hub' ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  {copiedKey === 'nfc_hub' ? 'Copied URL' : 'Copy Hub URL'}
-                </button>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(publicHubUrl, 'nfc_hub')}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
+                    >
+                      {copiedKey === 'nfc_hub' ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedKey === 'nfc_hub' ? 'Copied URL' : 'Copy Hub URL'}
+                    </button>
 
-                <a
-                  href={hubQrImageUrl}
-                  download={`parms-${slotCode}-hub-qr.png`}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
-                >
-                  <Download className="h-3.5 w-3.5 text-emerald-400" /> Download QR
-                </a>
-              </div>
+                    <a
+                      href={hubQrImageUrl}
+                      download={`parms-${rawSlotCode}-hub-qr.png`}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
+                    >
+                      <Download className="h-3.5 w-3.5 text-emerald-400" /> Download QR
+                    </a>
+                  </div>
 
-              <button
-                type="button"
-                onClick={handleWriteNfc}
-                disabled={writingNfc}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-teal-400/40 bg-teal-500/15 py-2.5 text-xs font-bold text-teal-200 hover:bg-teal-500/25 disabled:opacity-60"
-              >
-                <Nfc className="h-4 w-4" />
-                {writingNfc ? 'Hold NTAG213 Tag Near Phone...' : 'Write URL to NFC Tag'}
-              </button>
-            </section>
+                  <button
+                    type="button"
+                    onClick={handleWriteNfc}
+                    disabled={writingNfc}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-teal-400/40 bg-teal-500/15 py-2.5 text-xs font-bold text-teal-200 hover:bg-teal-500/25 disabled:opacity-60"
+                  >
+                    <Nfc className="h-4 w-4" />
+                    {writingNfc ? 'Hold NTAG213 Tag Near Phone...' : 'Write URL to NFC Tag'}
+                  </button>
+                </section>
+              </>
+            )}
           </div>
         )}
 
         {activeTab === 'links' && (
-          <form
-            onSubmit={handleSave}
-            className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3.5"
-          >
-            <div>
-              <h1 className="text-lg font-bold text-white">Instant Link Management</h1>
-              <p className="text-xs text-slate-400">Updates live on your stand immediately.</p>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-[#F2D16B]">
-                <Star className="h-3.5 w-3.5" /> Google Review URL
-              </span>
-              <input
-                type="url"
-                value={form.google_review_url}
-                onChange={handleField('google_review_url')}
-                placeholder="https://g.page/r/..."
-                className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Business Number
-              </span>
-              <input
-                type="text"
-                value={form.whatsapp_number}
-                onChange={handleField('whatsapp_number')}
-                placeholder="919876543210"
-                className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-pink-400">
-                <Camera className="h-3.5 w-3.5" /> Instagram Profile
-              </span>
-              <input
-                type="url"
-                value={form.instagram_url}
-                onChange={handleField('instagram_url')}
-                placeholder="https://instagram.com/yourshop"
-                className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-rose-400">
-                <MapPin className="h-3.5 w-3.5" /> Google Maps Location
-              </span>
-              <input
-                type="url"
-                value={form.maps_url}
-                onChange={handleField('maps_url')}
-                placeholder="https://maps.app.goo.gl/..."
-                className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-sky-400">
-                <Wallet className="h-3.5 w-3.5" /> UPI Payment Link
-              </span>
-              <input
-                type="text"
-                value={form.upi_link}
-                onChange={handleField('upi_link')}
-                placeholder="upi://pay?pa=shop@okaxis&pn=Shop"
-                className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-60"
+          <div className="space-y-4">
+            <form
+              onSubmit={handleSave}
+              className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3.5"
             >
-              <Save className="h-4 w-4" />
-              {saving ? 'Saving...' : 'Save Changes & Update Stand'}
-            </button>
-          </form>
+              <div>
+                <h1 className="text-lg font-bold text-white">Instant Link Management</h1>
+                <p className="text-xs text-slate-400">Updates live on your stand immediately.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-[#F2D16B]">
+                    <Star className="h-3.5 w-3.5" /> Google Review URL
+                  </span>
+                  <button
+                    type="button"
+                    disabled={Boolean(pendingReviewReq)}
+                    onClick={() => {
+                      setReviewReqUrl(form.google_review_url || '');
+                      setShowReviewModal(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-950/30 px-2.5 py-1 text-[11px] font-semibold text-amber-200 disabled:opacity-60"
+                  >
+                    <Lock className="h-3 w-3" />
+                    {pendingReviewReq ? 'Request Pending' : 'Request Change'}
+                  </button>
+                </div>
+                <input
+                  type="url"
+                  value={form.google_review_url}
+                  readOnly={reviewLocked}
+                  placeholder="https://g.page/r/..."
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17]/80 px-3 py-2.5 text-sm text-slate-300 focus:outline-none"
+                />
+                <p className="text-[11px] text-slate-400">
+                  Google Review URL directly edit nahi hota — change ke liye Admin approval request bhejein.
+                </p>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                  <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Business Number
+                </span>
+                <input
+                  type="text"
+                  value={form.whatsapp_number}
+                  onChange={handleField('whatsapp_number')}
+                  placeholder="919876543210"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-pink-400">
+                  <Camera className="h-3.5 w-3.5" /> Instagram Profile
+                </span>
+                <input
+                  type="url"
+                  value={form.instagram_url}
+                  onChange={handleField('instagram_url')}
+                  placeholder="https://instagram.com/yourshop"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-rose-400">
+                  <MapPin className="h-3.5 w-3.5" /> Google Maps Location
+                </span>
+                <input
+                  type="url"
+                  value={form.maps_url}
+                  onChange={handleField('maps_url')}
+                  placeholder="https://maps.app.goo.gl/..."
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-sky-400">
+                  <Wallet className="h-3.5 w-3.5" /> UPI Payment Link
+                </span>
+                <input
+                  type="text"
+                  value={form.upi_link}
+                  onChange={handleField('upi_link')}
+                  placeholder="upi://pay?pa=shop@okaxis&pn=Shop"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-60"
+              >
+                <Save className="h-4 w-4" />
+                {saving ? 'Saving...' : 'Save Changes & Update Stand'}
+              </button>
+            </form>
+
+            {ownerRequests.length > 0 && (
+              <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-2.5">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Change Request Status
+                </h2>
+                {ownerRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="rounded-xl border border-slate-800 bg-[#070D17] p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-white">Review URL Request #{req.id}</span>
+                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-emerald-300">
+                        {req.status}
+                      </span>
+                    </div>
+                    <p className="text-slate-300 break-all">{req.requested_value}</p>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
         )}
 
         {activeTab === 'analytics' && (
@@ -801,6 +940,49 @@ export default function OwnerDashboard() {
           </form>
         )}
       </div>
+
+      {showReviewModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={handleSubmitReviewRequest}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white">Request Google Review URL Change</h2>
+              <button
+                type="button"
+                onClick={() => setShowReviewModal(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              type="url"
+              required
+              value={reviewReqUrl}
+              onChange={(e) => setReviewReqUrl(e.target.value)}
+              placeholder="https://g.page/r/..."
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+            />
+            <textarea
+              rows={3}
+              value={reviewReqReason}
+              onChange={(e) => setReviewReqReason(e.target.value)}
+              placeholder="Reason for change (optional)"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+            />
+            <button
+              type="submit"
+              disabled={submittingReq}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 disabled:opacity-60"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {submittingReq ? 'Sending...' : 'Submit Request'}
+            </button>
+          </form>
+        </div>
+      )}
 
       <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-[#0A111D]/95 backdrop-blur">
         <div className="mx-auto grid max-w-md grid-cols-5 px-1 py-1.5">

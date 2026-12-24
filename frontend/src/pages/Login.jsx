@@ -25,45 +25,78 @@ export default function Login() {
   );
   const authHandledRef = useRef(false);
 
+  const clearSession = useCallback(() => {
+    localStorage.removeItem('parms_access_token');
+    localStorage.removeItem('parms_refresh_token');
+    localStorage.removeItem('parms_role');
+    sessionStorage.removeItem('parms_admin_verified_token');
+    authHandledRef.current = false;
+  }, []);
+
   const finishRouting = useCallback(
     async (accessToken) => {
       if (authHandledRef.current) return;
       authHandledRef.current = true;
 
+      const headers = { Authorization: `Bearer ${accessToken}` };
+
       try {
-        await api.get(resolveAuthPath('/admin/shops/'), {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        localStorage.setItem('parms_role', 'admin');
-        sessionStorage.setItem('parms_admin_verified_token', accessToken);
-        navigate('/admin', { replace: true });
-        return;
+        const meRes = await api.get(resolveAuthPath('/auth/me/'), { headers });
+        const { role, approval_status, is_staff, is_superuser } = meRes?.data || {};
+
+        if (is_staff || is_superuser || role === 'admin') {
+          localStorage.setItem('parms_role', 'admin');
+          sessionStorage.setItem('parms_admin_verified_token', accessToken);
+          navigate('/admin', { replace: true });
+          return;
+        }
+
+        if (role === 'employee') {
+          if (approval_status !== 'approved') {
+            clearSession();
+            setCheckingSession(false);
+            setError('Your employee account is pending approval by Parms Admin.');
+            return;
+          }
+          localStorage.setItem('parms_role', 'employee');
+          navigate('/employee', { replace: true });
+          return;
+        }
+
+        localStorage.setItem('parms_role', 'owner');
+        navigate('/app', { replace: true });
       } catch (err) {
         const status = err?.response?.status;
         if (status === 401) {
-          localStorage.removeItem('parms_access_token');
-          localStorage.removeItem('parms_refresh_token');
-          localStorage.removeItem('parms_role');
-          sessionStorage.removeItem('parms_admin_verified_token');
-          authHandledRef.current = false;
+          clearSession();
           setCheckingSession(false);
           setError('Session expired. Please sign in again.');
           return;
         }
-        if (status === 403) {
-          localStorage.setItem('parms_role', 'owner');
-          navigate('/app', { replace: true });
+
+        try {
+          await api.get(resolveAuthPath('/admin/shops/'), { headers });
+          localStorage.setItem('parms_role', 'admin');
+          sessionStorage.setItem('parms_admin_verified_token', accessToken);
+          navigate('/admin', { replace: true });
           return;
+        } catch (adminErr) {
+          const adminStatus = adminErr?.response?.status;
+          if (adminStatus === 403) {
+            localStorage.setItem('parms_role', 'owner');
+            navigate('/app', { replace: true });
+            return;
+          }
+          clearSession();
+          setCheckingSession(false);
+          setError(
+            err?.response?.data?.detail ||
+              `Session verification failed (HTTP ${status || adminStatus || 'network'}).`
+          );
         }
-        authHandledRef.current = false;
-        setCheckingSession(false);
-        setError(
-          err?.response?.data?.detail ||
-            `Admin verify failed (HTTP ${status || 'network'}).`
-        );
       }
     },
-    [navigate]
+    [clearSession, navigate]
   );
 
   const handleSplashDone = useCallback(async () => {
@@ -72,8 +105,13 @@ export default function Login() {
       setCheckingSession(false);
       return;
     }
-    if (localStorage.getItem('parms_role') === 'owner') {
+    const savedRole = localStorage.getItem('parms_role');
+    if (savedRole === 'owner') {
       navigate('/app', { replace: true });
+      return;
+    }
+    if (savedRole === 'employee') {
+      navigate('/employee', { replace: true });
       return;
     }
     await finishRouting(token);
@@ -235,12 +273,21 @@ export default function Login() {
           >
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
-          <p className="text-center text-xs text-slate-400">
-            New shop?{' '}
-            <Link to="/request" className="text-[#D4A72C] underline hover:text-[#e5ba40]">
-              Request Shop Account
-            </Link>
-          </p>
+
+          <div className="space-y-1.5 text-center text-xs text-slate-400">
+            <p>
+              New shop?{' '}
+              <Link to="/register/owner" className="text-[#D4A72C] underline hover:text-[#e5ba40]">
+                Create Business Owner Account
+              </Link>
+            </p>
+            <p>
+              Field sales team?{' '}
+              <Link to="/register/employee" className="text-emerald-300 underline hover:text-emerald-200">
+                Create Employee Account
+              </Link>
+            </p>
+          </div>
         </form>
       )}
     </div>
