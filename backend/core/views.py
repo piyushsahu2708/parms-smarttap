@@ -1,14 +1,21 @@
+import hashlib
+import hmac
 import json
 import logging
+import secrets
+from datetime import timedelta
 from urllib import error as url_error
 from urllib import request as url_request
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.tokens import default_token_generator
+from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.utils.text import slugify
@@ -17,11 +24,42 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
-from .models import CardSlot, Shop, TapEvent
+from .models import CardSlot, PasswordResetOTP, Shop, TapEvent
 from .serializers import ShopSerializer
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
+
+OTP_TTL_MINUTES = 10
+OTP_RESEND_COOLDOWN_SECONDS = 60
+OTP_MAX_ATTEMPTS = 5
+GENERIC_OTP_MESSAGE = 'If this email is registered, an OTP has been sent.'
+
+
+def _get_client_ip(request) -> str:
+    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    if xff:
+        return xff.split(',')[0].strip()
+    return (request.META.get('REMOTE_ADDR') or 'unknown').strip()
+
+
+def _normalize_email(raw_email: str) -> str:
+    return (raw_email or '').strip().lower()
+
+
+def _cache_incr_limited(key: str, limit: int, window_seconds: int) -> bool:
+    """Returns True if allowed, False if rate-limited."""
+    try:
+        current = cache.get(key)
+        if current is None:
+            cache.set(key, 1, timeout=window_seconds)
+            return True
+        if int(current) >= limit:
+            return False
+        cache.incr(key)
+        return True
+    except Exception:
+        return True
 
 
 def _get_shop_owner(shop):
@@ -71,8 +109,46 @@ def _serialize_shop_with_user(shop, fallback_user=None):
     return data
 
 
-def _send_reset_email_via_resend(to_email, username, reset_link):
-    api_key = getattr(settings, 'RESEND_API_KEY', '').strip()
+def _send_otp_via_gmail_webhook(to_email: str, username: str, otp: str):
+    webhook_url = (getattr(settings, 'GMAIL_WEBHOOK_URL', '') or '').strip()
+    if not webhook_url:
+        return False, 'GMAIL_WEBHOOK_URL not configured'
+
+    secret = (getattr(settings, 'GMAIL_WEBHOOK_SECRET', '') or '').strip()
+    body_obj = {
+        'to': to_email,
+        'username': username,
+        'otp': otp,
+        'expires_minutes': OTP_TTL_MINUTES,
+        'subject': 'Parms SmartTap — Your Password Reset OTP',
+    }
+    raw_payload = json.dumps(body_obj).encode('utf-8')
+
+    headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'User-Agent': 'ParmsSmartTap/1.0',
+    }
+    if secret:
+        signature = hmac.new(secret.encode('utf-8'), raw_payload, hashlib.sha256).hexdigest()
+        headers['X-Webhook-Signature'] = signature
+        headers['X-Webhook-Secret'] = secret
+
+    req = url_request.Request(webhook_url, data=raw_payload, headers=headers, method='POST')
+    try:
+        with url_request.urlopen(req, timeout=15) as resp:
+            if 200 <= resp.status < 300:
+                return True, ''
+            return False, f'HTTP {resp.status}'
+    except url_error.HTTPError as exc:
+        err_body = exc.read().decode('utf-8', errors='replace')
+        return False, f'HTTP {exc.code}: {err_body}'
+    except Exception as exc:
+        return False, str(exc)
+
+
+def _send_reset_email_via_resend(to_email, subject, text_body):
+    api_key = (getattr(settings, 'RESEND_API_KEY', '') or '').strip()
     if not api_key:
         return False, 'RESEND_API_KEY not configured'
 
@@ -85,14 +161,8 @@ def _send_reset_email_via_resend(to_email, username, reset_link):
     payload = json.dumps({
         'from': from_addr,
         'to': [to_email],
-        'subject': 'Parms SmartTap — Reset Your Password',
-        'text': (
-            f'Hi {username},\n\n'
-            f'Use the link below to reset your Parms SmartTap password:\n'
-            f'{reset_link}\n\n'
-            f'If you did not request this, you can safely ignore this email.\n\n'
-            f'— Parms Group Company'
-        ),
+        'subject': subject,
+        'text': text_body,
     }).encode('utf-8')
 
     req = url_request.Request(
@@ -119,10 +189,188 @@ def _send_reset_email_via_resend(to_email, username, reset_link):
         return False, str(exc)
 
 
+def _deliver_otp_email(to_email: str, username: str, otp: str) -> bool:
+    subject = 'Parms SmartTap — Your Password Reset OTP'
+    message = (
+        f'Hi {username},\n\n'
+        f'Your 6-digit OTP to reset your Parms SmartTap password is: {otp}\n\n'
+        f'This OTP is valid for {OTP_TTL_MINUTES} minutes.\n'
+        f'If you did not request this, you can safely ignore this email.\n\n'
+        f'— Parms Group Company'
+    )
+
+    ok, err = _send_otp_via_gmail_webhook(to_email, username, otp)
+    if ok:
+        return True
+    if err != 'GMAIL_WEBHOOK_URL not configured':
+        logger.error('OTP Gmail webhook failed for %s: %s', to_email, err)
+
+    from_email = (
+        getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+        or getattr(settings, 'EMAIL_HOST_USER', '')
+        or 'noreply@parmsgroup.in'
+    )
+    try:
+        send_mail(
+            subject=subject,
+            message=message,
+            from_email=from_email,
+            recipient_list=[to_email],
+            fail_silently=False,
+        )
+        return True
+    except Exception as exc:
+        logger.error('OTP SMTP failed for %s: %s', to_email, exc)
+
+    ok_resend, resend_err = _send_reset_email_via_resend(to_email, subject, message)
+    if ok_resend:
+        return True
+    logger.error('OTP Resend fallback failed for %s: %s', to_email, resend_err)
+    return False
+
+
 @api_view(['GET', 'HEAD'])
 @permission_classes([AllowAny])
 def health_check(request):
     return Response({'status': 'ok'}, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def auth_forgot_password(request):
+    email = _normalize_email(request.data.get('email'))
+    if not email or '@' not in email:
+        return Response(
+            {'detail': 'Please enter a valid registered email address.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    client_ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'otp_req_ip:{client_ip}', limit=15, window_seconds=900):
+        return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
+    if not _cache_incr_limited(f'otp_req_email:{email}', limit=6, window_seconds=900):
+        return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
+
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+    if user:
+        now = timezone.now()
+        latest_otp = PasswordResetOTP.objects.filter(user=user).order_by('-created_at').first()
+        if latest_otp and (now - latest_otp.created_at).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
+            return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
+
+        otp = f'{secrets.randbelow(1_000_000):06d}'
+        otp_hash = make_password(otp)
+        expires_at = now + timedelta(minutes=OTP_TTL_MINUTES)
+
+        with transaction.atomic():
+            PasswordResetOTP.objects.filter(user=user, is_used=False).update(
+                is_used=True,
+                consumed_at=now,
+            )
+            otp_record = PasswordResetOTP.objects.create(
+                user=user,
+                email=email,
+                otp_hash=otp_hash,
+                expires_at=expires_at,
+                max_attempts=OTP_MAX_ATTEMPTS,
+            )
+
+        delivered = _deliver_otp_email(email, user.username, otp)
+        if not delivered:
+            otp_record.delete()
+            return Response(
+                {'detail': 'Unable to send OTP right now. Please try again shortly.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+    return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def auth_reset_password(request):
+    email = _normalize_email(request.data.get('email'))
+    otp = (request.data.get('otp') or '').strip()
+    new_password = request.data.get('new_password') or ''
+    confirm_password = request.data.get('confirm_password')
+
+    if not email or not otp or not new_password:
+        return Response(
+            {'detail': 'Email, OTP, and new password are required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if confirm_password is not None and new_password != confirm_password:
+        return Response(
+            {'detail': 'Passwords do not match.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if len(new_password) < 8:
+        return Response(
+            {'detail': 'New password must be at least 8 characters.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    client_ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'otp_verify_ip:{client_ip}', limit=25, window_seconds=900):
+        return Response(
+            {'detail': 'Too many attempts. Please try again later.'},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+    if not user:
+        return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    now = timezone.now()
+    with transaction.atomic():
+        record = (
+            PasswordResetOTP.objects.select_for_update()
+            .filter(user=user, is_used=False)
+            .order_by('-created_at')
+            .first()
+        )
+        if not record or record.is_expired():
+            return Response(
+                {'detail': 'Invalid or expired OTP.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if record.is_locked():
+            record.is_used = True
+            record.consumed_at = now
+            record.save(update_fields=['is_used', 'consumed_at'])
+            return Response(
+                {'detail': 'Maximum OTP attempts exceeded. Request a new OTP.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not check_password(otp, record.otp_hash):
+            record.attempts += 1
+            update_fields = ['attempts']
+            if record.is_locked():
+                record.is_used = True
+                record.consumed_at = now
+                update_fields.extend(['is_used', 'consumed_at'])
+            record.save(update_fields=update_fields)
+            return Response(
+                {'detail': 'Invalid or expired OTP.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user.set_password(new_password)
+        user.save(update_fields=['password'])
+
+        record.is_used = True
+        record.consumed_at = now
+        record.save(update_fields=['is_used', 'consumed_at'])
+        PasswordResetOTP.objects.filter(user=user, is_used=False).update(
+            is_used=True,
+            consumed_at=now,
+        )
+
+    return Response({'message': 'Password reset successful.'}, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
@@ -143,6 +391,14 @@ def password_reset_request(request):
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
         reset_link = f"{_frontend_base_url()}/reset-password/{uid}/{token}"
+        subject = 'Parms SmartTap — Reset Your Password'
+        body = (
+            f'Hi {user.username},\n\n'
+            f'Use the link below to reset your Parms SmartTap password:\n'
+            f'{reset_link}\n\n'
+            f'If you did not request this, you can safely ignore this email.\n\n'
+            f'— Parms Group Company'
+        )
         from_email = (
             getattr(settings, 'DEFAULT_FROM_EMAIL', '')
             or getattr(settings, 'EMAIL_HOST_USER', '')
@@ -151,21 +407,15 @@ def password_reset_request(request):
 
         try:
             send_mail(
-                subject='Parms SmartTap — Reset Your Password',
-                message=(
-                    f'Hi {user.username},\n\n'
-                    f'Use the link below to reset your Parms SmartTap password:\n'
-                    f'{reset_link}\n\n'
-                    f'If you did not request this, you can safely ignore this email.\n\n'
-                    f'— Parms Group Company'
-                ),
+                subject=subject,
+                message=body,
                 from_email=from_email,
                 recipient_list=[user.email],
                 fail_silently=False,
             )
         except Exception as exc:
             logger.error('Password reset SMTP failed for %s: %s', user.email, exc)
-            ok, api_err = _send_reset_email_via_resend(user.email, user.username, reset_link)
+            ok, api_err = _send_reset_email_via_resend(user.email, subject, body)
             if not ok:
                 logger.error('Password reset Resend fallback failed for %s: %s', user.email, api_err)
                 return Response(

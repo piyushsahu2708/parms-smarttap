@@ -3,6 +3,8 @@ from . import views
 
 urlpatterns = [
     path('health/', views.health_check),
+    path('auth/forgot-password/', views.auth_forgot_password),
+    path('auth/reset-password/', views.auth_reset_password),
     path('password-reset/', views.password_reset_request),
     path('password-reset/confirm/', views.password_reset_confirm),
     path('hub/<str:code>/', views.public_hub),
