@@ -2,9 +2,11 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from django.utils.text import slugify
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
@@ -28,11 +30,38 @@ def _frontend_base_url():
     return getattr(settings, 'FRONTEND_URL', 'https://parms-smarttap.vercel.app').rstrip('/')
 
 
+def _shop_field_names():
+    return {f.name for f in Shop._meta.get_fields()}
+
+
+def _set_shop_name(kwargs, value):
+    fields = _shop_field_names()
+    if 'name' in fields:
+        kwargs['name'] = value
+    elif 'shop_name' in fields:
+        kwargs['shop_name'] = value
+
+
+def _set_shop_owner(kwargs, user):
+    fields = _shop_field_names()
+    if 'owner' in fields:
+        kwargs['owner'] = user
+    elif 'user' in fields:
+        kwargs['user'] = user
+
+
 def _serialize_shop_with_user(shop, fallback_user=None):
     data = ShopSerializer(shop).data
     active_user = _get_shop_owner(shop) or fallback_user
     data['username'] = active_user.username if active_user else ''
     data['account_email'] = active_user.email if active_user else ''
+    is_claimed = bool(
+        active_user
+        and active_user.is_active
+        and not active_user.username.startswith('slot_')
+        and (shop.status == 'active')
+    )
+    data['is_claimed'] = is_claimed
     return data
 
 
@@ -60,20 +89,31 @@ def password_reset_request(request):
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
         reset_link = f"{_frontend_base_url()}/reset-password/{uid}/{token}"
-
-        send_mail(
-            subject='Parms SmartTap — Reset Your Password',
-            message=(
-                f'Hi {user.username},\n\n'
-                f'Use the link below to reset your Parms SmartTap password:\n'
-                f'{reset_link}\n\n'
-                f'If you did not request this, you can safely ignore this email.\n\n'
-                f'— Parms Group Company'
-            ),
-            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None) or settings.EMAIL_HOST_USER,
-            recipient_list=[user.email],
-            fail_silently=False,
+        from_email = (
+            getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+            or getattr(settings, 'EMAIL_HOST_USER', '')
+            or 'noreply@parmsgroup.in'
         )
+
+        try:
+            send_mail(
+                subject='Parms SmartTap — Reset Your Password',
+                message=(
+                    f'Hi {user.username},\n\n'
+                    f'Use the link below to reset your Parms SmartTap password:\n'
+                    f'{reset_link}\n\n'
+                    f'If you did not request this, you can safely ignore this email.\n\n'
+                    f'— Parms Group Company'
+                ),
+                from_email=from_email,
+                recipient_list=[user.email],
+                fail_silently=False,
+            )
+        except Exception as exc:
+            return Response(
+                {'detail': f'SMTP send failed: {str(exc)}'},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
 
     return Response(
         {'detail': 'If an account with that email exists, a password reset link has been sent.'},
@@ -146,26 +186,18 @@ def shop_request_view(request):
         is_active=False,
     )
 
-    shop_fields = {f.name for f in Shop._meta.get_fields()}
     shop_kwargs = {}
+    _set_shop_name(shop_kwargs, shop_name)
+    _set_shop_owner(shop_kwargs, user)
 
-    if 'name' in shop_fields:
-        shop_kwargs['name'] = shop_name
-    elif 'shop_name' in shop_fields:
-        shop_kwargs['shop_name'] = shop_name
-
-    if 'owner' in shop_fields:
-        shop_kwargs['owner'] = user
-    elif 'user' in shop_fields:
-        shop_kwargs['user'] = user
-
-    if 'phone' in shop_fields:
+    fields = _shop_field_names()
+    if 'phone' in fields:
         shop_kwargs['phone'] = phone
-    if 'city' in shop_fields:
+    if 'city' in fields:
         shop_kwargs['city'] = city
-    if 'category' in shop_fields:
+    if 'category' in fields:
         shop_kwargs['category'] = category
-    if 'status' in shop_fields:
+    if 'status' in fields:
         shop_kwargs['status'] = 'pending'
 
     shop = Shop.objects.create(**shop_kwargs)
@@ -181,11 +213,127 @@ def shop_request_view(request):
 def public_hub(request, code):
     slot = get_object_or_404(CardSlot, code__iexact=code)
     shop = getattr(slot, 'shop', None)
-    if not shop or shop.status != 'active':
-        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
+    if not shop:
+        return Response({'detail': 'Card slot not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-    TapEvent.objects.create(shop=shop, event_type='hub_view')
-    return Response(ShopSerializer(shop).data)
+    owner = _get_shop_owner(shop)
+    is_unclaimed = bool(
+        shop.status != 'active'
+        or not owner
+        or not owner.is_active
+        or owner.username.startswith('slot_')
+    )
+
+    if shop.status == 'active':
+        TapEvent.objects.create(shop=shop, event_type='hub_view')
+
+    payload = ShopSerializer(shop).data
+    payload['claimable'] = is_unclaimed
+    payload['card_code'] = slot.code
+    return Response(payload)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def claim_slot_view(request, code):
+    slot = get_object_or_404(CardSlot, code__iexact=code)
+    shop = getattr(slot, 'shop', None)
+    if not shop:
+        return Response({'detail': 'Slot has no shop record.'}, status=status.HTTP_404_NOT_FOUND)
+
+    owner = _get_shop_owner(shop)
+    is_unclaimed = bool(
+        shop.status != 'active'
+        or not owner
+        or not owner.is_active
+        or owner.username.startswith('slot_')
+    )
+    if not is_unclaimed:
+        return Response(
+            {'detail': 'This slot is already claimed. Please sign in.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    data = request.data
+    shop_name = (data.get('shop_name') or '').strip()
+    username = (data.get('username') or '').strip()
+    email = (data.get('email') or '').strip()
+    password = data.get('password') or ''
+    phone = (data.get('phone') or '').strip()
+    city = (data.get('city') or 'Pune').strip()
+    category = (data.get('business_category') or data.get('category') or 'other').strip()
+    google_review_url = (data.get('google_review_url') or '').strip()
+    whatsapp_number = (data.get('whatsapp_number') or '').strip()
+
+    if not shop_name or not username or not email or len(password) < 6:
+        return Response(
+            {'detail': 'shop_name, username, valid email, and password (min 6 chars) are required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if User.objects.filter(username__iexact=username).exists():
+        return Response({'detail': 'Username already taken.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if User.objects.filter(email__iexact=email).exists():
+        return Response({'detail': 'Email already linked to an account.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        if owner and owner.username.startswith('slot_') and not owner.is_staff:
+            old_owner = owner
+            owner = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                is_active=True,
+            )
+            owner_attr = 'owner' if 'owner' in _shop_field_names() else 'user'
+            setattr(shop, owner_attr, owner)
+            old_owner.delete()
+        else:
+            owner = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                is_active=True,
+            )
+            if 'owner' in _shop_field_names():
+                shop.owner = owner
+            elif 'user' in _shop_field_names():
+                shop.user = owner
+
+        fields = _shop_field_names()
+        if 'name' in fields:
+            shop.name = shop_name
+        elif 'shop_name' in fields:
+            shop.shop_name = shop_name
+        if 'city' in fields:
+            shop.city = city
+        if 'business_category' in fields:
+            shop.business_category = category
+        if 'category' in fields:
+            shop.category = category
+        if 'phone' in fields and phone:
+            shop.phone = phone
+        if 'whatsapp_number' in fields and whatsapp_number:
+            shop.whatsapp_number = whatsapp_number
+        if 'google_review_url' in fields and google_review_url:
+            shop.google_review_url = google_review_url
+        if 'status' in fields:
+            shop.status = 'active'
+        shop.save()
+
+        slot.is_assigned = True
+        slot.save(update_fields=['is_assigned'])
+
+    return Response(
+        {
+            'detail': 'Slot claimed successfully. You can now sign in.',
+            'username': owner.username,
+            'account_email': owner.email,
+            'card_code': slot.code,
+        },
+        status=status.HTTP_200_OK,
+    )
 
 
 @api_view(['GET'])
@@ -249,8 +397,105 @@ def owner_shop_view(request):
 @permission_classes([IsAdminUser])
 def admin_shop_list(request):
     shops = Shop.objects.select_related('card_slot').order_by('-created_at')
-    data = [_serialize_shop_with_user(shop) for shop in shops]
-    return Response(data)
+    return Response([_serialize_shop_with_user(shop) for shop in shops])
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_slot_list(request):
+    slots = CardSlot.objects.select_related('shop').order_by('code')
+    result = []
+    for slot in slots:
+        shop = getattr(slot, 'shop', None)
+        owner = _get_shop_owner(shop) if shop else None
+        result.append({
+            'id': slot.id,
+            'code': slot.code,
+            'is_assigned': slot.is_assigned,
+            'hub_url': f'{_frontend_base_url()}/s/{slot.code}',
+            'shop_id': shop.id if shop else None,
+            'shop_name': getattr(shop, 'name', None) or getattr(shop, 'shop_name', '') if shop else '',
+            'status': getattr(shop, 'status', 'unassigned') if shop else 'unassigned',
+            'username': owner.username if owner else '',
+            'account_email': owner.email if owner else '',
+        })
+    return Response(result)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_create_slots_batch(request):
+    prefix = (request.data.get('prefix') or 'pt-').strip().lower()
+    pad = max(1, min(6, int(request.data.get('pad') or 3)))
+    city = (request.data.get('city') or 'Pune').strip()
+    plan_tier = (request.data.get('plan_tier') or 'starter').strip().lower()
+
+    codes = request.data.get('codes')
+    if not isinstance(codes, list) or not codes:
+        start = int(request.data.get('start') or 1)
+        end = int(request.data.get('end') or 100)
+        if start < 1 or end < start or (end - start) > 250:
+            return Response(
+                {'detail': 'Provide valid start/end range (max 250 slots per batch).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        codes = [f'{prefix}{str(i).zfill(pad)}' for i in range(start, end + 1)]
+
+    created = []
+    skipped = []
+    fields = _shop_field_names()
+
+    with transaction.atomic():
+        for raw_code in codes:
+            code = str(raw_code).strip().lower()
+            if not code:
+                continue
+            slot, _ = CardSlot.objects.get_or_create(code=code)
+            existing_shop = getattr(slot, 'shop', None)
+            if existing_shop:
+                skipped.append(code)
+                continue
+
+            dummy_username = f'slot_{slugify(code).replace("-", "_")}'
+            base_u = dummy_username
+            counter = 1
+            while User.objects.filter(username=dummy_username).exists():
+                dummy_username = f'{base_u}_{counter}'
+                counter += 1
+
+            dummy_user = User.objects.create_user(
+                username=dummy_username,
+                email='',
+                password=User.objects.make_random_password(),
+                is_active=False,
+            )
+
+            shop_kwargs = {}
+            _set_shop_name(shop_kwargs, f'Dummy Stand ({code})')
+            _set_shop_owner(shop_kwargs, dummy_user)
+            if 'card_slot' in fields:
+                shop_kwargs['card_slot'] = slot
+            if 'city' in fields:
+                shop_kwargs['city'] = city
+            if 'plan_tier' in fields:
+                shop_kwargs['plan_tier'] = plan_tier
+            if 'status' in fields:
+                shop_kwargs['status'] = 'pending'
+
+            Shop.objects.create(**shop_kwargs)
+            slot.is_assigned = False
+            slot.save(update_fields=['is_assigned'])
+            created.append(code)
+
+    return Response(
+        {
+            'created_count': len(created),
+            'skipped_count': len(skipped),
+            'created': created,
+            'skipped': skipped,
+        },
+        status=status.HTTP_201_CREATED,
+    )
 
 
 @api_view(['POST'])
