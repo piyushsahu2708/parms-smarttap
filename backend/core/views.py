@@ -23,9 +23,10 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework_simplejwt.views import TokenObtainPairView
 
 from .models import CardSlot, PasswordResetOTP, Shop, TapEvent
-from .serializers import ShopSerializer
+from .serializers import EmailOrUsernameTokenObtainPairSerializer, ShopSerializer
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -34,6 +35,10 @@ OTP_TTL_MINUTES = 10
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
 GENERIC_OTP_MESSAGE = 'If this email is registered, an OTP has been sent.'
+
+
+class EmailOrUsernameLoginView(TokenObtainPairView):
+    serializer_class = EmailOrUsernameTokenObtainPairSerializer
 
 
 def _get_client_ip(request) -> str:
@@ -92,6 +97,26 @@ def _set_shop_owner(kwargs, user):
         kwargs['owner'] = user
     elif 'user' in fields:
         kwargs['user'] = user
+
+
+def _find_user_shop(user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return None
+
+    direct = getattr(user, 'shop', None)
+    if direct is not None:
+        return direct
+
+    fields = _shop_field_names()
+    if 'owner' in fields:
+        shop = Shop.objects.filter(owner=user).order_by('-id').first()
+        if shop is not None:
+            return shop
+    if 'user' in fields:
+        shop = Shop.objects.filter(user=user).order_by('-id').first()
+        if shop is not None:
+            return shop
+    return None
 
 
 def _serialize_shop_with_user(shop, fallback_user=None):
@@ -708,9 +733,16 @@ def public_review_redirect(request, code):
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def owner_shop_view(request):
-    shop = getattr(request.user, 'shop', None)
+    shop = _find_user_shop(request.user)
     if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            {
+                'detail': 'No shop linked to this account.',
+                'username': request.user.username,
+                'account_email': request.user.email or '',
+            },
+            status=status.HTTP_404_NOT_FOUND,
+        )
 
     owner = _get_shop_owner(shop)
 

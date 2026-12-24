@@ -1,39 +1,35 @@
+from django.contrib.auth import get_user_model
 from rest_framework import serializers
-from .models import Shop, TapEvent
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
-FRONTEND_ORIGIN = 'https://parms-smarttap.vercel.app'
-BACKEND_ORIGIN = 'https://parms-smarttap.onrender.com'
+from .models import Shop
+
+User = get_user_model()
 
 
 class ShopSerializer(serializers.ModelSerializer):
-    card_code = serializers.SerializerMethodField()
-    hub_views_count = serializers.SerializerMethodField()
-    review_clicks_count = serializers.SerializerMethodField()
-    public_hub_url = serializers.SerializerMethodField()
-    review_redirect_url = serializers.SerializerMethodField()
-
     class Meta:
         model = Shop
         fields = '__all__'
-        read_only_fields = ('id', 'created_at')
 
-    def _slot_code(self, obj):
-        slot = getattr(obj, 'card_slot', None)
-        return (getattr(slot, 'code', None) or '').strip().lower()
 
-    def get_card_code(self, obj):
-        return self._slot_code(obj) or None
+class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
+    @classmethod
+    def get_token(cls, user):
+        token = super().get_token(user)
+        token['username'] = user.username
+        token['is_staff'] = bool(user.is_staff)
+        token['is_superuser'] = bool(user.is_superuser)
+        return token
 
-    def get_hub_views_count(self, obj):
-        return TapEvent.objects.filter(shop=obj, event_type='hub_view').count()
-
-    def get_review_clicks_count(self, obj):
-        return TapEvent.objects.filter(shop=obj, event_type='review_click').count()
-
-    def get_public_hub_url(self, obj):
-        code = self._slot_code(obj)
-        return f'{FRONTEND_ORIGIN}/s/{code}' if code else None
-
-    def get_review_redirect_url(self, obj):
-        code = self._slot_code(obj)
-        return f'{BACKEND_ORIGIN}/api/hub/{code}/review/' if code else None
+    def validate(self, attrs):
+        identifier = (attrs.get(self.username_field) or '').strip()
+        if '@' in identifier:
+            user = User.objects.filter(email__iexact=identifier, is_active=True).first()
+            if user:
+                attrs[self.username_field] = user.username
+        else:
+            user = User.objects.filter(username__iexact=identifier, is_active=True).first()
+            if user:
+                attrs[self.username_field] = user.username
+        return super().validate(attrs)

@@ -40,6 +40,36 @@ export default function Login() {
   );
   const splashDoneHandled = useRef(false);
 
+  const verifyAdminAndRoute = useCallback(
+    async (accessToken) => {
+      try {
+        await api.get(resolveAuthPath('/admin/shops/'), {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        navigate('/admin', { replace: true });
+      } catch (err) {
+        const status = err?.response?.status;
+        if (status === 401) {
+          localStorage.removeItem('parms_access_token');
+          localStorage.removeItem('parms_refresh_token');
+          setCheckingSession(false);
+          setError('Session expired. Please sign in again.');
+          return;
+        }
+        if (status === 403) {
+          navigate('/app', { replace: true });
+          return;
+        }
+        setCheckingSession(false);
+        setError(
+          err?.response?.data?.detail ||
+            `Admin check failed (HTTP ${status || 'network'}). Check backend logs.`
+        );
+      }
+    },
+    [navigate]
+  );
+
   const handleSplashDone = useCallback(async () => {
     if (splashDoneHandled.current) return;
     splashDoneHandled.current = true;
@@ -52,24 +82,12 @@ export default function Login() {
 
     const targetRoute = getRouteFromToken(token);
     if (targetRoute === '/admin') {
-      try {
-        await api.get(resolveAuthPath('/admin/shops/'), {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        navigate('/admin', { replace: true });
-        return;
-      } catch (err) {
-        if (err?.response?.status === 401) {
-          localStorage.removeItem('parms_access_token');
-          localStorage.removeItem('parms_refresh_token');
-          setCheckingSession(false);
-          return;
-        }
-      }
+      await verifyAdminAndRoute(token);
+      return;
     }
 
     navigate('/app', { replace: true });
-  }, [navigate]);
+  }, [navigate, verifyAdminAndRoute]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -97,16 +115,8 @@ export default function Login() {
 
       const targetRoute = getRouteFromToken(accessToken);
       if (targetRoute === '/admin') {
-        try {
-          await api.get(resolveAuthPath('/admin/shops/'), {
-            headers: { Authorization: `Bearer ${accessToken}` },
-          });
-          navigate('/admin', { replace: true });
-          return;
-        } catch {
-          navigate('/app', { replace: true });
-          return;
-        }
+        await verifyAdminAndRoute(accessToken);
+        return;
       }
 
       navigate('/app', { replace: true });
