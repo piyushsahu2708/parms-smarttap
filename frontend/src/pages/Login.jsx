@@ -12,18 +12,15 @@ function resolveAuthPath(path) {
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
-function getRouteFromToken(accessToken) {
+function hasAdminClaim(accessToken) {
   try {
     const payloadPart = accessToken.split('.')[1];
-    if (!payloadPart) return '/app';
+    if (!payloadPart) return false;
     const normalized = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
     const decoded = JSON.parse(atob(normalized));
-    if (decoded?.is_staff || decoded?.is_superuser || decoded?.role === 'admin') {
-      return '/admin';
-    }
-    return '/app';
+    return Boolean(decoded?.is_staff || decoded?.is_superuser || decoded?.role === 'admin');
   } catch {
-    return '/app';
+    return false;
   }
 }
 
@@ -40,13 +37,14 @@ export default function Login() {
   );
   const splashDoneHandled = useRef(false);
 
-  const verifyAdminAndRoute = useCallback(
+  const routeAfterAuth = useCallback(
     async (accessToken) => {
       try {
         await api.get(resolveAuthPath('/admin/shops/'), {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
         navigate('/admin', { replace: true });
+        return;
       } catch (err) {
         const status = err?.response?.status;
         if (status === 401) {
@@ -58,6 +56,10 @@ export default function Login() {
         }
         if (status === 403) {
           navigate('/app', { replace: true });
+          return;
+        }
+        if (hasAdminClaim(accessToken)) {
+          navigate('/admin', { replace: true });
           return;
         }
         setCheckingSession(false);
@@ -80,14 +82,8 @@ export default function Login() {
       return;
     }
 
-    const targetRoute = getRouteFromToken(token);
-    if (targetRoute === '/admin') {
-      await verifyAdminAndRoute(token);
-      return;
-    }
-
-    navigate('/app', { replace: true });
-  }, [navigate, verifyAdminAndRoute]);
+    await routeAfterAuth(token);
+  }, [routeAfterAuth]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -113,13 +109,7 @@ export default function Login() {
         localStorage.setItem('parms_refresh_token', refreshToken);
       }
 
-      const targetRoute = getRouteFromToken(accessToken);
-      if (targetRoute === '/admin') {
-        await verifyAdminAndRoute(accessToken);
-        return;
-      }
-
-      navigate('/app', { replace: true });
+      await routeAfterAuth(accessToken);
     } catch (err) {
       const status = err?.response?.status;
       const detail =

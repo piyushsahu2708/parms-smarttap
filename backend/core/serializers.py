@@ -20,6 +20,7 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
         token['username'] = user.username
         token['is_staff'] = bool(user.is_staff)
         token['is_superuser'] = bool(user.is_superuser)
+        token['role'] = 'admin' if (user.is_staff or user.is_superuser) else 'owner'
         return token
 
     def validate(self, attrs):
