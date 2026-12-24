@@ -3,6 +3,7 @@ import {
   Check,
   ClipboardList,
   Copy,
+  FileDown,
   Layers,
   Lock,
   LogOut,
@@ -41,6 +42,14 @@ function parseSlotNumber(code, prefix) {
   return Number(rest);
 }
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('shops');
@@ -54,9 +63,9 @@ export default function AdminDashboard() {
   const [busyId, setBusyId] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);
 
-  // Grid sirf click karne par khulega
   const [showPrintGrid, setShowPrintGrid] = useState(false);
   const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(false);
+  const [pdfRange, setPdfRange] = useState({ start: 1, end: 10 });
 
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
@@ -131,7 +140,6 @@ export default function AdminDashboard() {
       setRequests(Array.isArray(reqRes.data) ? reqRes.data : []);
       setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
 
-      // Slots load hone ke baad next range auto-update (e.g. 1..10 -> next 11..30)
       const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
       let maxNum = 0;
       for (const s of slotList) {
@@ -147,9 +155,8 @@ export default function AdminDashboard() {
       }));
     } catch (err) {
       if (err?.response?.status === 401 || err?.response?.status === 403) {
-        localStorage.removeItem('parms_access_token');
-        localStorage.removeItem('parms_refresh_token');
-        sessionStorage.removeItem('parms_admin_verified_token');
+        localStorage.clear();
+        sessionStorage.clear();
         navigate('/login', { replace: true });
         return;
       }
@@ -337,8 +344,9 @@ export default function AdminDashboard() {
           city: batchForm.city.trim() || 'Pune',
           plan_tier: batchForm.plan_tier,
         },
-        { headers: getAuthHeaders(), timeout: 30000 }
+        { headers: getAuthHeaders(), timeout: 45000 }
       );
+      setPdfRange({ start, end });
       setStatusMsg(
         `Batch ready (2 QRs/slot): ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
       );
@@ -347,7 +355,9 @@ export default function AdminDashboard() {
       const code = err?.response?.status;
       const detail = err?.response?.data?.detail;
       if (code === 401) {
-        handleLogout();
+        localStorage.clear();
+        sessionStorage.clear();
+        navigate('/login', { replace: true });
         return;
       }
       if (!err?.response) {
@@ -356,9 +366,7 @@ export default function AdminDashboard() {
         );
       } else {
         setErrorMsg(
-          detail
-            ? `${detail} (HTTP ${code})`
-            : `Batch slots create nahi ho paye (HTTP ${code}).`
+          detail ? `${detail} (HTTP ${code})` : `Batch slots create nahi ho paye (HTTP ${code}).`
         );
       }
     } finally {
@@ -373,20 +381,13 @@ export default function AdminDashboard() {
       setCopiedId(shopId);
       window.setTimeout(() => setCopiedId(null), 1500);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
   };
 
-  const handlePrintSlots = () => {
-    setShowPrintGrid(true);
-    window.setTimeout(() => window.print(), 150);
-  };
-
   const handleLogout = () => {
-    localStorage.removeItem('parms_access_token');
-    localStorage.removeItem('parms_refresh_token');
-    localStorage.removeItem('parms_role');
-    sessionStorage.removeItem('parms_admin_verified_token');
+    localStorage.clear();
+    sessionStorage.clear();
     navigate('/login', { replace: true });
   };
 
@@ -394,10 +395,93 @@ export default function AdminDashboard() {
     typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
 
-  const printableSlots = useMemo(() => {
-    if (!onlyUnclaimedPrint) return slots;
-    return slots.filter((slot) => !slot.is_claimed && (!slot.is_assigned || slot.status !== 'active'));
-  }, [slots, onlyUnclaimedPrint]);
+  const rangedSlots = useMemo(() => {
+    const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+    const minN = Math.min(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
+    const maxN = Math.max(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
+
+    return slots.filter((slot) => {
+      if (onlyUnclaimedPrint && (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))) {
+        return false;
+      }
+      const num = parseSlotNumber(slot.code, prefix);
+      if (num === null) return false;
+      return num >= minN && num <= maxN;
+    });
+  }, [slots, batchForm.prefix, pdfRange.start, pdfRange.end, onlyUnclaimedPrint]);
+
+  const handleExportRangePdf = () => {
+    if (rangedSlots.length === 0) {
+      setErrorMsg(`Range ${pdfRange.start}-${pdfRange.end} mein koi slot nahi mila.`);
+      return;
+    }
+
+    const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+    const pad = Number(batchForm.pad) || 3;
+    const title = `Parms SmartTap QRs (${prefix}${String(pdfRange.start).padStart(pad, '0')} to ${prefix}${String(pdfRange.end).padStart(pad, '0')})`;
+
+    const cardsHtml = rangedSlots
+      .map((slot) => {
+        const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
+        const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
+        const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
+        const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
+        const label = slot.is_claimed ? slot.shop_name : 'Unclaimed Stand';
+
+        return `
+          <div class="card">
+            <div class="head">
+              <strong>${escapeHtml(String(slot.code).toUpperCase())}</strong>
+              <span>${escapeHtml(label)}</span>
+            </div>
+            <div class="qrs">
+              <div class="qr">
+                <img src="${hubQrImg}" alt="Social QR ${escapeHtml(slot.code)}" />
+                <div>Social / Hub QR</div>
+              </div>
+              <div class="qr">
+                <img src="${reviewQrImg}" alt="Google Review QR ${escapeHtml(slot.code)}" />
+                <div>Google Review QR</div>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (!win) {
+      setErrorMsg('Popup block hua hai. Browser mein popup allow karke PDF export try karo.');
+      return;
+    }
+
+    win.document.write(`
+      <!doctype html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>${escapeHtml(title)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 18px; color: #0f172a; }
+            h1 { font-size: 16px; margin-bottom: 14px; }
+            .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+            .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; break-inside: avoid; }
+            .head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+            .qrs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: center; }
+            .qr { border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; font-size: 10px; font-weight: 700; }
+            .qr img { width: 112px; height: 112px; object-fit: contain; display: block; margin: 0 auto 4px; }
+            @media print { body { margin: 8px; } }
+          </style>
+        </head>
+        <body>
+          <h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1>
+          <div class="grid">${cardsHtml}</div>
+          <script>window.onload = function () { setTimeout(function () { window.print(); }, 450); };</script>
+        </body>
+      </html>
+    `);
+    win.document.close();
+  };
 
   const pendingEmployeesCount = employees.filter((e) => e.approval_status === 'pending').length;
   const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
@@ -428,10 +512,10 @@ export default function AdminDashboard() {
             </button>
             <button
               type="button"
-              onClick={handlePrintSlots}
+              onClick={handleExportRangePdf}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
             >
-              <Printer className="h-4 w-4 text-emerald-300" /> Print
+              <FileDown className="h-4 w-4 text-emerald-300" /> Range PDF
             </button>
             <button
               type="button"
@@ -529,7 +613,7 @@ export default function AdminDashboard() {
                     type="number"
                     min={1}
                     value={batchForm.start}
-                    onChange={(e) => setBatchForm({ ...batchForm, start: e.target.value })}
+                    onChange={(e) => setBatchForm({ ...batchForm, start: Number(e.target.value) || 1 })}
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
@@ -539,13 +623,33 @@ export default function AdminDashboard() {
                     type="number"
                     min={1}
                     value={batchForm.end}
-                    onChange={(e) => setBatchForm({ ...batchForm, end: e.target.value })}
+                    onChange={(e) => setBatchForm({ ...batchForm, end: Number(e.target.value) || 1 })}
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 border-t border-slate-800/80">
+                <label className="space-y-1 text-xs">
+                  <span className="text-slate-400">PDF Start</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={pdfRange.start}
+                    onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-slate-400">PDF End</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={pdfRange.end}
+                    onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
                 <label className="space-y-1 text-xs">
                   <span className="text-slate-400">City</span>
                   <input
@@ -555,17 +659,15 @@ export default function AdminDashboard() {
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
-                <label className="space-y-1 text-xs">
-                  <span className="text-slate-400">Plan Tier</span>
-                  <select
-                    value={batchForm.plan_tier}
-                    onChange={(e) => setBatchForm({ ...batchForm, plan_tier: e.target.value })}
-                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={handleExportRangePdf}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2 text-xs font-semibold text-emerald-200"
                   >
-                    <option value="starter">Starter</option>
-                    <option value="growth">Growth</option>
-                  </select>
-                </label>
+                    <Printer className="h-3.5 w-3.5" /> PDF ({rangedSlots.length})
+                  </button>
+                </div>
               </div>
 
               <label className="inline-flex items-center gap-2 text-xs text-slate-300">
@@ -575,7 +677,7 @@ export default function AdminDashboard() {
                   onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)}
                   className="h-3.5 w-3.5 accent-emerald-400"
                 />
-                Print grid mein sirf unclaimed/dummy slots dikhao
+                PDF/grid mein sirf unclaimed/dummy slots dikhao
               </label>
 
               <button
@@ -927,8 +1029,20 @@ export default function AdminDashboard() {
 
       {showPrintGrid && (
         <section className="mx-auto max-w-5xl mt-6 print:mt-0 print:block">
+          <div className="mb-3 flex items-center justify-between text-xs text-slate-400">
+            <span>
+              Showing range {pdfRange.start}–{pdfRange.end} ({rangedSlots.length} slots)
+            </span>
+            <button
+              type="button"
+              onClick={handleExportRangePdf}
+              className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950"
+            >
+              Download Range PDF
+            </button>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {printableSlots.map((slot) => {
+            {rangedSlots.map((slot) => {
               const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
               const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
               const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(
