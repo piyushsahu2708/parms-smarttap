@@ -31,6 +31,16 @@ function getAuthHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+function parseSlotNumber(code, prefix) {
+  if (!code || !prefix) return null;
+  const cleanCode = String(code).trim().toLowerCase();
+  const cleanPrefix = String(prefix).trim().toLowerCase();
+  if (!cleanCode.startsWith(cleanPrefix)) return null;
+  const rest = cleanCode.slice(cleanPrefix.length);
+  if (!/^\d+$/.test(rest)) return null;
+  return Number(rest);
+}
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('shops');
@@ -43,8 +53,11 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [showPrintGrid, setShowPrintGrid] = useState(true);
+
+  // Grid sirf click karne par khulega
+  const [showPrintGrid, setShowPrintGrid] = useState(false);
   const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(false);
+
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [selectedQrShop, setSelectedQrShop] = useState(null);
@@ -52,12 +65,42 @@ export default function AdminDashboard() {
 
   const [batchForm, setBatchForm] = useState({
     prefix: 'pt-',
+    addCount: 10,
     start: 1,
-    end: 100,
+    end: 10,
     pad: 3,
     city: 'Pune',
     plan_tier: 'starter',
   });
+
+  const nextStartNumber = useMemo(() => {
+    const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+    let maxNum = 0;
+    for (const s of slots) {
+      const n = parseSlotNumber(s.code, prefix);
+      if (n !== null && n > maxNum) maxNum = n;
+    }
+    return maxNum + 1;
+  }, [slots, batchForm.prefix]);
+
+  const syncNextRangeFromCount = (nextPrefix, nextCount, currentSlots = slots) => {
+    const prefix = (nextPrefix || 'pt-').trim().toLowerCase();
+    let maxNum = 0;
+    for (const s of currentSlots) {
+      const n = parseSlotNumber(s.code, prefix);
+      if (n !== null && n > maxNum) maxNum = n;
+    }
+    const start = maxNum + 1;
+    const count = Math.max(1, Math.min(250, Number(nextCount) || 1));
+    const end = start + count - 1;
+    setBatchForm((prev) => ({
+      ...prev,
+      prefix: nextPrefix,
+      addCount: count,
+      start,
+      end,
+    }));
+  };
 
   const loadAll = async () => {
     setLoading(true);
@@ -81,10 +124,27 @@ export default function AdminDashboard() {
       });
       setSlotInputs(nextInputs);
 
-      setSlots(Array.isArray(slotsRes.data) ? slotsRes.data : []);
+      const slotList = Array.isArray(slotsRes.data) ? slotsRes.data : [];
+      setSlots(slotList);
+
       setEmployees(Array.isArray(empRes.data) ? empRes.data : []);
       setRequests(Array.isArray(reqRes.data) ? reqRes.data : []);
       setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
+
+      // Slots load hone ke baad next range auto-update (e.g. 1..10 -> next 11..30)
+      const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+      let maxNum = 0;
+      for (const s of slotList) {
+        const n = parseSlotNumber(s.code, prefix);
+        if (n !== null && n > maxNum) maxNum = n;
+      }
+      const nextStart = maxNum + 1;
+      const count = Math.max(1, Math.min(250, Number(batchForm.addCount) || 10));
+      setBatchForm((prev) => ({
+        ...prev,
+        start: nextStart,
+        end: nextStart + count - 1,
+      }));
     } catch (err) {
       if (err?.response?.status === 401 || err?.response?.status === 403) {
         localStorage.removeItem('parms_access_token');
@@ -196,7 +256,7 @@ export default function AdminDashboard() {
 
   const handleDeleteShop = async (shop) => {
     const ok = window.confirm(
-      `Delete "${shop.name}" aur uska owner account? Linked slot automatically reset ho kar Unclaimed Stand ban jayega.`
+      `Delete "${shop.name}" aur uska owner account? Linked slot reset ho kar Unclaimed Stand ban jayega.`
     );
     if (!ok) return;
     setBusyId(shop.id);
@@ -260,32 +320,47 @@ export default function AdminDashboard() {
     setBatchBusy(true);
     setErrorMsg('');
     setStatusMsg('');
+
+    const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+    const start = Number(batchForm.start) || nextStartNumber;
+    const count = Math.max(1, Math.min(250, Number(batchForm.addCount) || 1));
+    const end = Number(batchForm.end) || start + count - 1;
+
     try {
       const res = await api.post(
         resolvePath('/admin/slots/batch/'),
         {
-          prefix: batchForm.prefix.trim().toLowerCase() || 'pt-',
-          start: Number(batchForm.start) || 1,
-          end: Number(batchForm.end) || 100,
+          prefix,
+          start,
+          end,
           pad: Number(batchForm.pad) || 3,
           city: batchForm.city.trim() || 'Pune',
           plan_tier: batchForm.plan_tier,
         },
-        { headers: getAuthHeaders() }
+        { headers: getAuthHeaders(), timeout: 30000 }
       );
       setStatusMsg(
         `Batch ready (2 QRs/slot): ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
       );
-      setShowPrintGrid(true);
       await loadAll();
     } catch (err) {
       const code = err?.response?.status;
       const detail = err?.response?.data?.detail;
-      setErrorMsg(
-        detail
-          ? `${detail}${code ? ` (HTTP ${code})` : ''}`
-          : `Batch slots create nahi ho paye (HTTP ${code || 'network'}).`
-      );
+      if (code === 401) {
+        handleLogout();
+        return;
+      }
+      if (!err?.response) {
+        setErrorMsg(
+          `Batch slots create nahi ho paye (HTTP network). Backend/Render wake-up ya CORS check karo (${api?.defaults?.baseURL || '/api'}).`
+        );
+      } else {
+        setErrorMsg(
+          detail
+            ? `${detail} (HTTP ${code})`
+            : `Batch slots create nahi ho paye (HTTP ${code}).`
+        );
+      }
     } finally {
       setBatchBusy(false);
     }
@@ -426,13 +501,25 @@ export default function AdminDashboard() {
                   {String(batchForm.end).padStart(Number(batchForm.pad) || 3, '0')}
                 </span>
               </div>
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <label className="space-y-1 text-xs">
                   <span className="text-slate-400">Prefix</span>
                   <input
                     type="text"
                     value={batchForm.prefix}
-                    onChange={(e) => setBatchForm({ ...batchForm, prefix: e.target.value })}
+                    onChange={(e) => syncNextRangeFromCount(e.target.value, batchForm.addCount)}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-slate-400">Add Count</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={250}
+                    value={batchForm.addCount}
+                    onChange={(e) => syncNextRangeFromCount(batchForm.prefix, e.target.value)}
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
@@ -456,6 +543,9 @@ export default function AdminDashboard() {
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
                 <label className="space-y-1 text-xs">
                   <span className="text-slate-400">City</span>
                   <input
@@ -465,7 +555,19 @@ export default function AdminDashboard() {
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-slate-400">Plan Tier</span>
+                  <select
+                    value={batchForm.plan_tier}
+                    onChange={(e) => setBatchForm({ ...batchForm, plan_tier: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  >
+                    <option value="starter">Starter</option>
+                    <option value="growth">Growth</option>
+                  </select>
+                </label>
               </div>
+
               <label className="inline-flex items-center gap-2 text-xs text-slate-300">
                 <input
                   type="checkbox"
@@ -475,12 +577,15 @@ export default function AdminDashboard() {
                 />
                 Print grid mein sirf unclaimed/dummy slots dikhao
               </label>
+
               <button
                 type="submit"
                 disabled={batchBusy}
                 className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
               >
-                {batchBusy ? 'Generating Batch...' : 'Generate Dummy Slots Batch'}
+                {batchBusy
+                  ? 'Generating Batch...'
+                  : `Generate ${batchForm.addCount} Slots Batch (2 QRs/Slot)`}
               </button>
             </form>
 
