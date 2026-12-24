@@ -1,18 +1,6 @@
-const CACHE_NAME = 'parms-smarttap-v1';
-const PRECACHE_URLS = ['/', '/index.html'];
+const CACHE_NAME = 'parms-smarttap-v2';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      for (const url of PRECACHE_URLS) {
-        try {
-          await cache.add(url);
-        } catch {
-          // Ignore individual precache failures so install never blocks
-        }
-      }
-    })
-  );
   self.skipWaiting();
 });
 
@@ -24,18 +12,49 @@ self.addEventListener('activate', (event) => {
           .filter((key) => key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       )
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api')) {
+  const req = event.request;
+  const url = new URL(req.url);
+
+  // Non-GET, API calls, ya cross-origin requests ko SW intercept na kare
+  if (
+    req.method !== 'GET' ||
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/')
+  ) {
     return;
   }
 
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
+    (async () => {
+      try {
+        const networkResponse = await fetch(req);
+        if (networkResponse && networkResponse.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          cache.put(req, networkResponse.clone()).catch(() => {});
+        }
+        return networkResponse;
+      } catch {
+        const cached = await caches.match(req);
+        if (cached) {
+          return cached;
+        }
+        if (req.mode === 'navigate') {
+          const fallback = await caches.match('/index.html');
+          if (fallback) {
+            return fallback;
+          }
+        }
+        return new Response('Offline', {
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
+    })()
   );
 });

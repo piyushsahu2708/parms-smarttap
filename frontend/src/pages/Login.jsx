@@ -12,6 +12,21 @@ function resolveAuthPath(path) {
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
+function getRouteFromToken(accessToken) {
+  try {
+    const payloadPart = accessToken.split('.')[1];
+    if (!payloadPart) return '/app';
+    const normalized = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(atob(normalized));
+    if (decoded?.is_staff || decoded?.is_superuser || decoded?.role === 'admin') {
+      return '/admin';
+    }
+    return '/app';
+  } catch {
+    return '/app';
+  }
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
@@ -34,18 +49,25 @@ export default function Login() {
       return;
     }
 
-    try {
-      await api.get(resolveAuthPath('/admin/shops/'));
-      navigate('/admin', { replace: true });
-    } catch (err) {
-      if (err?.response?.status === 401) {
-        localStorage.removeItem('parms_access_token');
-        localStorage.removeItem('parms_refresh_token');
-        setCheckingSession(false);
+    const targetRoute = getRouteFromToken(token);
+    if (targetRoute === '/admin') {
+      try {
+        await api.get(resolveAuthPath('/admin/shops/'), {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        navigate('/admin', { replace: true });
         return;
+      } catch (err) {
+        if (err?.response?.status === 401) {
+          localStorage.removeItem('parms_access_token');
+          localStorage.removeItem('parms_refresh_token');
+          setCheckingSession(false);
+          return;
+        }
       }
-      navigate('/app', { replace: true });
     }
+
+    navigate('/app', { replace: true });
   }, [navigate]);
 
   const handleSubmit = async (e) => {
@@ -54,8 +76,6 @@ export default function Login() {
     setLoading(true);
     try {
       const tokenPath = resolveAuthPath('/token/');
-      const shopsPath = resolveAuthPath('/admin/shops/');
-
       const res = await api.post(tokenPath, {
         username: identifier.trim(),
         password,
@@ -74,14 +94,21 @@ export default function Login() {
         localStorage.setItem('parms_refresh_token', refreshToken);
       }
 
-      try {
-        await api.get(shopsPath, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        navigate('/admin', { replace: true });
-      } catch {
-        navigate('/app', { replace: true });
+      const targetRoute = getRouteFromToken(accessToken);
+      if (targetRoute === '/admin') {
+        try {
+          await api.get(resolveAuthPath('/admin/shops/'), {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+          navigate('/admin', { replace: true });
+          return;
+        } catch {
+          navigate('/app', { replace: true });
+          return;
+        }
       }
+
+      navigate('/app', { replace: true });
     } catch (err) {
       const status = err?.response?.status;
       const detail =
