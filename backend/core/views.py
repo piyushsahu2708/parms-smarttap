@@ -109,6 +109,16 @@ def _serialize_shop_with_user(shop, fallback_user=None):
     return data
 
 
+def _resolve_target_users(email: str, username: str = ''):
+    clean_username = (username or '').strip()
+    if clean_username:
+        qs = User.objects.filter(username__iexact=clean_username, is_active=True)
+        if email:
+            qs = qs.filter(email__iexact=email)
+        return list(qs)
+    return list(User.objects.filter(email__iexact=email, is_active=True).order_by('id'))
+
+
 def _send_otp_via_gmail_webhook(to_email: str, username: str, otp: str):
     webhook_url = (getattr(settings, 'GMAIL_WEBHOOK_URL', '') or '').strip()
     if not webhook_url:
@@ -137,9 +147,17 @@ def _send_otp_via_gmail_webhook(to_email: str, username: str, otp: str):
     req = url_request.Request(webhook_url, data=raw_payload, headers=headers, method='POST')
     try:
         with url_request.urlopen(req, timeout=15) as resp:
-            if 200 <= resp.status < 300:
-                return True, ''
-            return False, f'HTTP {resp.status}'
+            raw_resp = resp.read().decode('utf-8', errors='replace').strip()
+            if not (200 <= resp.status < 300):
+                return False, f'HTTP {resp.status}: {raw_resp}'
+            if raw_resp:
+                try:
+                    parsed = json.loads(raw_resp)
+                    if isinstance(parsed, dict) and parsed.get('ok') is False:
+                        return False, f"Apps Script error: {parsed.get('error', 'unknown')}"
+                except ValueError:
+                    pass
+            return True, ''
     except url_error.HTTPError as exc:
         err_body = exc.read().decode('utf-8', errors='replace')
         return False, f'HTTP {exc.code}: {err_body}'
@@ -239,6 +257,8 @@ def health_check(request):
 @permission_classes([AllowAny])
 def auth_forgot_password(request):
     email = _normalize_email(request.data.get('email'))
+    username = (request.data.get('username') or '').strip()
+
     if not email or '@' not in email:
         return Response(
             {'detail': 'Please enter a valid registered email address.'},
@@ -251,10 +271,17 @@ def auth_forgot_password(request):
     if not _cache_incr_limited(f'otp_req_email:{email}', limit=6, window_seconds=900):
         return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
 
-    user = User.objects.filter(email__iexact=email, is_active=True).first()
-    if user:
+    target_users = _resolve_target_users(email=email, username=username)
+    if target_users:
+        primary_user = target_users[0]
+        user_ids = [u.id for u in target_users]
         now = timezone.now()
-        latest_otp = PasswordResetOTP.objects.filter(user=user).order_by('-created_at').first()
+
+        latest_otp = (
+            PasswordResetOTP.objects.filter(user_id__in=user_ids)
+            .order_by('-created_at')
+            .first()
+        )
         if latest_otp and (now - latest_otp.created_at).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
             return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
 
@@ -263,21 +290,29 @@ def auth_forgot_password(request):
         expires_at = now + timedelta(minutes=OTP_TTL_MINUTES)
 
         with transaction.atomic():
-            PasswordResetOTP.objects.filter(user=user, is_used=False).update(
+            PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(
                 is_used=True,
                 consumed_at=now,
             )
-            otp_record = PasswordResetOTP.objects.create(
-                user=user,
-                email=email,
-                otp_hash=otp_hash,
-                expires_at=expires_at,
-                max_attempts=OTP_MAX_ATTEMPTS,
-            )
+            created_records = [
+                PasswordResetOTP.objects.create(
+                    user=u,
+                    email=email,
+                    otp_hash=otp_hash,
+                    expires_at=expires_at,
+                    max_attempts=OTP_MAX_ATTEMPTS,
+                )
+                for u in target_users
+            ]
 
-        delivered = _deliver_otp_email(email, user.username, otp)
+        label = (
+            primary_user.username
+            if len(target_users) == 1
+            else ', '.join(u.username for u in target_users)
+        )
+        delivered = _deliver_otp_email(email, label, otp)
         if not delivered:
-            otp_record.delete()
+            PasswordResetOTP.objects.filter(id__in=[r.id for r in created_records]).delete()
             return Response(
                 {'detail': 'Unable to send OTP right now. Please try again shortly.'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -290,6 +325,7 @@ def auth_forgot_password(request):
 @permission_classes([AllowAny])
 def auth_reset_password(request):
     email = _normalize_email(request.data.get('email'))
+    username = (request.data.get('username') or '').strip()
     otp = (request.data.get('otp') or '').strip()
     new_password = request.data.get('new_password') or ''
     confirm_password = request.data.get('confirm_password')
@@ -319,53 +355,62 @@ def auth_reset_password(request):
             status=status.HTTP_429_TOO_MANY_REQUESTS,
         )
 
-    user = User.objects.filter(email__iexact=email, is_active=True).first()
-    if not user:
+    target_users = _resolve_target_users(email=email, username=username)
+    if not target_users:
         return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
 
+    user_ids = [u.id for u in target_users]
     now = timezone.now()
+
     with transaction.atomic():
-        record = (
+        records = list(
             PasswordResetOTP.objects.select_for_update()
-            .filter(user=user, is_used=False)
+            .filter(user_id__in=user_ids, is_used=False)
             .order_by('-created_at')
-            .first()
         )
-        if not record or record.is_expired():
+        if not records:
             return Response(
                 {'detail': 'Invalid or expired OTP.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if record.is_locked():
-            record.is_used = True
-            record.consumed_at = now
-            record.save(update_fields=['is_used', 'consumed_at'])
+        active_records = [r for r in records if not r.is_expired()]
+        if not active_records:
+            return Response(
+                {'detail': 'Invalid or expired OTP.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        primary_record = active_records[0]
+        if primary_record.is_locked():
+            PasswordResetOTP.objects.filter(id__in=[r.id for r in active_records]).update(
+                is_used=True,
+                consumed_at=now,
+            )
             return Response(
                 {'detail': 'Maximum OTP attempts exceeded. Request a new OTP.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not check_password(otp, record.otp_hash):
-            record.attempts += 1
-            update_fields = ['attempts']
-            if record.is_locked():
-                record.is_used = True
-                record.consumed_at = now
-                update_fields.extend(['is_used', 'consumed_at'])
-            record.save(update_fields=update_fields)
+        if not check_password(otp, primary_record.otp_hash):
+            for r in active_records:
+                r.attempts += 1
+                update_fields = ['attempts']
+                if r.is_locked():
+                    r.is_used = True
+                    r.consumed_at = now
+                    update_fields.extend(['is_used', 'consumed_at'])
+                r.save(update_fields=update_fields)
             return Response(
                 {'detail': 'Invalid or expired OTP.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user.set_password(new_password)
-        user.save(update_fields=['password'])
+        for u in target_users:
+            u.set_password(new_password)
+            u.save(update_fields=['password'])
 
-        record.is_used = True
-        record.consumed_at = now
-        record.save(update_fields=['is_used', 'consumed_at'])
-        PasswordResetOTP.objects.filter(user=user, is_used=False).update(
+        PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(
             is_used=True,
             consumed_at=now,
         )
@@ -470,7 +515,7 @@ def shop_request_view(request):
     shop_name = (data.get('shop_name') or '').strip()
     username = (data.get('username') or '').strip()
     password = data.get('password') or ''
-    email = (data.get('email') or '').strip()
+    email = _normalize_email(data.get('email'))
     phone = (data.get('phone') or '').strip()
     city = (data.get('city') or '').strip()
     category = (data.get('category') or '').strip()
@@ -481,7 +526,7 @@ def shop_request_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    if User.objects.filter(username=username).exists():
+    if User.objects.filter(username__iexact=username).exists():
         return Response(
             {'detail': 'Username already exists.'},
             status=status.HTTP_400_BAD_REQUEST,
@@ -565,7 +610,7 @@ def claim_slot_view(request, code):
     data = request.data
     shop_name = (data.get('shop_name') or '').strip()
     username = (data.get('username') or '').strip()
-    email = (data.get('email') or '').strip()
+    email = _normalize_email(data.get('email'))
     password = data.get('password') or ''
     phone = (data.get('phone') or '').strip()
     city = (data.get('city') or 'Pune').strip()
@@ -682,7 +727,7 @@ def owner_shop_view(request):
 
     if 'account_email' in request.data:
         target_user = owner or request.user
-        new_email = (request.data.get('account_email') or '').strip()
+        new_email = _normalize_email(request.data.get('account_email'))
         if (
             new_email
             and User.objects.filter(email__iexact=new_email).exclude(pk=target_user.pk).exists()
