@@ -25,12 +25,15 @@ from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .models import AuditLog, CardSlot, PasswordResetOTP, Shop, TapEvent, UserProfile
+from .models import AuditLog, CardSlot, ChangeRequest, PasswordResetOTP, Shop, TapEvent, UserProfile
 from .serializers import (
+    AuditLogSerializer,
+    ChangeRequestSerializer,
     EmailOrUsernameTokenObtainPairSerializer,
     EmployeeRegisterSerializer,
     OwnerRegisterSerializer,
     ShopSerializer,
+    UserProfileSerializer,
     get_or_build_profile,
 )
 
@@ -140,6 +143,7 @@ def _serialize_shop_with_user(shop, fallback_user=None):
     active_user = _get_shop_owner(shop) or fallback_user
     data['username'] = active_user.username if active_user else ''
     data['account_email'] = active_user.email if active_user else ''
+    data['onboarded_by_username'] = shop.onboarded_by.username if shop.onboarded_by else ''
     is_claimed = bool(
         active_user
         and active_user.is_active
@@ -517,17 +521,11 @@ def auth_reset_password(request):
             .order_by('-created_at')
         )
         if not records:
-            return Response(
-                {'detail': 'Invalid or expired OTP.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
 
         active_records = [r for r in records if not r.is_expired()]
         if not active_records:
-            return Response(
-                {'detail': 'Invalid or expired OTP.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
 
         primary_record = active_records[0]
         if primary_record.is_locked():
@@ -549,10 +547,7 @@ def auth_reset_password(request):
                     r.consumed_at = now
                     update_fields.extend(['is_used', 'consumed_at'])
                 r.save(update_fields=update_fields)
-            return Response(
-                {'detail': 'Invalid or expired OTP.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
 
         for u in target_users:
             u.set_password(new_password)
@@ -659,73 +654,7 @@ def password_reset_confirm(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def shop_request_view(request):
-    data = request.data
-    shop_name = (data.get('shop_name') or '').strip()
-    username = (data.get('username') or '').strip()
-    password = data.get('password') or ''
-    email = _normalize_email(data.get('email'))
-    phone = (data.get('phone') or '').strip()
-    city = (data.get('city') or '').strip()
-    category = (data.get('category') or '').strip()
-
-    if not shop_name or not username or not password:
-        return Response(
-            {'detail': 'shop_name, username, and password are required.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    if User.objects.filter(username__iexact=username).exists():
-        return Response(
-            {'detail': 'Username already exists.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    if email and User.objects.filter(email__iexact=email).exists():
-        return Response(
-            {'detail': 'Email is already registered.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    with transaction.atomic():
-        user = User.objects.create_user(
-            username=username,
-            email=email,
-            password=password,
-            is_active=True,
-        )
-        UserProfile.objects.create(
-            user=user,
-            role='owner',
-            approval_status='approved',
-            phone=phone,
-            city=city or 'Pune',
-        )
-
-        shop_kwargs = {}
-        _set_shop_name(shop_kwargs, shop_name)
-        _set_shop_owner(shop_kwargs, user)
-
-        fields = _shop_field_names()
-        if 'phone' in fields:
-            shop_kwargs['phone'] = phone
-        if 'city' in fields:
-            shop_kwargs['city'] = city or 'Pune'
-        if 'business_category' in fields:
-            shop_kwargs['business_category'] = category or 'other'
-        elif 'category' in fields:
-            shop_kwargs['category'] = category or 'other'
-        if 'status' in fields:
-            shop_kwargs['status'] = 'pending'
-        if 'review_url_locked' in fields:
-            shop_kwargs['review_url_locked'] = True
-
-        shop = Shop.objects.create(**shop_kwargs)
-        record_audit(user, 'owner_registered_legacy', 'shop', shop.id, {'username': user.username})
-
-    return Response(
-        {'id': shop.id, 'detail': 'Business owner account created. Slot assignment is pending.'},
-        status=status.HTTP_201_CREATED,
-    )
+    return register_owner_view(request)
 
 
 @api_view(['GET'])
@@ -806,31 +735,20 @@ def claim_slot_view(request, code):
         return Response({'detail': 'Email already linked to an account.'}, status=status.HTTP_400_BAD_REQUEST)
 
     with transaction.atomic():
-        if owner and owner.username.startswith('slot_') and not owner.is_staff:
-            old_owner = owner
-            owner = User.objects.create_user(
-                username=username,
-                email=email,
-                password=password,
-                is_active=True,
-            )
-            owner_attr = 'owner' if 'owner' in _shop_field_names() else 'user'
-            setattr(shop, owner_attr, owner)
+        old_owner = owner if (owner and owner.username.startswith('slot_') and not owner.is_staff) else None
+        new_owner = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            is_active=True,
+        )
+        owner_attr = 'owner' if 'owner' in _shop_field_names() else 'user'
+        setattr(shop, owner_attr, new_owner)
+        if old_owner:
             old_owner.delete()
-        else:
-            owner = User.objects.create_user(
-                username=username,
-                email=email,
-                password=password,
-                is_active=True,
-            )
-            if 'owner' in _shop_field_names():
-                shop.owner = owner
-            elif 'user' in _shop_field_names():
-                shop.user = owner
 
         UserProfile.objects.update_or_create(
-            user=owner,
+            user=new_owner,
             defaults={
                 'role': 'owner',
                 'approval_status': 'approved',
@@ -862,13 +780,13 @@ def claim_slot_view(request, code):
 
         slot.is_assigned = True
         slot.save(update_fields=['is_assigned'])
-        record_audit(owner, 'slot_claimed', 'shop', shop.id, {'card_code': slot.code})
+        record_audit(new_owner, 'slot_claimed', 'shop', shop.id, {'card_code': slot.code})
 
     return Response(
         {
             'detail': 'Slot claimed successfully. You can now sign in.',
-            'username': owner.username,
-            'account_email': owner.email,
+            'username': new_owner.username,
+            'account_email': new_owner.email,
             'card_code': slot.code,
         },
         status=status.HTTP_200_OK,
@@ -959,7 +877,7 @@ def owner_shop_view(request):
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_shop_list(request):
-    shops = Shop.objects.select_related('card_slot').order_by('-created_at')
+    shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-created_at')
     return Response([_serialize_shop_with_user(shop) for shop in shops])
 
 
@@ -1125,3 +1043,137 @@ def admin_toggle_review_lock(request, shop_id):
     shop.save()
     record_audit(request.user, 'review_lock_toggled', 'shop', shop.id, {'locked': shop.review_url_locked})
     return Response(_serialize_shop_with_user(shop))
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_toggle_shop_active(request, shop_id):
+    shop = get_object_or_404(Shop, id=shop_id)
+    shop.status = 'suspended' if shop.status == 'active' else 'active'
+    shop.save(update_fields=['status'])
+    record_audit(request.user, 'shop_status_toggled', 'shop', shop.id, {'status': shop.status})
+    return Response(_serialize_shop_with_user(shop))
+
+
+@api_view(['DELETE'])
+@permission_classes([IsAdminUser])
+def admin_delete_shop(request, shop_id):
+    shop = get_object_or_404(Shop, id=shop_id)
+    delete_owner = str(request.query_params.get('delete_owner', 'true')).lower() in ('1', 'true', 'yes')
+
+    with transaction.atomic():
+        slot = shop.card_slot
+        owner = _get_shop_owner(shop)
+        shop_name = shop.name
+        slot_code = slot.code if slot else ''
+
+        if slot:
+            slot.is_assigned = False
+            slot.save(update_fields=['is_assigned'])
+
+        shop.delete()
+        if delete_owner and owner and not owner.is_staff and not owner.is_superuser:
+            owner.delete()
+
+        record_audit(
+            request.user,
+            'shop_deleted',
+            'shop',
+            shop_id,
+            {'name': shop_name, 'slot_code': slot_code, 'owner_deleted': delete_owner},
+        )
+
+    return Response({'detail': f'Shop "{shop_name}" deleted and slot released.'}, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_employee_list(request):
+    profiles = UserProfile.objects.select_related('user').filter(role='employee').order_by('-created_at')
+    return Response(UserProfileSerializer(profiles, many=True).data)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_employee_action(request, profile_id, action_name):
+    profile = get_object_or_404(UserProfile, id=profile_id, role='employee')
+    now = timezone.now()
+
+    with transaction.atomic():
+        if action_name == 'approve':
+            profile.approval_status = 'approved'
+            profile.approved_by = request.user
+            profile.approved_at = now
+            profile.user.is_active = True
+            profile.user.save(update_fields=['is_active'])
+        elif action_name == 'reject':
+            profile.approval_status = 'rejected'
+            profile.user.is_active = False
+            profile.user.save(update_fields=['is_active'])
+        elif action_name == 'suspend':
+            profile.approval_status = 'suspended'
+            profile.user.is_active = False
+            profile.user.save(update_fields=['is_active'])
+        else:
+            return Response({'detail': 'Invalid employee action.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        profile.save(update_fields=['approval_status', 'approved_by', 'approved_at'])
+        record_audit(
+            request.user,
+            f'employee_{action_name}',
+            'profile',
+            profile.id,
+            {'username': profile.user.username},
+        )
+
+    return Response(UserProfileSerializer(profile).data)
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_request_list(request):
+    reqs = ChangeRequest.objects.select_related('shop', 'requested_by', 'reviewed_by').order_by('-created_at')
+    return Response(ChangeRequestSerializer(reqs, many=True).data)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_request_review(request, req_id, decision):
+    change_req = get_object_or_404(ChangeRequest, id=req_id)
+    if decision not in ('approve', 'reject'):
+        return Response({'detail': 'Invalid decision.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    note = (request.data.get('admin_note') or '').strip()
+    now = timezone.now()
+
+    with transaction.atomic():
+        change_req.status = 'approved' if decision == 'approve' else 'rejected'
+        change_req.reviewed_by = request.user
+        change_req.admin_note = note
+        change_req.reviewed_at = now
+
+        if decision == 'approve':
+            if change_req.request_type == 'review_url_change' and change_req.shop:
+                change_req.shop.google_review_url = change_req.requested_value.strip()
+                change_req.shop.save(update_fields=['google_review_url'])
+            elif change_req.request_type == 'plan_upgrade' and change_req.shop:
+                change_req.shop.plan_tier = 'growth'
+                change_req.shop.save(update_fields=['plan_tier'])
+
+        change_req.save()
+        record_audit(
+            request.user,
+            f'request_{decision}d',
+            'change_request',
+            change_req.id,
+            {'type': change_req.request_type, 'requested_value': change_req.requested_value},
+        )
+
+    return Response(ChangeRequestSerializer(change_req).data)
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_audit_logs(request):
+    logs = AuditLog.objects.select_related('actor').order_by('-created_at')[:150]
+    return Response(AuditLogSerializer(logs, many=True).data)

@@ -1,15 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ClipboardList,
   Copy,
   Layers,
   Lock,
   LogOut,
+  Power,
   Printer,
   QrCode,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Unlock,
+  UserCheck,
+  X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
@@ -28,8 +33,12 @@ function getAuthHeaders() {
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('shops');
   const [shops, setShops] = useState([]);
   const [slots, setSlots] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [slotInputs, setSlotInputs] = useState({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
@@ -55,9 +64,12 @@ export default function AdminDashboard() {
     setErrorMsg('');
     const headers = getAuthHeaders();
     try {
-      const [shopsRes, slotsRes] = await Promise.all([
+      const [shopsRes, slotsRes, empRes, reqRes, auditRes] = await Promise.all([
         api.get(resolvePath('/admin/shops/'), { headers }),
         api.get(resolvePath('/admin/slots/'), { headers }).catch(() => ({ data: [] })),
+        api.get(resolvePath('/admin/employees/'), { headers }).catch(() => ({ data: [] })),
+        api.get(resolvePath('/admin/requests/'), { headers }).catch(() => ({ data: [] })),
+        api.get(resolvePath('/admin/audit-logs/'), { headers }).catch(() => ({ data: [] })),
       ]);
 
       const shopList = Array.isArray(shopsRes.data) ? shopsRes.data : [];
@@ -69,12 +81,15 @@ export default function AdminDashboard() {
       });
       setSlotInputs(nextInputs);
 
-      const slotList = Array.isArray(slotsRes.data) ? slotsRes.data : [];
-      setSlots(slotList);
+      setSlots(Array.isArray(slotsRes.data) ? slotsRes.data : []);
+      setEmployees(Array.isArray(empRes.data) ? empRes.data : []);
+      setRequests(Array.isArray(reqRes.data) ? reqRes.data : []);
+      setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
     } catch (err) {
       if (err?.response?.status === 401 || err?.response?.status === 403) {
         localStorage.removeItem('parms_access_token');
         localStorage.removeItem('parms_refresh_token');
+        sessionStorage.removeItem('parms_admin_verified_token');
         navigate('/login', { replace: true });
         return;
       }
@@ -151,11 +166,89 @@ export default function AdminDashboard() {
         { headers: getAuthHeaders() }
       );
       replaceShopInState(res.data);
-      setStatusMsg(
-        res.data.review_url_locked ? 'Review URL locked.' : 'Review URL unlocked.'
-      );
+      setStatusMsg(res.data.review_url_locked ? 'Review URL locked.' : 'Review URL unlocked.');
     } catch (err) {
       setErrorMsg(err?.response?.data?.detail || 'Lock toggle nahi ho paya.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleShopActive = async (shopId) => {
+    setBusyId(shopId);
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.post(
+        resolvePath(`/admin/shops/${shopId}/toggle-active/`),
+        {},
+        { headers: getAuthHeaders() }
+      );
+      replaceShopInState(res.data);
+      setStatusMsg(`Shop status set to ${res.data.status}.`);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Status update nahi ho paya.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteShop = async (shop) => {
+    const ok = window.confirm(
+      `Delete "${shop.name}" aur uska owner account? Linked slot automatically release ho jayega.`
+    );
+    if (!ok) return;
+    setBusyId(shop.id);
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await api.delete(resolvePath(`/admin/shops/${shop.id}/?delete_owner=true`), {
+        headers: getAuthHeaders(),
+      });
+      setShops((prev) => prev.filter((item) => item.id !== shop.id));
+      if (selectedQrShop?.id === shop.id) setSelectedQrShop(null);
+      setStatusMsg(`"${shop.name}" deleted & slot released.`);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Shop delete nahi ho paya.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleEmployeeAction = async (profileId, actionName) => {
+    setBusyId(`emp-${profileId}`);
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.post(
+        resolvePath(`/admin/employees/${profileId}/${actionName}/`),
+        {},
+        { headers: getAuthHeaders() }
+      );
+      setEmployees((prev) => prev.map((e) => (e.id === profileId ? res.data : e)));
+      setStatusMsg(`Employee ${res.data.username}: ${res.data.approval_status}.`);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Employee action failed.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRequestDecision = async (reqId, decision) => {
+    setBusyId(`req-${reqId}`);
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.post(
+        resolvePath(`/admin/requests/${reqId}/${decision}/`),
+        {},
+        { headers: getAuthHeaders() }
+      );
+      setRequests((prev) => prev.map((r) => (r.id === reqId ? res.data : r)));
+      setStatusMsg(`Request #${reqId} ${res.data.status}.`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Request review failed.');
     } finally {
       setBusyId(null);
     }
@@ -209,6 +302,8 @@ export default function AdminDashboard() {
   const handleLogout = () => {
     localStorage.removeItem('parms_access_token');
     localStorage.removeItem('parms_refresh_token');
+    localStorage.removeItem('parms_role');
+    sessionStorage.removeItem('parms_admin_verified_token');
     navigate('/login', { replace: true });
   };
 
@@ -220,6 +315,9 @@ export default function AdminDashboard() {
     if (!onlyUnclaimedPrint) return slots;
     return slots.filter((slot) => !slot.is_assigned || slot.status !== 'active');
   }, [slots, onlyUnclaimedPrint]);
+
+  const pendingEmployeesCount = employees.filter((e) => e.approval_status === 'pending').length;
+  const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6 print:bg-white print:text-black print:p-2">
@@ -233,7 +331,8 @@ export default function AdminDashboard() {
               Parms Admin — Directory & Lock Controls
             </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Shops: {shops.length} · Slots: {slots.length} · Owner accounts & emails visible below
+              Shops: {shops.length} · Slots: {slots.length} · Employees: {employees.length} · Pending:{' '}
+              {pendingEmployeesCount + pendingRequestsCount}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -242,8 +341,7 @@ export default function AdminDashboard() {
               onClick={() => setShowPrintGrid((prev) => !prev)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-400/50"
             >
-              <QrCode className="h-4 w-4 text-emerald-300" />{' '}
-              {showPrintGrid ? 'Hide Grid' : 'QR Grid'}
+              <QrCode className="h-4 w-4 text-emerald-300" /> {showPrintGrid ? 'Hide Grid' : 'QR Grid'}
             </button>
             <button
               type="button"
@@ -270,83 +368,27 @@ export default function AdminDashboard() {
           </div>
         </header>
 
-        <form
-          onSubmit={handleCreateBatch}
-          className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-              <Layers className="h-4 w-4 text-emerald-400" /> Batch Generate Dummy Slots
-            </h2>
-            <span className="text-[11px] text-slate-400">
-              {batchForm.prefix}
-              {String(batchForm.start).padStart(Number(batchForm.pad) || 3, '0')} →{' '}
-              {batchForm.prefix}
-              {String(batchForm.end).padStart(Number(batchForm.pad) || 3, '0')}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <label className="space-y-1 text-xs">
-              <span className="text-slate-400">Prefix</span>
-              <input
-                type="text"
-                value={batchForm.prefix}
-                onChange={(e) => setBatchForm({ ...batchForm, prefix: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
-              />
-            </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-slate-400">Start</span>
-              <input
-                type="number"
-                min={1}
-                value={batchForm.start}
-                onChange={(e) => setBatchForm({ ...batchForm, start: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
-              />
-            </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-slate-400">End</span>
-              <input
-                type="number"
-                min={1}
-                value={batchForm.end}
-                onChange={(e) => setBatchForm({ ...batchForm, end: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
-              />
-            </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-slate-400">City</span>
-              <input
-                type="text"
-                value={batchForm.city}
-                onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={onlyUnclaimedPrint}
-                onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)}
-                className="h-3.5 w-3.5 accent-emerald-400"
-              />
-              Print grid mein sirf unclaimed/dummy slots dikhao
-            </label>
-          </div>
-
-          <button
-            type="submit"
-            disabled={batchBusy}
-            className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
-          >
-            {batchBusy ? 'Generating Batch...' : 'Generate Dummy Slots Batch'}
-          </button>
-        </form>
+        <div className="grid grid-cols-4 gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-1.5 text-xs">
+          {[
+            { id: 'shops', label: `Shops (${shops.length})` },
+            { id: 'approvals', label: `Requests (${pendingRequestsCount})` },
+            { id: 'employees', label: `Staff (${pendingEmployeesCount})` },
+            { id: 'audit', label: 'Audit Log' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`rounded-xl py-2 font-semibold transition ${
+                activeTab === tab.id
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800/70'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
         {errorMsg && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-200">
@@ -359,200 +401,430 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {selectedQrShop && (
-          <div className="rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-white">
-                  QR Kit — {selectedQrShop.name} ({selectedQrShop.card_code})
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Owner: {selectedQrShop.username || '—'} ·{' '}
-                  {selectedQrShop.account_email || 'No email set'}
-                </p>
+        {activeTab === 'shops' && (
+          <>
+            <form
+              onSubmit={handleCreateBatch}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Layers className="h-4 w-4 text-emerald-400" /> Batch Generate Dummy Slots
+                </h2>
+                <span className="text-[11px] text-slate-400">
+                  {batchForm.prefix}
+                  {String(batchForm.start).padStart(Number(batchForm.pad) || 3, '0')} →{' '}
+                  {batchForm.prefix}
+                  {String(batchForm.end).padStart(Number(batchForm.pad) || 3, '0')}
+                </span>
               </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <label className="space-y-1 text-xs">
+                  <span className="text-slate-400">Prefix</span>
+                  <input
+                    type="text"
+                    value={batchForm.prefix}
+                    onChange={(e) => setBatchForm({ ...batchForm, prefix: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-slate-400">Start</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={batchForm.start}
+                    onChange={(e) => setBatchForm({ ...batchForm, start: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-slate-400">End</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={batchForm.end}
+                    onChange={(e) => setBatchForm({ ...batchForm, end: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-slate-400">City</span>
+                  <input
+                    type="text"
+                    value={batchForm.city}
+                    onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={onlyUnclaimedPrint}
+                  onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-emerald-400"
+                />
+                Print grid mein sirf unclaimed/dummy slots dikhao
+              </label>
               <button
-                type="button"
-                onClick={() => setSelectedQrShop(null)}
-                className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300"
+                type="submit"
+                disabled={batchBusy}
+                className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
               >
-                Close
+                {batchBusy ? 'Generating Batch...' : 'Generate Dummy Slots Batch'}
               </button>
-            </div>
-            <DualQRCard
-              shopName={selectedQrShop.name || 'Parms Merchant'}
-              slotCode={(selectedQrShop.card_code || 'pt-001').toLowerCase()}
-              hubUrl={
-                selectedQrShop.public_hub_url ||
-                `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`
-              }
-              reviewUrl={
-                selectedQrShop.review_redirect_url ||
-                `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`
-              }
-            />
+            </form>
+
+            {selectedQrShop && (
+              <div className="rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-white">
+                      QR Kit — {selectedQrShop.name} ({selectedQrShop.card_code})
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Owner: {selectedQrShop.username || '—'} ·{' '}
+                      {selectedQrShop.account_email || 'No email set'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedQrShop(null)}
+                    className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300"
+                  >
+                    Close
+                  </button>
+                </div>
+                <DualQRCard
+                  shopName={selectedQrShop.name || 'Parms Merchant'}
+                  slotCode={(selectedQrShop.card_code || 'pt-001').toLowerCase()}
+                  hubUrl={
+                    selectedQrShop.public_hub_url ||
+                    `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`
+                  }
+                  reviewUrl={
+                    selectedQrShop.review_redirect_url ||
+                    `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`
+                  }
+                />
+              </div>
+            )}
+
+            {loading ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-sm text-slate-400">
+                Loading shops...
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {shops.map((shop) => {
+                  const hubViews = Number(shop.hub_views_count ?? shop.hub_views ?? 0);
+                  const reviewClicks = Number(shop.review_clicks_count ?? shop.review_clicks ?? 0);
+                  const isBusy = busyId === shop.id;
+
+                  return (
+                    <div
+                      key={shop.id}
+                      className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg font-bold text-white mr-1">
+                          {shop.name || 'Unnamed Shop'}
+                        </h2>
+                        <span className="rounded-md bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+                          {shop.status || 'pending'}
+                        </span>
+                        <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200">
+                          Hub: {hubViews}
+                        </span>
+                        <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-[#F2D16B]">
+                          Reviews: {reviewClicks}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-400">
+                        {shop.business_category || 'other'} · {shop.city || 'Pune'} · Plan:{' '}
+                        {shop.plan_tier || 'starter'} · Slot:{' '}
+                        <span className="text-slate-200 font-medium">
+                          {shop.card_code || 'unassigned'}
+                        </span>
+                        {shop.onboarded_by_username ? ` · By: ${shop.onboarded_by_username}` : ''}
+                      </p>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#070D17] px-3 py-2 text-xs">
+                        <div className="text-slate-300 break-all">
+                          <span className="text-slate-500">User:</span>{' '}
+                          <span className="font-semibold text-white">{shop.username || '—'}</span>
+                          <span className="mx-2 text-slate-600">·</span>
+                          <span className="text-slate-500">Email:</span>{' '}
+                          {shop.account_email ? (
+                            <span className="font-medium text-emerald-300">{shop.account_email}</span>
+                          ) : (
+                            <span className="font-medium text-amber-300">No email set</span>
+                          )}
+                        </div>
+                        {shop.account_email && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyEmail(shop.account_email, shop.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] px-2 py-1 text-[11px] text-slate-200"
+                          >
+                            {copiedId === shop.id ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-400" /> Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" /> Copy
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={slotInputs[shop.id] ?? ''}
+                          onChange={(e) =>
+                            setSlotInputs((prev) => ({ ...prev, [shop.id]: e.target.value }))
+                          }
+                          placeholder="pt-001"
+                          className="w-28 rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                        />
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleReassignSlot(shop.id)}
+                          className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                        >
+                          Re-assign Slot
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleSwitchPlan(shop.id)}
+                          className="rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          Switch Plan
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleToggleLock(shop.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          {shop.review_url_locked ? (
+                            <>
+                              <Unlock className="h-3.5 w-3.5 text-amber-300" /> Unlock Review URL
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-3.5 w-3.5 text-slate-300" /> Lock Review URL
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedQrShop(shop)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white"
+                        >
+                          <QrCode className="h-3.5 w-3.5 text-emerald-300" /> Get QRs
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleToggleShopActive(shop.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-200 disabled:opacity-60"
+                        >
+                          <Power className="h-3.5 w-3.5" />
+                          {shop.status === 'active' ? 'Suspend' : 'Activate'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleDeleteShop(shop)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-60"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        {activeTab === 'approvals' && (
+          <div className="space-y-3">
+            {requests.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
+                Koi change request nahi hai.
+              </div>
+            ) : (
+              requests.map((req) => (
+                <div
+                  key={req.id}
+                  className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-white">
+                      #{req.id} · {req.request_type}
+                    </span>
+                    <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] uppercase text-emerald-300">
+                      {req.status}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    By: <strong className="text-slate-200">{req.requested_by_username}</strong>
+                    {req.shop_name ? ` · Shop: ${req.shop_name}` : ''}
+                  </p>
+                  <div className="rounded-xl bg-[#070D17] p-3 text-xs space-y-1 break-all">
+                    <div>
+                      <span className="text-slate-500">Current:</span> {req.current_value || '—'}
+                    </div>
+                    <div>
+                      <span className="text-emerald-400">Requested:</span> {req.requested_value}
+                    </div>
+                    {req.reason && (
+                      <div>
+                        <span className="text-slate-500">Reason:</span> {req.reason}
+                      </div>
+                    )}
+                  </div>
+                  {req.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={busyId === `req-${req.id}`}
+                        onClick={() => handleRequestDecision(req.id, 'approve')}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950"
+                      >
+                        <Check className="h-3.5 w-3.5" /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === `req-${req.id}`}
+                        onClick={() => handleRequestDecision(req.id, 'reject')}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2 text-xs font-semibold text-rose-200"
+                      >
+                        <X className="h-3.5 w-3.5" /> Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         )}
 
-        {loading ? (
-          <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-sm text-slate-400">
-            Loading shops...
-          </div>
-        ) : (
-          <div className="space-y-3.5">
-            {shops.map((shop) => {
-              const hubViews = Number(shop.hub_views_count ?? shop.hub_views ?? 0);
-              const reviewClicks = Number(shop.review_clicks_count ?? shop.review_clicks ?? 0);
-              const isBusy = busyId === shop.id;
-
-              return (
+        {activeTab === 'employees' && (
+          <div className="space-y-3">
+            {employees.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
+                Koi sales employee registered nahi hai.
+              </div>
+            ) : (
+              employees.map((emp) => (
                 <div
-                  key={shop.id}
-                  className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
+                  key={emp.id}
+                  className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-bold text-white mr-1">
-                      {shop.name || 'Unnamed Shop'}
-                    </h2>
-                    <span className="rounded-md bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
-                      {shop.status || 'pending'}
-                    </span>
-                    <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200">
-                      Hub: {hubViews}
-                    </span>
-                    <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-[#F2D16B]">
-                      Reviews: {reviewClicks}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-slate-400">
-                    {shop.business_category || shop.category || 'other'} · {shop.city || 'Pune'} ·
-                    Plan: {shop.plan_tier || 'starter'} · Slot:{' '}
-                    <span className="text-slate-200 font-medium">
-                      {shop.card_code || 'unassigned'}
-                    </span>
-                  </p>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#070D17] px-3 py-2 text-xs">
-                    <div className="text-slate-300 break-all">
-                      <span className="text-slate-500">User:</span>{' '}
-                      <span className="font-semibold text-white">{shop.username || '—'}</span>
-                      <span className="mx-2 text-slate-600">·</span>
-                      <span className="text-slate-500">Email:</span>{' '}
-                      {shop.account_email ? (
-                        <span className="font-medium text-emerald-300">{shop.account_email}</span>
-                      ) : (
-                        <span className="font-medium text-amber-300">No email set</span>
-                      )}
+                  <div className="space-y-0.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <UserCheck className="h-4 w-4 text-emerald-400" />
+                      <span className="text-sm font-bold text-white">{emp.username}</span>
+                      <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-amber-300">
+                        {emp.approval_status}
+                      </span>
                     </div>
-                    {shop.account_email && (
+                    <p className="text-slate-400">
+                      {emp.email || 'No email'} · {emp.phone || 'No phone'} · {emp.city}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {emp.approval_status !== 'approved' && (
                       <button
                         type="button"
-                        onClick={() => handleCopyEmail(shop.account_email, shop.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] px-2 py-1 text-[11px] text-slate-200 hover:border-emerald-400/50"
+                        disabled={busyId === `emp-${emp.id}`}
+                        onClick={() => handleEmployeeAction(emp.id, 'approve')}
+                        className="rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950"
                       >
-                        {copiedId === shop.id ? (
-                          <>
-                            <Check className="h-3 w-3 text-emerald-400" /> Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3" /> Copy
-                          </>
-                        )}
+                        Approve
+                      </button>
+                    )}
+                    {emp.approval_status !== 'suspended' && (
+                      <button
+                        type="button"
+                        disabled={busyId === `emp-${emp.id}`}
+                        onClick={() => handleEmployeeAction(emp.id, 'suspend')}
+                        className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-1.5 text-xs font-semibold text-amber-200"
+                      >
+                        Suspend
+                      </button>
+                    )}
+                    {emp.approval_status === 'pending' && (
+                      <button
+                        type="button"
+                        disabled={busyId === `emp-${emp.id}`}
+                        onClick={() => handleEmployeeAction(emp.id, 'reject')}
+                        className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-200"
+                      >
+                        Reject
                       </button>
                     )}
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={slotInputs[shop.id] ?? ''}
-                      onChange={(e) =>
-                        setSlotInputs((prev) => ({ ...prev, [shop.id]: e.target.value }))
-                      }
-                      placeholder="pt-001"
-                      className="w-28 rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
-                    />
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleReassignSlot(shop.id)}
-                      className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
-                    >
-                      Re-assign Slot
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleSwitchPlan(shop.id)}
-                      className="rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white hover:border-slate-500 disabled:opacity-60"
-                    >
-                      Switch Plan
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleToggleLock(shop.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white hover:border-slate-500 disabled:opacity-60"
-                    >
-                      {shop.review_url_locked ? (
-                        <>
-                          <Unlock className="h-3.5 w-3.5 text-amber-300" /> Unlock Review URL
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="h-3.5 w-3.5 text-slate-300" /> Lock Review URL
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedQrShop(shop)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white hover:border-emerald-400/50"
-                    >
-                      <QrCode className="h-3.5 w-3.5 text-emerald-300" /> Get QRs
-                    </button>
-                  </div>
                 </div>
-              );
-            })}
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'audit' && (
+          <div className="space-y-2.5">
+            {auditLogs.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
+                Audit logs abhi khali hain.
+              </div>
+            ) : (
+              auditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <span className="font-semibold text-white">{log.actor_username}</span>
+                    <span className="text-emerald-300">{log.action}</span>
+                    <span className="text-slate-400">
+                      ({log.target_type}:{log.target_id})
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    {new Date(log.created_at).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         )}
       </div>
 
       {showPrintGrid && (
         <section className="mx-auto max-w-5xl mt-6 print:mt-0 print:block">
-          <div className="mb-3 flex items-center justify-between print:mb-2">
-            <div>
-              <h2 className="text-base font-bold text-white print:text-black">
-                Parms SmartTap — Slot QR Print Sheet ({printableSlots.length})
-              </h2>
-              <p className="text-xs text-slate-400 print:text-slate-600">
-                Scan any QR to open & claim or view live hub
-              </p>
-            </div>
-          </div>
-
           <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3">
             {printableSlots.map((slot) => {
               const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
-              const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(
-                hubUrl
-              )}`;
+              const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(hubUrl)}`;
               return (
                 <div
                   key={slot.id || slot.code}
                   className="rounded-xl border border-slate-700 bg-white p-2.5 text-center text-black break-inside-avoid"
                 >
-                  <img
-                    src={qrUrl}
-                    alt={`QR ${slot.code}`}
-                    className="mx-auto h-28 w-28 object-contain"
-                  />
-                  <div className="mt-1.5 text-xs font-extrabold uppercase tracking-wide">
-                    {slot.code}
-                  </div>
+                  <img src={qrUrl} alt={`QR ${slot.code}`} className="mx-auto h-28 w-28 object-contain" />
+                  <div className="mt-1.5 text-xs font-extrabold uppercase">{slot.code}</div>
                   <div className="text-[10px] text-slate-600 truncate">
                     {slot.shop_name || 'Unclaimed Stand'}
                   </div>
