@@ -2,35 +2,183 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
-from .models import Shop
+from .models import AuditLog, ChangeRequest, Shop, UserProfile
 
 User = get_user_model()
 
 
+def get_or_build_profile(user):
+    if user.is_staff or user.is_superuser:
+        role = 'admin'
+        approval_status = 'approved'
+    else:
+        profile = UserProfile.objects.filter(user=user).first()
+        if profile:
+            return profile
+        role = 'owner'
+        approval_status = 'approved' if user.is_active else 'pending'
+
+    profile, _ = UserProfile.objects.get_or_create(
+        user=user,
+        defaults={
+            'role': role,
+            'approval_status': approval_status,
+        },
+    )
+    if (user.is_staff or user.is_superuser) and (
+        profile.role != 'admin' or profile.approval_status != 'approved'
+    ):
+        profile.role = 'admin'
+        profile.approval_status = 'approved'
+        profile.save(update_fields=['role', 'approval_status'])
+    return profile
+
+
 class ShopSerializer(serializers.ModelSerializer):
+    card_code = serializers.CharField(source='card_slot.code', read_only=True, default='')
+
     class Meta:
         model = Shop
         fields = '__all__'
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True)
+    email = serializers.EmailField(source='user.email', read_only=True)
+    is_active = serializers.BooleanField(source='user.is_active', read_only=True)
+
+    class Meta:
+        model = UserProfile
+        fields = [
+            'id',
+            'username',
+            'email',
+            'is_active',
+            'role',
+            'approval_status',
+            'phone',
+            'city',
+            'employee_code',
+            'created_at',
+            'approved_at',
+        ]
+
+
+class ChangeRequestSerializer(serializers.ModelSerializer):
+    requested_by_username = serializers.CharField(source='requested_by.username', read_only=True)
+    shop_name = serializers.CharField(source='shop.name', read_only=True, default='')
+
+    class Meta:
+        model = ChangeRequest
+        fields = [
+            'id',
+            'request_type',
+            'shop',
+            'shop_name',
+            'requested_by',
+            'requested_by_username',
+            'current_value',
+            'requested_value',
+            'reason',
+            'status',
+            'reviewed_by',
+            'admin_note',
+            'created_at',
+            'reviewed_at',
+        ]
+        read_only_fields = ['requested_by', 'status', 'reviewed_by', 'admin_note', 'reviewed_at']
+
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    actor_username = serializers.CharField(source='actor.username', read_only=True, default='system')
+
+    class Meta:
+        model = AuditLog
+        fields = ['id', 'actor', 'actor_username', 'action', 'target_type', 'target_id', 'details', 'created_at']
+
+
+class OwnerRegisterSerializer(serializers.Serializer):
+    shop_name = serializers.CharField(max_length=160)
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField()
+    password = serializers.CharField(min_length=6, write_only=True)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True, default='')
+    city = serializers.CharField(max_length=80, required=False, allow_blank=True, default='Pune')
+    business_category = serializers.CharField(max_length=80, required=False, allow_blank=True, default='other')
+
+    def validate(self, attrs):
+        raw_data = self.initial_data or {}
+        if raw_data.get('card_code') or raw_data.get('slot_code') or raw_data.get('google_review_url'):
+            raise serializers.ValidationError(
+                'Business owners cannot assign QR/NFC slot codes or set Google Review URL during signup.'
+            )
+        username = attrs['username'].strip()
+        email = attrs['email'].strip().lower()
+        if User.objects.filter(username__iexact=username).exists():
+            raise serializers.ValidationError({'username': 'Username already exists.'})
+        if User.objects.filter(email__iexact=email).exists():
+            raise serializers.ValidationError({'email': 'Email is already registered.'})
+        attrs['username'] = username
+        attrs['email'] = email
+        return attrs
+
+
+class EmployeeRegisterSerializer(serializers.Serializer):
+    full_name = serializers.CharField(max_length=160, required=False, allow_blank=True, default='')
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField()
+    password = serializers.CharField(min_length=6, write_only=True)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True, default='')
+    city = serializers.CharField(max_length=80, required=False, allow_blank=True, default='Pune')
+    employee_code = serializers.CharField(max_length=40, required=False, allow_blank=True, default='')
+
+    def validate(self, attrs):
+        username = attrs['username'].strip()
+        email = attrs['email'].strip().lower()
+        if User.objects.filter(username__iexact=username).exists():
+            raise serializers.ValidationError({'username': 'Username already exists.'})
+        if User.objects.filter(email__iexact=email).exists():
+            raise serializers.ValidationError({'email': 'Email is already registered.'})
+        attrs['username'] = username
+        attrs['email'] = email
+        return attrs
 
 
 class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
     @classmethod
     def get_token(cls, user):
         token = super().get_token(user)
+        profile = get_or_build_profile(user)
         token['username'] = user.username
         token['is_staff'] = bool(user.is_staff)
         token['is_superuser'] = bool(user.is_superuser)
-        token['role'] = 'admin' if (user.is_staff or user.is_superuser) else 'owner'
+        token['role'] = profile.role
+        token['approval_status'] = profile.approval_status
         return token
 
     def validate(self, attrs):
         identifier = (attrs.get(self.username_field) or '').strip()
+        user = None
         if '@' in identifier:
-            user = User.objects.filter(email__iexact=identifier, is_active=True).first()
-            if user:
-                attrs[self.username_field] = user.username
+            user = User.objects.filter(email__iexact=identifier).first()
         else:
-            user = User.objects.filter(username__iexact=identifier, is_active=True).first()
-            if user:
-                attrs[self.username_field] = user.username
-        return super().validate(attrs)
+            user = User.objects.filter(username__iexact=identifier).first()
+
+        if user:
+            profile = get_or_build_profile(user)
+            if profile.role == 'employee' and profile.approval_status != 'approved':
+                raise serializers.ValidationError(
+                    {'detail': 'Your employee account is pending approval by Parms Admin.'}
+                )
+            if not user.is_active:
+                raise serializers.ValidationError(
+                    {'detail': 'Account is inactive or awaiting approval.'}
+                )
+            attrs[self.username_field] = user.username
+
+        data = super().validate(attrs)
+        profile = get_or_build_profile(self.user)
+        data['role'] = profile.role
+        data['approval_status'] = profile.approval_status
+        data['username'] = self.user.username
+        return data

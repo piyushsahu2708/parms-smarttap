@@ -25,8 +25,14 @@ from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .models import CardSlot, PasswordResetOTP, Shop, TapEvent
-from .serializers import EmailOrUsernameTokenObtainPairSerializer, ShopSerializer
+from .models import AuditLog, CardSlot, PasswordResetOTP, Shop, TapEvent, UserProfile
+from .serializers import (
+    EmailOrUsernameTokenObtainPairSerializer,
+    EmployeeRegisterSerializer,
+    OwnerRegisterSerializer,
+    ShopSerializer,
+    get_or_build_profile,
+)
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -39,6 +45,16 @@ GENERIC_OTP_MESSAGE = 'If this email is registered, an OTP has been sent.'
 
 class EmailOrUsernameLoginView(TokenObtainPairView):
     serializer_class = EmailOrUsernameTokenObtainPairSerializer
+
+
+def record_audit(actor, action, target_type, target_id='', details=None):
+    AuditLog.objects.create(
+        actor=actor if getattr(actor, 'is_authenticated', False) else None,
+        action=action,
+        target_type=target_type,
+        target_id=str(target_id or ''),
+        details=details or {},
+    )
 
 
 def _get_client_ip(request) -> str:
@@ -276,6 +292,113 @@ def _deliver_otp_email(to_email: str, username: str, otp: str) -> bool:
 @permission_classes([AllowAny])
 def health_check(request):
     return Response({'status': 'ok'}, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def register_owner_view(request):
+    serializer = OwnerRegisterSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=data['username'],
+            email=data['email'],
+            password=data['password'],
+            is_active=True,
+        )
+        UserProfile.objects.create(
+            user=user,
+            role='owner',
+            approval_status='approved',
+            phone=data['phone'],
+            city=data['city'],
+        )
+        shop_kwargs = {}
+        _set_shop_name(shop_kwargs, data['shop_name'])
+        _set_shop_owner(shop_kwargs, user)
+        fields = _shop_field_names()
+        if 'phone' in fields:
+            shop_kwargs['phone'] = data['phone']
+        if 'city' in fields:
+            shop_kwargs['city'] = data['city']
+        if 'business_category' in fields:
+            shop_kwargs['business_category'] = data['business_category']
+        elif 'category' in fields:
+            shop_kwargs['category'] = data['business_category']
+        if 'status' in fields:
+            shop_kwargs['status'] = 'pending'
+        if 'plan_tier' in fields:
+            shop_kwargs['plan_tier'] = 'starter'
+        if 'review_url_locked' in fields:
+            shop_kwargs['review_url_locked'] = True
+
+        shop = Shop.objects.create(**shop_kwargs)
+        record_audit(user, 'owner_registered', 'shop', shop.id, {'username': user.username})
+
+    return Response(
+        {
+            'detail': 'Business owner account created. Slot assignment is pending by Parms Team.',
+            'role': 'owner',
+            'shop_id': shop.id,
+        },
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def register_employee_view(request):
+    serializer = EmployeeRegisterSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    with transaction.atomic():
+        name_parts = data['full_name'].split(' ', 1)
+        user = User.objects.create_user(
+            username=data['username'],
+            email=data['email'],
+            password=data['password'],
+            first_name=name_parts[0] if name_parts and name_parts[0] else '',
+            last_name=name_parts[1] if len(name_parts) > 1 else '',
+            is_active=False,
+        )
+        profile = UserProfile.objects.create(
+            user=user,
+            role='employee',
+            approval_status='pending',
+            phone=data['phone'],
+            city=data['city'],
+            employee_code=data['employee_code'],
+        )
+        record_audit(user, 'employee_registered', 'profile', profile.id, {'username': user.username})
+
+    return Response(
+        {
+            'detail': 'Employee account submitted. Waiting for Parms Admin approval.',
+            'role': 'employee',
+            'approval_status': 'pending',
+        },
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def auth_me_view(request):
+    profile = get_or_build_profile(request.user)
+    shop = _find_user_shop(request.user)
+    return Response({
+        'id': request.user.id,
+        'username': request.user.username,
+        'email': request.user.email or '',
+        'is_staff': bool(request.user.is_staff),
+        'is_superuser': bool(request.user.is_superuser),
+        'role': profile.role,
+        'approval_status': profile.approval_status,
+        'shop_id': shop.id if shop else None,
+    })
 
 
 @api_view(['POST'])
@@ -557,31 +680,50 @@ def shop_request_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    user = User.objects.create_user(
-        username=username,
-        email=email,
-        password=password,
-        is_active=False,
-    )
+    if email and User.objects.filter(email__iexact=email).exists():
+        return Response(
+            {'detail': 'Email is already registered.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
-    shop_kwargs = {}
-    _set_shop_name(shop_kwargs, shop_name)
-    _set_shop_owner(shop_kwargs, user)
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            is_active=True,
+        )
+        UserProfile.objects.create(
+            user=user,
+            role='owner',
+            approval_status='approved',
+            phone=phone,
+            city=city or 'Pune',
+        )
 
-    fields = _shop_field_names()
-    if 'phone' in fields:
-        shop_kwargs['phone'] = phone
-    if 'city' in fields:
-        shop_kwargs['city'] = city
-    if 'category' in fields:
-        shop_kwargs['category'] = category
-    if 'status' in fields:
-        shop_kwargs['status'] = 'pending'
+        shop_kwargs = {}
+        _set_shop_name(shop_kwargs, shop_name)
+        _set_shop_owner(shop_kwargs, user)
 
-    shop = Shop.objects.create(**shop_kwargs)
+        fields = _shop_field_names()
+        if 'phone' in fields:
+            shop_kwargs['phone'] = phone
+        if 'city' in fields:
+            shop_kwargs['city'] = city or 'Pune'
+        if 'business_category' in fields:
+            shop_kwargs['business_category'] = category or 'other'
+        elif 'category' in fields:
+            shop_kwargs['category'] = category or 'other'
+        if 'status' in fields:
+            shop_kwargs['status'] = 'pending'
+        if 'review_url_locked' in fields:
+            shop_kwargs['review_url_locked'] = True
+
+        shop = Shop.objects.create(**shop_kwargs)
+        record_audit(user, 'owner_registered_legacy', 'shop', shop.id, {'username': user.username})
 
     return Response(
-        {'id': shop.id, 'detail': 'Shop request submitted for approval.'},
+        {'id': shop.id, 'detail': 'Business owner account created. Slot assignment is pending.'},
         status=status.HTTP_201_CREATED,
     )
 
@@ -687,6 +829,16 @@ def claim_slot_view(request, code):
             elif 'user' in _shop_field_names():
                 shop.user = owner
 
+        UserProfile.objects.update_or_create(
+            user=owner,
+            defaults={
+                'role': 'owner',
+                'approval_status': 'approved',
+                'phone': phone,
+                'city': city,
+            },
+        )
+
         fields = _shop_field_names()
         if 'name' in fields:
             shop.name = shop_name
@@ -710,6 +862,7 @@ def claim_slot_view(request, code):
 
         slot.is_assigned = True
         slot.save(update_fields=['is_assigned'])
+        record_audit(owner, 'slot_claimed', 'shop', shop.id, {'card_code': slot.code})
 
     return Response(
         {
@@ -757,11 +910,11 @@ def owner_shop_view(request):
     if request.method == 'GET':
         return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
 
-    if shop.review_url_locked and 'google_review_url' in request.data:
+    if 'google_review_url' in request.data:
         incoming = (request.data.get('google_review_url') or '').strip()
         if incoming != (shop.google_review_url or '').strip():
             return Response(
-                {'detail': 'Google Review URL is locked by Parms Admin.'},
+                {'detail': 'Google Review URL cannot be edited directly. Submit a change request.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -779,9 +932,26 @@ def owner_shop_view(request):
         target_user.email = new_email
         target_user.save(update_fields=['email'])
 
-    serializer = ShopSerializer(shop, data=request.data, partial=True)
+    allowed_fields = {
+        'name',
+        'phone',
+        'city',
+        'business_category',
+        'whatsapp_number',
+        'instagram_url',
+        'facebook_url',
+        'maps_url',
+        'upi_link',
+        'offer_banner',
+        'show_parms_branding',
+    }
+    fields = _shop_field_names()
+    payload = {k: v for k, v in request.data.items() if k in allowed_fields and k in fields}
+
+    serializer = ShopSerializer(shop, data=payload, partial=True)
     if serializer.is_valid():
         serializer.save()
+        record_audit(request.user, 'owner_shop_updated', 'shop', shop.id, {'fields': sorted(payload.keys())})
         return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -880,6 +1050,14 @@ def admin_create_slots_batch(request):
             slot.save(update_fields=['is_assigned'])
             created.append(code)
 
+        record_audit(
+            request.user,
+            'slots_batch_created',
+            'slot_batch',
+            prefix,
+            {'created_count': len(created), 'skipped_count': len(skipped)},
+        )
+
     return Response(
         {
             'created_count': len(created),
@@ -925,6 +1103,7 @@ def admin_approve_shop(request, shop_id):
         old_slot.is_assigned = False
         old_slot.save()
 
+    record_audit(request.user, 'slot_assigned', 'shop', shop.id, {'card_code': card_code})
     return Response(_serialize_shop_with_user(shop))
 
 
@@ -934,6 +1113,7 @@ def admin_switch_plan(request, shop_id):
     shop = get_object_or_404(Shop, id=shop_id)
     shop.plan_tier = 'growth' if shop.plan_tier == 'starter' else 'starter'
     shop.save()
+    record_audit(request.user, 'plan_switched', 'shop', shop.id, {'plan_tier': shop.plan_tier})
     return Response(_serialize_shop_with_user(shop))
 
 
@@ -943,4 +1123,5 @@ def admin_toggle_review_lock(request, shop_id):
     shop = get_object_or_404(Shop, id=shop_id)
     shop.review_url_locked = not shop.review_url_locked
     shop.save()
+    record_audit(request.user, 'review_lock_toggled', 'shop', shop.id, {'locked': shop.review_url_locked})
     return Response(_serialize_shop_with_user(shop))

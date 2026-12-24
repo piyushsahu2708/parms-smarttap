@@ -34,6 +34,13 @@ class Shop(models.Model):
     ]
 
     owner = models.OneToOneField(User, on_delete=models.CASCADE, related_name='shop')
+    onboarded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='onboarded_shops',
+    )
     card_slot = models.OneToOneField(
         CardSlot, on_delete=models.SET_NULL, null=True, blank=True, related_name='shop'
     )
@@ -102,3 +109,113 @@ class PasswordResetOTP(models.Model):
 
     def __str__(self):
         return f"{self.email} ({'used' if self.is_used else 'active'})"
+
+
+class UserProfile(models.Model):
+    ROLE_CHOICES = [
+        ('admin', 'Admin'),
+        ('employee', 'Sales Employee'),
+        ('owner', 'Business Owner'),
+    ]
+    APPROVAL_CHOICES = [
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+        ('suspended', 'Suspended'),
+    ]
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='profile',
+    )
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='owner')
+    approval_status = models.CharField(
+        max_length=20,
+        choices=APPROVAL_CHOICES,
+        default='approved',
+    )
+    phone = models.CharField(max_length=20, blank=True, default='')
+    city = models.CharField(max_length=80, blank=True, default='Pune')
+    employee_code = models.CharField(max_length=40, blank=True, default='')
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='approved_profiles',
+        null=True,
+        blank=True,
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username} [{self.role}:{self.approval_status}]"
+
+
+class ChangeRequest(models.Model):
+    TYPE_CHOICES = [
+        ('review_url_change', 'Review URL Change'),
+        ('slot_batch_request', 'Slot Batch Request'),
+        ('plan_upgrade', 'Plan Upgrade'),
+    ]
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ]
+
+    request_type = models.CharField(max_length=32, choices=TYPE_CHOICES)
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name='change_requests',
+        null=True,
+        blank=True,
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='change_requests',
+    )
+    current_value = models.TextField(blank=True, default='')
+    requested_value = models.TextField()
+    reason = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='reviewed_requests',
+        null=True,
+        blank=True,
+    )
+    admin_note = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.request_type} #{self.id} ({self.status})"
+
+
+class AuditLog(models.Model):
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='audit_logs',
+        null=True,
+        blank=True,
+    )
+    action = models.CharField(max_length=64)
+    target_type = models.CharField(max_length=40)
+    target_id = models.CharField(max_length=64, blank=True, default='')
+    details = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        actor_name = self.actor.username if self.actor else 'system'
+        return f"{actor_name}: {self.action} ({self.target_type}:{self.target_id})"
