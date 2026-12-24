@@ -195,6 +195,10 @@ EMAIL_BACKEND = os.environ.get(
     else 'django.core.mail.backends.console.EmailBackend',
 )
 
+# Google Apps Script Gmail Webhook (primary OTP delivery over HTTPS port 443)
+GMAIL_WEBHOOK_URL = os.environ.get('GMAIL_WEBHOOK_URL', '').strip()
+GMAIL_WEBHOOK_SECRET = os.environ.get('GMAIL_WEBHOOK_SECRET', '').strip()
+
 # Resend HTTPS API fallback for environments blocking outbound SMTP
 RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '').strip()
 RESEND_FROM_EMAIL = os.environ.get('RESEND_FROM_EMAIL', '').strip()
