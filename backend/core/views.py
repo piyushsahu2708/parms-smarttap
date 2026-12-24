@@ -1,4 +1,5 @@
 import json
+import logging
 from urllib import error as url_error
 from urllib import request as url_request
 
@@ -19,6 +20,7 @@ from rest_framework.response import Response
 from .models import CardSlot, Shop, TapEvent
 from .serializers import ShopSerializer
 
+logger = logging.getLogger(__name__)
 User = get_user_model()
 
 
@@ -162,10 +164,12 @@ def password_reset_request(request):
                 fail_silently=False,
             )
         except Exception as exc:
+            logger.error('Password reset SMTP failed for %s: %s', user.email, exc)
             ok, api_err = _send_reset_email_via_resend(user.email, user.username, reset_link)
             if not ok:
+                logger.error('Password reset Resend fallback failed for %s: %s', user.email, api_err)
                 return Response(
-                    {'detail': f'SMTP send failed: {str(exc)} | Fallback: {api_err}'},
+                    {'detail': 'Could not send reset email. Please try again.'},
                     status=status.HTTP_502_BAD_GATEWAY,
                 )
 
