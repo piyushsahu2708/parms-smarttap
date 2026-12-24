@@ -99,6 +99,8 @@ def _send_reset_email_via_resend(to_email, username, reset_link):
         headers={
             'Authorization': f'Bearer {api_key}',
             'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': 'ParmsSmartTap/1.0',
         },
         method='POST',
     )
