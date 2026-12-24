@@ -14,7 +14,7 @@ function resolveAuthPath(path) {
 
 export default function Login() {
   const navigate = useNavigate();
-  const [username, setUsername] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -57,7 +57,7 @@ export default function Login() {
       const shopsPath = resolveAuthPath('/admin/shops/');
 
       const res = await api.post(tokenPath, {
-        username: username.trim(),
+        username: identifier.trim(),
         password,
       });
 
@@ -91,7 +91,7 @@ export default function Login() {
       if (status === 404) {
         setError('Auth endpoint not found (/api/token/). Check backend urls.py.');
       } else if (status === 401 || status === 400) {
-        setError(detail || 'Invalid username or password.');
+        setError(detail || 'Invalid username/email or password.');
       } else if (!err?.response) {
         setError('Cannot reach backend server. Check VITE_API_URL and CORS.');
       } else {
@@ -130,9 +130,9 @@ export default function Login() {
 
           <input
             type="text"
-            placeholder="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Username or email"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
             required
             autoComplete="username"
             className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
