@@ -278,6 +278,13 @@ export default function OwnerDashboard() {
                     Slot: <span className="text-emerald-300 font-semibold">{slotCode}</span> ·{' '}
                     {form.city || 'Pune'}
                   </p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Signed in as{' '}
+                    <span className="text-slate-200 font-medium">{form.username || '—'}</span> ·{' '}
+                    <span className={form.account_email ? 'text-emerald-300' : 'text-amber-300'}>
+                      {form.account_email || 'No recovery email set'}
+                    </span>
+                  </p>
                 </div>
                 <a
                   href={publicHubUrl}

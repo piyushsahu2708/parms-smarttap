@@ -28,9 +28,9 @@ def _frontend_base_url():
     return getattr(settings, 'FRONTEND_URL', 'https://parms-smarttap.vercel.app').rstrip('/')
 
 
-def _serialize_owner_shop(shop, owner, fallback_user):
+def _serialize_shop_with_user(shop, fallback_user=None):
     data = ShopSerializer(shop).data
-    active_user = owner or fallback_user
+    active_user = _get_shop_owner(shop) or fallback_user
     data['username'] = active_user.username if active_user else ''
     data['account_email'] = active_user.email if active_user else ''
     return data
@@ -214,7 +214,7 @@ def owner_shop_view(request):
     owner = _get_shop_owner(shop)
 
     if request.method == 'GET':
-        return Response(_serialize_owner_shop(shop, owner, request.user))
+        return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
 
     if shop.review_url_locked and 'google_review_url' in request.data:
         incoming = (request.data.get('google_review_url') or '').strip()
@@ -241,7 +241,7 @@ def owner_shop_view(request):
     serializer = ShopSerializer(shop, data=request.data, partial=True)
     if serializer.is_valid():
         serializer.save()
-        return Response(_serialize_owner_shop(shop, owner, request.user))
+        return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -249,7 +249,8 @@ def owner_shop_view(request):
 @permission_classes([IsAdminUser])
 def admin_shop_list(request):
     shops = Shop.objects.select_related('card_slot').order_by('-created_at')
-    return Response(ShopSerializer(shops, many=True).data)
+    data = [_serialize_shop_with_user(shop) for shop in shops]
+    return Response(data)
 
 
 @api_view(['POST'])
@@ -286,7 +287,7 @@ def admin_approve_shop(request, shop_id):
         old_slot.is_assigned = False
         old_slot.save()
 
-    return Response(ShopSerializer(shop).data)
+    return Response(_serialize_shop_with_user(shop))
 
 
 @api_view(['POST'])
@@ -295,7 +296,7 @@ def admin_switch_plan(request, shop_id):
     shop = get_object_or_404(Shop, id=shop_id)
     shop.plan_tier = 'growth' if shop.plan_tier == 'starter' else 'starter'
     shop.save()
-    return Response(ShopSerializer(shop).data)
+    return Response(_serialize_shop_with_user(shop))
 
 
 @api_view(['POST'])
@@ -304,4 +305,4 @@ def admin_toggle_review_lock(request, shop_id):
     shop = get_object_or_404(Shop, id=shop_id)
     shop.review_url_locked = not shop.review_url_locked
     shop.save()
-    return Response(ShopSerializer(shop).data)
+    return Response(_serialize_shop_with_user(shop))
