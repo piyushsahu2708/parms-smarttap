@@ -27,6 +27,12 @@ function resolvePath(path) {
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
+function normalizePrefix(raw) {
+  const p = (raw || 'pt-').trim().toLowerCase();
+  if (!p) return 'pt-';
+  return p.endsWith('-') ? p : `${p}-`;
+}
+
 function getAuthHeaders() {
   const token = localStorage.getItem('parms_access_token');
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -35,7 +41,7 @@ function getAuthHeaders() {
 function parseSlotNumber(code, prefix) {
   if (!code || !prefix) return null;
   const cleanCode = String(code).trim().toLowerCase();
-  const cleanPrefix = String(prefix).trim().toLowerCase();
+  const cleanPrefix = normalizePrefix(prefix);
   if (!cleanCode.startsWith(cleanPrefix)) return null;
   const rest = cleanCode.slice(cleanPrefix.length);
   if (!/^\d+$/.test(rest)) return null;
@@ -83,7 +89,7 @@ export default function AdminDashboard() {
   });
 
   const nextStartNumber = useMemo(() => {
-    const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+    const prefix = normalizePrefix(batchForm.prefix);
     let maxNum = 0;
     for (const s of slots) {
       const n = parseSlotNumber(s.code, prefix);
@@ -93,7 +99,7 @@ export default function AdminDashboard() {
   }, [slots, batchForm.prefix]);
 
   const syncNextRangeFromCount = (nextPrefix, nextCount, currentSlots = slots) => {
-    const prefix = (nextPrefix || 'pt-').trim().toLowerCase();
+    const prefix = normalizePrefix(nextPrefix);
     let maxNum = 0;
     for (const s of currentSlots) {
       const n = parseSlotNumber(s.code, prefix);
@@ -140,7 +146,7 @@ export default function AdminDashboard() {
       setRequests(Array.isArray(reqRes.data) ? reqRes.data : []);
       setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
 
-      const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+      const prefix = normalizePrefix(batchForm.prefix);
       let maxNum = 0;
       for (const s of slotList) {
         const n = parseSlotNumber(s.code, prefix);
@@ -328,24 +334,39 @@ export default function AdminDashboard() {
     setErrorMsg('');
     setStatusMsg('');
 
-    const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+    const prefix = normalizePrefix(batchForm.prefix);
     const start = Number(batchForm.start) || nextStartNumber;
     const count = Math.max(1, Math.min(250, Number(batchForm.addCount) || 1));
     const end = Number(batchForm.end) || start + count - 1;
+    const payload = {
+      prefix,
+      start,
+      end,
+      pad: Number(batchForm.pad) || 3,
+      city: batchForm.city.trim() || 'Pune',
+      plan_tier: batchForm.plan_tier,
+    };
+
+    const postBatch = () =>
+      api.post(resolvePath('/admin/slots/batch/'), payload, {
+        headers: getAuthHeaders(),
+        timeout: 60000,
+      });
 
     try {
-      const res = await api.post(
-        resolvePath('/admin/slots/batch/'),
-        {
-          prefix,
-          start,
-          end,
-          pad: Number(batchForm.pad) || 3,
-          city: batchForm.city.trim() || 'Pune',
-          plan_tier: batchForm.plan_tier,
-        },
-        { headers: getAuthHeaders(), timeout: 45000 }
-      );
+      let res;
+      try {
+        res = await postBatch();
+      } catch (firstErr) {
+        const firstCode = firstErr?.response?.status;
+        if (!firstErr?.response || firstCode === 502 || firstCode === 503 || firstCode === 504) {
+          await new Promise((r) => setTimeout(r, 2500));
+          res = await postBatch();
+        } else {
+          throw firstErr;
+        }
+      }
+
       setPdfRange({ start, end });
       setStatusMsg(
         `Batch ready (2 QRs/slot): ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
@@ -362,7 +383,7 @@ export default function AdminDashboard() {
       }
       if (!err?.response) {
         setErrorMsg(
-          `Batch slots create nahi ho paye (HTTP network). Backend/Render wake-up ya CORS check karo (${api?.defaults?.baseURL || '/api'}).`
+          `Batch slots create nahi ho paye (HTTP network/CORS). Render CORS_ALLOWED_ORIGINS mein ${window.location.origin} add karo.`
         );
       } else {
         setErrorMsg(
@@ -396,7 +417,7 @@ export default function AdminDashboard() {
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
 
   const rangedSlots = useMemo(() => {
-    const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+    const prefix = normalizePrefix(batchForm.prefix);
     const minN = Math.min(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
     const maxN = Math.max(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
 
@@ -416,7 +437,7 @@ export default function AdminDashboard() {
       return;
     }
 
-    const prefix = (batchForm.prefix || 'pt-').trim().toLowerCase();
+    const prefix = normalizePrefix(batchForm.prefix);
     const pad = Number(batchForm.pad) || 3;
     const title = `Parms SmartTap QRs (${prefix}${String(pdfRange.start).padStart(pad, '0')} to ${prefix}${String(pdfRange.end).padStart(pad, '0')})`;
 
@@ -579,9 +600,9 @@ export default function AdminDashboard() {
                   <Layers className="h-4 w-4 text-emerald-400" /> Batch Generate Dummy Slots
                 </h2>
                 <span className="text-[11px] text-slate-400">
-                  {batchForm.prefix}
+                  {normalizePrefix(batchForm.prefix)}
                   {String(batchForm.start).padStart(Number(batchForm.pad) || 3, '0')} →{' '}
-                  {batchForm.prefix}
+                  {normalizePrefix(batchForm.prefix)}
                   {String(batchForm.end).padStart(Number(batchForm.pad) || 3, '0')}
                 </span>
               </div>

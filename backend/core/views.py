@@ -82,6 +82,13 @@ def _normalize_email(raw_email: str) -> str:
     return (raw_email or '').strip().lower()
 
 
+def _normalize_prefix(raw_prefix: str) -> str:
+    prefix = (raw_prefix or 'pt-').strip().lower()
+    if not prefix:
+        return 'pt-'
+    return prefix if prefix.endswith('-') else f'{prefix}-'
+
+
 def _cache_incr_limited(key: str, limit: int, window_seconds: int) -> bool:
     try:
         current = cache.get(key)
@@ -183,7 +190,7 @@ def _create_dummy_slot_stand(slot, city='Pune', plan_tier='starter'):
     dummy_user = User.objects.create_user(
         username=dummy_username,
         email='',
-        password=secrets.token_urlsafe(12),
+        password=secrets.token_urlsafe(16),
         is_active=False,
     )
 
@@ -831,27 +838,50 @@ def admin_slot_list(request):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_create_slots_batch(request):
-    prefix = (request.data.get('prefix') or 'pt-').strip().lower()
+    prefix = _normalize_prefix(request.data.get('prefix'))
     pad = max(1, min(6, int(request.data.get('pad') or 3)))
     city = (request.data.get('city') or 'Pune').strip()
     plan_tier = (request.data.get('plan_tier') or 'starter').strip().lower()
-    start = int(request.data.get('start') or 1)
-    end = int(request.data.get('end') or 100)
+
+    try:
+        start = int(request.data.get('start') or 1)
+        end = int(request.data.get('end') or 100)
+    except (TypeError, ValueError):
+        return Response({'detail': 'Invalid start/end range.'}, status=status.HTTP_400_BAD_REQUEST)
+
     if start < 1 or end < start or (end - start) > 250:
         return Response({'detail': 'Provide valid start/end range (max 250 slots per batch).'}, status=status.HTTP_400_BAD_REQUEST)
 
     codes = [f'{prefix}{str(i).zfill(pad)}' for i in range(start, end + 1)]
     created, skipped = [], []
-    with transaction.atomic():
-        for code in codes:
-            slot, _ = CardSlot.objects.get_or_create(code=code)
-            if getattr(slot, 'shop', None):
-                skipped.append(code)
-                continue
-            _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
-            created.append(code)
-        record_audit(request.user, 'slots_batch_created', 'slot_batch', prefix, {'created_count': len(created), 'skipped_count': len(skipped)})
-    return Response({'created_count': len(created), 'skipped_count': len(skipped), 'created': created, 'skipped': skipped}, status=status.HTTP_201_CREATED)
+
+    try:
+        with transaction.atomic():
+            for code in codes:
+                slot, _ = CardSlot.objects.get_or_create(code=code)
+                if getattr(slot, 'shop', None):
+                    skipped.append(code)
+                    continue
+                _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
+                created.append(code)
+            record_audit(
+                request.user,
+                'slots_batch_created',
+                'slot_batch',
+                prefix,
+                {'created_count': len(created), 'skipped_count': len(skipped)},
+            )
+    except Exception as exc:
+        logger.exception('Batch slot creation failed')
+        return Response(
+            {'detail': f'Batch creation error: {exc}'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    return Response(
+        {'created_count': len(created), 'skipped_count': len(skipped), 'created': created, 'skipped': skipped},
+        status=status.HTTP_201_CREATED,
+    )
 
 
 @api_view(['POST'])

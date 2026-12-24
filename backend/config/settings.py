@@ -11,7 +11,7 @@ load_dotenv(BASE_DIR / '.env')
 
 def _split_env_list(name: str, default: str) -> list[str]:
     return [
-        item.strip()
+        item.strip().rstrip('/')
         for item in os.environ.get(name, default).split(',')
         if item.strip()
     ]
@@ -32,7 +32,7 @@ SECRET_KEY = os.environ.get(
     ),
 )
 
-DEBUG = _env_bool('DEBUG', True)
+DEBUG = _env_bool('DEBUG', False)
 
 ALLOWED_HOSTS = _split_env_list(
     'ALLOWED_HOSTS',
@@ -92,7 +92,7 @@ if DATABASE_URL:
     DATABASES = {
         'default': dj_database_url.config(
             default=DATABASE_URL,
-            conn_max_age=600,
+            conn_max_age=300,
             ssl_require=_env_bool('DB_SSL_REQUIRE', True),
         )
     }
@@ -141,11 +141,12 @@ STORAGES = {
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # CORS & CSRF
-CORS_ALLOW_ALL_ORIGINS = _env_bool('CORS_ALLOW_ALL_ORIGINS', DEBUG)
+CORS_ALLOW_ALL_ORIGINS = _env_bool('CORS_ALLOW_ALL_ORIGINS', False)
 CORS_ALLOWED_ORIGINS = _split_env_list(
     'CORS_ALLOWED_ORIGINS',
     'http://localhost:5173,http://127.0.0.1:5173,https://parms-smarttap.vercel.app,https://smarttap.parmsgroup.in',
 )
+CORS_ALLOW_CREDENTIALS = True
 
 CSRF_TRUSTED_ORIGINS = _split_env_list(
     'CSRF_TRUSTED_ORIGINS',
@@ -175,7 +176,7 @@ SIMPLE_JWT = {
     'UPDATE_LAST_LOGIN': True,
 }
 
-# Email / Forgot Password (SMTP in prod, console fallback in local DEBUG if unset)
+# Email / Forgot Password
 EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com').strip()
 EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
 EMAIL_USE_TLS = _env_bool('EMAIL_USE_TLS', True)
@@ -195,22 +196,21 @@ EMAIL_BACKEND = os.environ.get(
     else 'django.core.mail.backends.console.EmailBackend',
 )
 
-# Google Apps Script Gmail Webhook (primary OTP delivery over HTTPS port 443)
 GMAIL_WEBHOOK_URL = os.environ.get('GMAIL_WEBHOOK_URL', '').strip()
 GMAIL_WEBHOOK_SECRET = os.environ.get('GMAIL_WEBHOOK_SECRET', '').strip()
 
-# Resend HTTPS API fallback for environments blocking outbound SMTP
 RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '').strip()
 RESEND_FROM_EMAIL = os.environ.get('RESEND_FROM_EMAIL', '').strip()
 
-# Frontend base URL for password reset links
 FRONTEND_URL = os.environ.get(
     'FRONTEND_URL',
     'https://parms-smarttap.vercel.app',
 ).rstrip('/')
 
-# Password reset token lifetime in seconds (default: 1 hour)
-PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', '3600'))
+BACKEND_PUBLIC_API_URL = os.environ.get(
+    'BACKEND_PUBLIC_API_URL',
+    'https://parms-smarttap.onrender.com/api',
+).rstrip('/')
 
-# n8n / Cron automation header key
+PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', '3600'))
 AUTOMATION_API_KEY = os.environ.get('AUTOMATION_API_KEY', 'change-this-automation-key')
