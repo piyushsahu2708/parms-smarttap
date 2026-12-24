@@ -591,23 +591,31 @@ def shop_request_view(request):
 def public_hub(request, code):
     slot = get_object_or_404(CardSlot, code__iexact=code)
     shop = getattr(slot, 'shop', None)
-    if not shop:
-        return Response({'detail': 'Card slot not found.'}, status=status.HTTP_404_NOT_FOUND)
+    if not shop or shop.status != 'active':
+        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
 
     owner = _get_shop_owner(shop)
-    is_unclaimed = bool(
-        shop.status != 'active'
-        or not owner
-        or not owner.is_active
-        or owner.username.startswith('slot_')
+    is_claimed = bool(
+        owner
+        and owner.is_active
+        and not owner.username.startswith('slot_')
     )
+    if not is_claimed:
+        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
 
-    if shop.status == 'active':
-        TapEvent.objects.create(shop=shop, event_type='hub_view')
+    TapEvent.objects.create(shop=shop, event_type='hub_view')
 
-    payload = ShopSerializer(shop).data
-    payload['claimable'] = is_unclaimed
-    payload['card_code'] = slot.code
+    raw_data = ShopSerializer(shop).data
+    payload = {
+        'card_code': slot.code,
+        'name': raw_data.get('name') or raw_data.get('shop_name') or '',
+        'city': raw_data.get('city') or '',
+        'category': raw_data.get('category') or raw_data.get('business_category') or '',
+        'google_review_url': raw_data.get('google_review_url') or '',
+        'whatsapp_number': raw_data.get('whatsapp_number') or '',
+        'status': shop.status,
+        'claimable': False,
+    }
     return Response(payload)
 
 
