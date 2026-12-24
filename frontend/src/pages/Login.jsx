@@ -12,18 +12,6 @@ function resolveAuthPath(path) {
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
-function hasAdminClaim(accessToken) {
-  try {
-    const payloadPart = accessToken.split('.')[1];
-    if (!payloadPart) return false;
-    const normalized = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
-    const decoded = JSON.parse(atob(normalized));
-    return Boolean(decoded?.is_staff || decoded?.is_superuser || decoded?.role === 'admin');
-  } catch {
-    return false;
-  }
-}
-
 export default function Login() {
   const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
@@ -35,14 +23,19 @@ export default function Login() {
   const [checkingSession, setCheckingSession] = useState(() =>
     Boolean(localStorage.getItem('parms_access_token'))
   );
-  const splashDoneHandled = useRef(false);
+  const authHandledRef = useRef(false);
 
-  const routeAfterAuth = useCallback(
+  const finishRouting = useCallback(
     async (accessToken) => {
+      if (authHandledRef.current) return;
+      authHandledRef.current = true;
+
       try {
         await api.get(resolveAuthPath('/admin/shops/'), {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
+        localStorage.setItem('parms_role', 'admin');
+        sessionStorage.setItem('parms_admin_verified_token', accessToken);
         navigate('/admin', { replace: true });
         return;
       } catch (err) {
@@ -50,22 +43,23 @@ export default function Login() {
         if (status === 401) {
           localStorage.removeItem('parms_access_token');
           localStorage.removeItem('parms_refresh_token');
+          localStorage.removeItem('parms_role');
+          sessionStorage.removeItem('parms_admin_verified_token');
+          authHandledRef.current = false;
           setCheckingSession(false);
           setError('Session expired. Please sign in again.');
           return;
         }
         if (status === 403) {
+          localStorage.setItem('parms_role', 'owner');
           navigate('/app', { replace: true });
           return;
         }
-        if (hasAdminClaim(accessToken)) {
-          navigate('/admin', { replace: true });
-          return;
-        }
+        authHandledRef.current = false;
         setCheckingSession(false);
         setError(
           err?.response?.data?.detail ||
-            `Admin check failed (HTTP ${status || 'network'}). Check backend logs.`
+            `Admin verify failed (HTTP ${status || 'network'}).`
         );
       }
     },
@@ -73,22 +67,24 @@ export default function Login() {
   );
 
   const handleSplashDone = useCallback(async () => {
-    if (splashDoneHandled.current) return;
-    splashDoneHandled.current = true;
-
     const token = localStorage.getItem('parms_access_token');
     if (!token) {
       setCheckingSession(false);
       return;
     }
-
-    await routeAfterAuth(token);
-  }, [routeAfterAuth]);
+    if (localStorage.getItem('parms_role') === 'owner') {
+      navigate('/app', { replace: true });
+      return;
+    }
+    await finishRouting(token);
+  }, [finishRouting, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
+    authHandledRef.current = false;
+
     try {
       const tokenPath = resolveAuthPath('/token/');
       const res = await api.post(tokenPath, {
@@ -108,8 +104,10 @@ export default function Login() {
       if (refreshToken) {
         localStorage.setItem('parms_refresh_token', refreshToken);
       }
+      localStorage.removeItem('parms_role');
+      sessionStorage.removeItem('parms_admin_verified_token');
 
-      await routeAfterAuth(accessToken);
+      await finishRouting(accessToken);
     } catch (err) {
       const status = err?.response?.status;
       const detail =
@@ -132,7 +130,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
-      <SplashBurst oncePerSession={false} onDone={handleSplashDone} />
+      <SplashBurst oncePerSession={true} onDone={handleSplashDone} />
 
       {checkingSession ? (
         <div className="flex flex-col items-center gap-3 text-center">

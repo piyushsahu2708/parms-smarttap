@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Component, Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import api from './api';
 
@@ -10,17 +10,6 @@ const RequestAccount = lazy(() => import('./pages/RequestAccount'));
 const OwnerDashboard = lazy(() => import('./pages/OwnerDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 
-function decodeJwtPayload(token) {
-  try {
-    const payloadPart = token.split('.')[1];
-    if (!payloadPart) return null;
-    const normalized = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
-    return JSON.parse(atob(normalized));
-  } catch {
-    return null;
-  }
-}
-
 function resolveApiPath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
   if (base.endsWith('/api')) {
@@ -30,9 +19,15 @@ function resolveApiPath(path) {
 }
 
 function AdminRoute({ children }) {
-  const initialToken = localStorage.getItem('parms_access_token');
-  const [status, setStatus] = useState(() => (initialToken ? 'checking' : 'unauthorized'));
-  const checkedRef = useRef(false);
+  const token = localStorage.getItem('parms_access_token');
+  const alreadyVerified =
+    Boolean(token) && sessionStorage.getItem('parms_admin_verified_token') === token;
+
+  const [status, setStatus] = useState(() => {
+    if (!token) return 'unauthorized';
+    if (alreadyVerified) return 'allowed';
+    return 'checking';
+  });
 
   useEffect(() => {
     const currentToken = localStorage.getItem('parms_access_token');
@@ -41,18 +36,10 @@ function AdminRoute({ children }) {
       return;
     }
 
-    const payload = decodeJwtPayload(currentToken);
-    const hasAdminClaim = Boolean(
-      payload?.is_staff || payload?.is_superuser || payload?.role === 'admin'
-    );
-
-    if (!hasAdminClaim) {
-      setStatus('forbidden');
+    if (sessionStorage.getItem('parms_admin_verified_token') === currentToken) {
+      setStatus('allowed');
       return;
     }
-
-    if (checkedRef.current) return;
-    checkedRef.current = true;
 
     let active = true;
     api
@@ -60,7 +47,10 @@ function AdminRoute({ children }) {
         headers: { Authorization: `Bearer ${currentToken}` },
       })
       .then(() => {
-        if (active) setStatus('allowed');
+        if (!active) return;
+        sessionStorage.setItem('parms_admin_verified_token', currentToken);
+        localStorage.setItem('parms_role', 'admin');
+        setStatus('allowed');
       })
       .catch((err) => {
         if (!active) return;
@@ -68,8 +58,11 @@ function AdminRoute({ children }) {
         if (code === 401) {
           localStorage.removeItem('parms_access_token');
           localStorage.removeItem('parms_refresh_token');
+          localStorage.removeItem('parms_role');
+          sessionStorage.removeItem('parms_admin_verified_token');
           setStatus('unauthorized');
         } else if (code === 403) {
+          localStorage.setItem('parms_role', 'owner');
           setStatus('forbidden');
         } else {
           setStatus('allowed');
@@ -79,7 +72,7 @@ function AdminRoute({ children }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [token]);
 
   if (status === 'checking') {
     return (
