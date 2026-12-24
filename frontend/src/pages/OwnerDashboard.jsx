@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -54,6 +54,7 @@ function hasAdminClaims(token) {
 
 export default function OwnerDashboard() {
   const navigate = useNavigate();
+  const loadedRef = useRef(false);
   const [activeTab, setActiveTab] = useState('home');
   const [shop, setShop] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -81,11 +82,6 @@ export default function OwnerDashboard() {
     show_parms_branding: true,
   });
 
-  const authHeaders = useMemo(() => {
-    const token = localStorage.getItem('parms_access_token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }, []);
-
   const syncShopState = (data) => {
     setShop(data);
     setForm({
@@ -107,15 +103,17 @@ export default function OwnerDashboard() {
   };
 
   useEffect(() => {
-    let active = true;
     const token = localStorage.getItem('parms_access_token');
-
     if (!token) {
       navigate('/login', { replace: true });
-      return () => {
-        active = false;
-      };
+      return;
     }
+
+    if (loadedRef.current) return;
+    loadedRef.current = true;
+
+    let active = true;
+    const headers = { Authorization: `Bearer ${token}` };
 
     const loadOwnerShop = async () => {
       setLoading(true);
@@ -123,10 +121,8 @@ export default function OwnerDashboard() {
 
       if (hasAdminClaims(token)) {
         try {
-          await api.get(resolvePath('/admin/shops/'), { headers: authHeaders });
-          if (active) {
-            navigate('/admin', { replace: true });
-          }
+          await api.get(resolvePath('/admin/shops/'), { headers });
+          if (active) navigate('/admin', { replace: true });
           return;
         } catch (adminErr) {
           if (adminErr?.response?.status !== 403 && active) {
@@ -136,9 +132,7 @@ export default function OwnerDashboard() {
       }
 
       try {
-        const res = await api.get(resolvePath('/owner/shop/'), {
-          headers: authHeaders,
-        });
+        const res = await api.get(resolvePath('/owner/shop/'), { headers });
         if (!active) return;
         syncShopState(res.data);
       } catch (err) {
@@ -152,10 +146,8 @@ export default function OwnerDashboard() {
         }
 
         try {
-          await api.get(resolvePath('/admin/shops/'), { headers: authHeaders });
-          if (active) {
-            navigate('/admin', { replace: true });
-          }
+          await api.get(resolvePath('/admin/shops/'), { headers });
+          if (active) navigate('/admin', { replace: true });
           return;
         } catch (adminErr) {
           if (adminErr?.response?.status !== 403 && active) {
@@ -173,7 +165,7 @@ export default function OwnerDashboard() {
     return () => {
       active = false;
     };
-  }, [authHeaders, navigate]);
+  }, [navigate]);
 
   const slotCode = (shop?.card_code || 'pt-003').toLowerCase();
   const origin =
@@ -201,13 +193,13 @@ export default function OwnerDashboard() {
     setStatusMsg('');
     setErrorMsg('');
     try {
+      const token = localStorage.getItem('parms_access_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const payload = {
         ...form,
         account_email: (form.account_email || '').trim(),
       };
-      const res = await api.patch(resolvePath('/owner/shop/'), payload, {
-        headers: authHeaders,
-      });
+      const res = await api.patch(resolvePath('/owner/shop/'), payload, { headers });
       syncShopState(res.data);
       setStatusMsg('Changes saved & live stand updated.');
     } catch (err) {
@@ -278,7 +270,6 @@ export default function OwnerDashboard() {
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 pb-24">
       <div className="mx-auto max-w-md px-4 pt-4 space-y-4">
-        {/* Top Brand Bar */}
         <header className="flex items-center justify-between rounded-2xl border border-slate-800/90 bg-[#0D1624]/95 px-4 py-3 backdrop-blur">
           <div className="flex items-center gap-2.5">
             <ParmsLogoMark className="h-9 w-9" />
@@ -312,7 +303,6 @@ export default function OwnerDashboard() {
           </div>
         </header>
 
-        {/* Feedback Banners */}
         {errorMsg && (
           <div className="space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-3 text-xs text-rose-200">
             <p>{errorMsg}</p>
@@ -341,7 +331,6 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* TAB 1: HOME / OWNER DASHBOARD */}
         {activeTab === 'home' && (
           <div className="space-y-4">
             <section className="rounded-2xl border border-slate-800/90 bg-gradient-to-br from-[#122033] via-[#0E1726] to-[#0A111D] p-4 shadow-xl">
@@ -465,7 +454,6 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* TAB 2: DUAL-QR STUDIO + 3RD NFC WRITE PREP */}
         {activeTab === 'qr' && (
           <div className="space-y-4">
             <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3">
@@ -496,7 +484,6 @@ export default function OwnerDashboard() {
               />
             </section>
 
-            {/* 3rd Card: QR Code & NFC Write Prep */}
             <section className="rounded-2xl border border-teal-500/30 bg-[#0E1726] p-4 space-y-3.5">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -560,7 +547,6 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* TAB 3: LINK MANAGER */}
         {activeTab === 'links' && (
           <form
             onSubmit={handleSave}
@@ -647,7 +633,6 @@ export default function OwnerDashboard() {
           </form>
         )}
 
-        {/* TAB 4: ANALYTICS & INSIGHTS */}
         {activeTab === 'analytics' && (
           <div className="space-y-4">
             <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-4">
@@ -700,7 +685,6 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* TAB 5: SETTINGS & PLAN */}
         {activeTab === 'settings' && (
           <form
             onSubmit={handleSave}
@@ -818,7 +802,6 @@ export default function OwnerDashboard() {
         )}
       </div>
 
-      {/* Bottom Navigation Bar */}
       <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-[#0A111D]/95 backdrop-blur">
         <div className="mx-auto grid max-w-md grid-cols-5 px-1 py-1.5">
           {[

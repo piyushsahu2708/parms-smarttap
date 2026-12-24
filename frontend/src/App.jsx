@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useState } from 'react';
+import { Component, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import api from './api';
 
@@ -30,18 +30,15 @@ function resolveApiPath(path) {
 }
 
 function AdminRoute({ children }) {
-  const token = localStorage.getItem('parms_access_token');
-  const [status, setStatus] = useState(() => (token ? 'checking' : 'unauthorized'));
+  const initialToken = localStorage.getItem('parms_access_token');
+  const [status, setStatus] = useState(() => (initialToken ? 'checking' : 'unauthorized'));
+  const checkedRef = useRef(false);
 
   useEffect(() => {
-    let active = true;
     const currentToken = localStorage.getItem('parms_access_token');
-
     if (!currentToken) {
       setStatus('unauthorized');
-      return () => {
-        active = false;
-      };
+      return;
     }
 
     const payload = decodeJwtPayload(currentToken);
@@ -51,11 +48,13 @@ function AdminRoute({ children }) {
 
     if (!hasAdminClaim) {
       setStatus('forbidden');
-      return () => {
-        active = false;
-      };
+      return;
     }
 
+    if (checkedRef.current) return;
+    checkedRef.current = true;
+
+    let active = true;
     api
       .get(resolveApiPath('/admin/shops/'), {
         headers: { Authorization: `Bearer ${currentToken}` },

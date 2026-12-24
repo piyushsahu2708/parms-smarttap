@@ -4,6 +4,7 @@ import {
   Copy,
   Layers,
   Lock,
+  LogOut,
   Printer,
   QrCode,
   RefreshCw,
@@ -18,6 +19,11 @@ function resolvePath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
   if (base.endsWith('/api')) return path;
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+function getAuthHeaders() {
+  const token = localStorage.getItem('parms_access_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export default function AdminDashboard() {
@@ -44,18 +50,14 @@ export default function AdminDashboard() {
     plan_tier: 'starter',
   });
 
-  const authHeaders = useMemo(() => {
-    const token = localStorage.getItem('parms_access_token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }, []);
-
   const loadAll = async () => {
     setLoading(true);
     setErrorMsg('');
+    const headers = getAuthHeaders();
     try {
       const [shopsRes, slotsRes] = await Promise.all([
-        api.get(resolvePath('/admin/shops/'), { headers: authHeaders }),
-        api.get(resolvePath('/admin/slots/'), { headers: authHeaders }).catch(() => ({ data: [] })),
+        api.get(resolvePath('/admin/shops/'), { headers }),
+        api.get(resolvePath('/admin/slots/'), { headers }).catch(() => ({ data: [] })),
       ]);
 
       const shopList = Array.isArray(shopsRes.data) ? shopsRes.data : [];
@@ -71,6 +73,8 @@ export default function AdminDashboard() {
       setSlots(slotList);
     } catch (err) {
       if (err?.response?.status === 401 || err?.response?.status === 403) {
+        localStorage.removeItem('parms_access_token');
+        localStorage.removeItem('parms_refresh_token');
         navigate('/login', { replace: true });
         return;
       }
@@ -106,7 +110,7 @@ export default function AdminDashboard() {
       const res = await api.post(
         resolvePath(`/admin/shops/${shopId}/approve/`),
         { card_code: code },
-        { headers: authHeaders }
+        { headers: getAuthHeaders() }
       );
       replaceShopInState(res.data);
       setStatusMsg(`Slot ${code} assigned to ${res.data.name || 'shop'}.`);
@@ -125,7 +129,7 @@ export default function AdminDashboard() {
       const res = await api.post(
         resolvePath(`/admin/shops/${shopId}/switch-plan/`),
         {},
-        { headers: authHeaders }
+        { headers: getAuthHeaders() }
       );
       replaceShopInState(res.data);
       setStatusMsg(`Plan updated to ${res.data.plan_tier}.`);
@@ -144,7 +148,7 @@ export default function AdminDashboard() {
       const res = await api.post(
         resolvePath(`/admin/shops/${shopId}/toggle-review-lock/`),
         {},
-        { headers: authHeaders }
+        { headers: getAuthHeaders() }
       );
       replaceShopInState(res.data);
       setStatusMsg(
@@ -173,7 +177,7 @@ export default function AdminDashboard() {
           city: batchForm.city.trim() || 'Pune',
           plan_tier: batchForm.plan_tier,
         },
-        { headers: authHeaders }
+        { headers: getAuthHeaders() }
       );
       setStatusMsg(
         `Batch ready: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
@@ -202,6 +206,12 @@ export default function AdminDashboard() {
     window.setTimeout(() => window.print(), 150);
   };
 
+  const handleLogout = () => {
+    localStorage.removeItem('parms_access_token');
+    localStorage.removeItem('parms_refresh_token');
+    navigate('/login', { replace: true });
+  };
+
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
@@ -213,7 +223,6 @@ export default function AdminDashboard() {
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6 print:bg-white print:text-black print:p-2">
-      {/* Main Admin UI (hidden while printing) */}
       <div className="mx-auto max-w-2xl space-y-5 print:hidden">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -227,7 +236,7 @@ export default function AdminDashboard() {
               Shops: {shops.length} · Slots: {slots.length} · Owner accounts & emails visible below
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setShowPrintGrid((prev) => !prev)}
@@ -251,10 +260,16 @@ export default function AdminDashboard() {
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-950/70"
+            >
+              <LogOut className="h-4 w-4" /> Logout
+            </button>
           </div>
         </header>
 
-        {/* Batch Slot Generator (pt-001 to pt-100) */}
         <form
           onSubmit={handleCreateBatch}
           className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
@@ -418,7 +433,6 @@ export default function AdminDashboard() {
                     </span>
                   </p>
 
-                  {/* Owner Account & Recovery Email */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#070D17] px-3 py-2 text-xs">
                     <div className="text-slate-300 break-all">
                       <span className="text-slate-500">User:</span>{' '}
@@ -507,8 +521,7 @@ export default function AdminDashboard() {
         )}
       </div>
 
-      {/* Printable QR Sheet Grid (shown when toggled or printing) */}
-      {(showPrintGrid || false) && (
+      {showPrintGrid && (
         <section className="mx-auto max-w-5xl mt-6 print:mt-0 print:block">
           <div className="mb-3 flex items-center justify-between print:mb-2">
             <div>
