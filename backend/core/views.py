@@ -1,3 +1,7 @@
+import json
+from urllib import error as url_error
+from urllib import request as url_request
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
@@ -65,6 +69,52 @@ def _serialize_shop_with_user(shop, fallback_user=None):
     return data
 
 
+def _send_reset_email_via_resend(to_email, username, reset_link):
+    api_key = getattr(settings, 'RESEND_API_KEY', '').strip()
+    if not api_key:
+        return False, 'RESEND_API_KEY not configured'
+
+    from_addr = (
+        getattr(settings, 'RESEND_FROM_EMAIL', '')
+        or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+        or 'onboarding@resend.dev'
+    ).strip()
+
+    payload = json.dumps({
+        'from': from_addr,
+        'to': [to_email],
+        'subject': 'Parms SmartTap — Reset Your Password',
+        'text': (
+            f'Hi {username},\n\n'
+            f'Use the link below to reset your Parms SmartTap password:\n'
+            f'{reset_link}\n\n'
+            f'If you did not request this, you can safely ignore this email.\n\n'
+            f'— Parms Group Company'
+        ),
+    }).encode('utf-8')
+
+    req = url_request.Request(
+        'https://api.resend.com/emails',
+        data=payload,
+        headers={
+            'Authorization': f'Bearer {api_key}',
+            'Content-Type': 'application/json',
+        },
+        method='POST',
+    )
+
+    try:
+        with url_request.urlopen(req, timeout=15) as resp:
+            if 200 <= resp.status < 300:
+                return True, ''
+            return False, f'HTTP {resp.status}'
+    except url_error.HTTPError as exc:
+        body = exc.read().decode('utf-8', errors='replace')
+        return False, f'HTTP {exc.code}: {body}'
+    except Exception as exc:
+        return False, str(exc)
+
+
 @api_view(['GET', 'HEAD'])
 @permission_classes([AllowAny])
 def health_check(request):
@@ -110,10 +160,12 @@ def password_reset_request(request):
                 fail_silently=False,
             )
         except Exception as exc:
-            return Response(
-                {'detail': f'SMTP send failed: {str(exc)}'},
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
+            ok, api_err = _send_reset_email_via_resend(user.email, user.username, reset_link)
+            if not ok:
+                return Response(
+                    {'detail': f'SMTP send failed: {str(exc)} | Fallback: {api_err}'},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
 
     return Response(
         {'detail': 'If an account with that email exists, a password reset link has been sent.'},
