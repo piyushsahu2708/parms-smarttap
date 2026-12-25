@@ -5,7 +5,8 @@ import django.db.models.deletion
 
 class Migration(migrations.Migration):
     dependencies = [
-        ('core', '0006_productitem_orderlineitem_refundrecord_and_more'),
+        # Yahan ls -1 core/migrations/ se aane wala EXACT 0006/latest naam daalo (without .py)
+        ('core', '0006_inventoryitem_productitem_productplan_and_more'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
