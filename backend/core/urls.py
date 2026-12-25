@@ -38,4 +38,12 @@ urlpatterns = [
     path('admin/requests/', views.admin_request_list, name='admin_request_list'),
     path('admin/requests/<int:req_id>/<str:decision>/', views.admin_request_review, name='admin_request_review'),
     path('admin/audit-logs/', views.admin_audit_logs, name='admin_audit_logs'),
+    # Phase 1 & 2 Finance / Orders / Expenses
+    path('admin/plans/', views.admin_plans_view, name='admin_plans'),
+    path('admin/orders/', views.admin_orders_view, name='admin_orders'),
+    path('admin/orders/<int:order_id>/payments/', views.admin_record_payment_view, name='admin_record_payment'),
+    path('admin/orders/<int:order_id>/toggle-hold/', views.admin_toggle_order_hold_view, name='admin_toggle_order_hold'),
+    path('admin/expenses/', views.admin_expenses_view, name='admin_expenses'),
+    path('admin/batch-costs/', views.admin_batch_costs_view, name='admin_batch_costs'),
+    path('admin/finance/summary/', views.admin_finance_summary_view, name='admin_finance_summary'),
 ]

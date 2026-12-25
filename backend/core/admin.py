@@ -1,5 +1,17 @@
 from django.contrib import admin
-from .models import CardSlot, Shop, TapEvent
+from .models import (
+    AuditLog,
+    CardSlot,
+    ChangeRequest,
+    Expense,
+    PaymentTransaction,
+    ProductPlan,
+    SalesOrder,
+    Shop,
+    SlotBatchCost,
+    TapEvent,
+    UserProfile,
+)
 
 
 @admin.register(CardSlot)
@@ -39,3 +51,59 @@ class TapEventAdmin(admin.ModelAdmin):
     list_display = ('id', 'shop', 'event_type', 'created_at')
     list_filter = ('event_type', 'created_at')
     search_fields = ('shop__name',)
+
+
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'role', 'approval_status', 'city', 'employee_code')
+    list_filter = ('role', 'approval_status', 'city')
+
+
+@admin.register(ChangeRequest)
+class ChangeRequestAdmin(admin.ModelAdmin):
+    list_display = ('id', 'request_type', 'shop', 'requested_by', 'status', 'created_at')
+    list_filter = ('request_type', 'status')
+
+
+@admin.register(AuditLog)
+class AuditLogAdmin(admin.ModelAdmin):
+    list_display = ('id', 'actor', 'action', 'target_type', 'target_id', 'created_at')
+    list_filter = ('action', 'target_type')
+
+
+@admin.register(ProductPlan)
+class ProductPlanAdmin(admin.ModelAdmin):
+    list_display = ('id', 'code', 'name', 'price_inr', 'commission_type', 'commission_value', 'is_active')
+
+
+@admin.register(SalesOrder)
+class SalesOrderAdmin(admin.ModelAdmin):
+    list_display = (
+        'id',
+        'shop',
+        'plan',
+        'slot_code',
+        'gross_amount',
+        'paid_amount',
+        'payment_status',
+        'payment_hold',
+        'created_at',
+    )
+    list_filter = ('payment_status', 'payment_hold', 'order_type')
+
+
+@admin.register(PaymentTransaction)
+class PaymentTransactionAdmin(admin.ModelAdmin):
+    list_display = ('id', 'order', 'amount', 'method', 'reference_no', 'paid_at')
+    list_filter = ('method',)
+
+
+@admin.register(Expense)
+class ExpenseAdmin(admin.ModelAdmin):
+    list_display = ('id', 'category', 'city', 'amount', 'expense_date', 'vendor')
+    list_filter = ('category', 'city')
+
+
+@admin.register(SlotBatchCost)
+class SlotBatchCostAdmin(admin.ModelAdmin):
+    list_display = ('id', 'prefix', 'start_num', 'end_num', 'city', 'material_cost_total', 'print_cost_total')

@@ -2,7 +2,17 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
-from .models import AuditLog, ChangeRequest, Shop, UserProfile
+from .models import (
+    AuditLog,
+    ChangeRequest,
+    Expense,
+    PaymentTransaction,
+    ProductPlan,
+    SalesOrder,
+    Shop,
+    SlotBatchCost,
+    UserProfile,
+)
 
 User = get_user_model()
 
@@ -94,7 +104,119 @@ class AuditLogSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AuditLog
-        fields = ['id', 'actor', 'actor_username', 'action', 'target_type', 'target_id', 'details', 'created_at']
+        fields = [
+            'id',
+            'actor',
+            'actor_username',
+            'action',
+            'target_type',
+            'target_id',
+            'details',
+            'created_at',
+        ]
+
+
+class ProductPlanSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProductPlan
+        fields = '__all__'
+
+
+class PaymentTransactionSerializer(serializers.ModelSerializer):
+    recorded_by_username = serializers.CharField(source='recorded_by.username', read_only=True, default='')
+
+    class Meta:
+        model = PaymentTransaction
+        fields = [
+            'id',
+            'order',
+            'amount',
+            'method',
+            'reference_no',
+            'paid_at',
+            'recorded_by',
+            'recorded_by_username',
+            'notes',
+        ]
+        read_only_fields = ['order', 'recorded_by']
+
+
+class SalesOrderSerializer(serializers.ModelSerializer):
+    shop_name = serializers.CharField(source='shop.name', read_only=True)
+    shop_city = serializers.CharField(source='shop.city', read_only=True)
+    salesman_username = serializers.CharField(source='salesman.username', read_only=True, default='')
+    plan_name = serializers.CharField(source='plan.name', read_only=True)
+    net_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    balance_due = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    transactions = PaymentTransactionSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SalesOrder
+        fields = [
+            'id',
+            'shop',
+            'shop_name',
+            'shop_city',
+            'salesman',
+            'salesman_username',
+            'plan',
+            'plan_name',
+            'slot_code',
+            'order_type',
+            'gross_amount',
+            'discount_amount',
+            'net_amount',
+            'paid_amount',
+            'balance_due',
+            'commission_earned',
+            'payment_status',
+            'payment_hold',
+            'due_date',
+            'created_at',
+            'transactions',
+        ]
+        read_only_fields = ['paid_amount', 'commission_earned', 'payment_status']
+
+
+class ExpenseSerializer(serializers.ModelSerializer):
+    created_by_username = serializers.CharField(source='created_by.username', read_only=True, default='')
+
+    class Meta:
+        model = Expense
+        fields = [
+            'id',
+            'category',
+            'city',
+            'amount',
+            'expense_date',
+            'vendor',
+            'reference_no',
+            'notes',
+            'created_by',
+            'created_by_username',
+            'created_at',
+        ]
+        read_only_fields = ['created_by', 'created_at']
+
+
+class SlotBatchCostSerializer(serializers.ModelSerializer):
+    total_cost = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = SlotBatchCost
+        fields = [
+            'id',
+            'prefix',
+            'start_num',
+            'end_num',
+            'city',
+            'material_cost_total',
+            'print_cost_total',
+            'shipping_cost_total',
+            'total_cost',
+            'created_at',
+        ]
+        read_only_fields = ['created_at']
 
 
 class OwnerRegisterSerializer(serializers.Serializer):

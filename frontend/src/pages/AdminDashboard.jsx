@@ -15,6 +15,7 @@ import {
   Trash2,
   Unlock,
   UserCheck,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -56,6 +57,11 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+function formatInr(val) {
+  const num = Number(val || 0);
+  return `₹${num.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('shops');
@@ -69,6 +75,61 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);
+
+  // Phase 1 & 2 Finance state
+  const [plans, setPlans] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [batchCosts, setBatchCosts] = useState([]);
+  const [financeBasis, setFinanceBasis] = useState('cash');
+  const [financeCity, setFinanceCity] = useState('Pune');
+  const [financeFilter, setFinanceFilter] = useState('ALL');
+  const [financeSummary, setFinanceSummary] = useState({
+    units_sold: 0,
+    gross_revenue: '0',
+    collected_cash: '0',
+    receivables_due: '0',
+    total_expenses: '0',
+    batch_cogs: '0',
+    net_profit: '0',
+    margin_pct: 0,
+  });
+
+  const [orderForm, setOrderForm] = useState({
+    shop_id: '',
+    plan_code: 'starter',
+    gross_amount: '2000',
+    discount_amount: '0',
+    initial_paid_amount: '0',
+    payment_method: 'UPI',
+    reference_no: '',
+    due_date: '',
+  });
+  const [paymentDrawerOrder, setPaymentDrawerOrder] = useState(null);
+  const [paymentForm, setPaymentForm] = useState({
+    amount: '',
+    method: 'UPI',
+    reference_no: '',
+    notes: '',
+  });
+  const [expenseForm, setExpenseForm] = useState({
+    category: 'MATERIAL',
+    city: 'Pune',
+    amount: '',
+    expense_date: new Date().toISOString().slice(0, 10),
+    vendor: '',
+    reference_no: '',
+    notes: '',
+  });
+  const [batchCostForm, setBatchCostForm] = useState({
+    prefix: 'pt-',
+    start_num: 151,
+    end_num: 160,
+    city: 'Pune',
+    material_cost_total: '',
+    print_cost_total: '',
+    shipping_cost_total: '',
+  });
 
   const [showPrintGrid, setShowPrintGrid] = useState(false);
   const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(false);
@@ -118,6 +179,27 @@ export default function AdminDashboard() {
     }));
   };
 
+  const loadFinance = async (basisOverride = financeBasis, cityOverride = financeCity) => {
+    const headers = getAuthHeaders();
+    const params = new URLSearchParams();
+    params.set('basis', basisOverride);
+    if (cityOverride) params.set('city', cityOverride);
+
+    const [summaryRes, ordersRes, expensesRes, costsRes, plansRes] = await Promise.all([
+      api.get(resolvePath(`/admin/finance/summary/?${params.toString()}`), { headers }).catch(() => ({ data: null })),
+      api.get(resolvePath('/admin/orders/'), { headers }).catch(() => ({ data: [] })),
+      api.get(resolvePath('/admin/expenses/'), { headers }).catch(() => ({ data: [] })),
+      api.get(resolvePath('/admin/batch-costs/'), { headers }).catch(() => ({ data: [] })),
+      api.get(resolvePath('/admin/plans/'), { headers }).catch(() => ({ data: [] })),
+    ]);
+
+    if (summaryRes.data) setFinanceSummary(summaryRes.data);
+    setOrders(Array.isArray(ordersRes.data) ? ordersRes.data : []);
+    setExpenses(Array.isArray(expensesRes.data) ? expensesRes.data : []);
+    setBatchCosts(Array.isArray(costsRes.data) ? costsRes.data : []);
+    setPlans(Array.isArray(plansRes.data) ? plansRes.data : []);
+  };
+
   const loadAll = async () => {
     setLoading(true);
     setErrorMsg('');
@@ -136,6 +218,9 @@ export default function AdminDashboard() {
       const pendingList = Array.isArray(pendingRes.data) ? pendingRes.data : [];
       setShops(shopList);
       setPendingShops(pendingList);
+      if (shopList.length > 0 && !orderForm.shop_id) {
+        setOrderForm((prev) => ({ ...prev, shop_id: String(shopList[0].id) }));
+      }
 
       const nextInputs = {};
       shopList.forEach((s) => {
@@ -152,6 +237,8 @@ export default function AdminDashboard() {
       setEmployees(Array.isArray(empRes.data) ? empRes.data : []);
       setRequests(Array.isArray(reqRes.data) ? reqRes.data : []);
       setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
+
+      await loadFinance();
 
       const prefix = normalizePrefix(batchForm.prefix);
       let maxNum = 0;
@@ -336,6 +423,123 @@ export default function AdminDashboard() {
     }
   };
 
+  // --- Phase 1 & 2 Handlers ---
+  const handleCreateOrder = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await api.post(
+        resolvePath('/admin/orders/'),
+        {
+          shop_id: Number(orderForm.shop_id),
+          plan_code: orderForm.plan_code,
+          gross_amount: orderForm.gross_amount,
+          discount_amount: orderForm.discount_amount || '0',
+          initial_paid_amount: orderForm.initial_paid_amount || '0',
+          payment_method: orderForm.payment_method,
+          reference_no: orderForm.reference_no.trim(),
+          due_date: orderForm.due_date || null,
+        },
+        { headers: getAuthHeaders() }
+      );
+      setStatusMsg('Sales order created.');
+      setOrderForm((prev) => ({ ...prev, reference_no: '', initial_paid_amount: '0' }));
+      await loadFinance();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Order create nahi ho paya.');
+    }
+  };
+
+  const handleRecordPayment = async (e) => {
+    e.preventDefault();
+    if (!paymentDrawerOrder) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.post(
+        resolvePath(`/admin/orders/${paymentDrawerOrder.id}/payments/`),
+        {
+          amount: paymentForm.amount,
+          method: paymentForm.method,
+          reference_no: paymentForm.reference_no.trim(),
+          notes: paymentForm.notes.trim(),
+        },
+        { headers: getAuthHeaders() }
+      );
+      setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
+      setPaymentDrawerOrder(null);
+      setPaymentForm({ amount: '', method: 'UPI', reference_no: '', notes: '' });
+      setStatusMsg(`Payment recorded on Order #${res.data.id}.`);
+      await loadFinance();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Payment record nahi ho paya.');
+    }
+  };
+
+  const handleToggleOrderHold = async (orderId) => {
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.post(
+        resolvePath(`/admin/orders/${orderId}/toggle-hold/`),
+        {},
+        { headers: getAuthHeaders() }
+      );
+      setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
+      setStatusMsg(res.data.payment_hold ? 'Order & shop put on hold.' : 'Order hold released.');
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Hold toggle nahi ho paya.');
+    }
+  };
+
+  const handleCreateExpense = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await api.post(
+        resolvePath('/admin/expenses/'),
+        {
+          ...expenseForm,
+          amount: expenseForm.amount,
+        },
+        { headers: getAuthHeaders() }
+      );
+      setStatusMsg('Expense logged.');
+      setExpenseForm((prev) => ({ ...prev, amount: '', vendor: '', reference_no: '', notes: '' }));
+      await loadFinance();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Expense save nahi ho paya.');
+    }
+  };
+
+  const handleCreateBatchCost = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await api.post(
+        resolvePath('/admin/batch-costs/'),
+        {
+          prefix: normalizePrefix(batchCostForm.prefix),
+          start_num: Number(batchCostForm.start_num) || 1,
+          end_num: Number(batchCostForm.end_num) || 1,
+          city: batchCostForm.city.trim() || 'Pune',
+          material_cost_total: batchCostForm.material_cost_total || '0',
+          print_cost_total: batchCostForm.print_cost_total || '0',
+          shipping_cost_total: batchCostForm.shipping_cost_total || '0',
+        },
+        { headers: getAuthHeaders() }
+      );
+      setStatusMsg('Batch COGS recorded.');
+      await loadFinance();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Batch COGS save nahi ho paya.');
+    }
+  };
+
   const handleCreateBatch = async (e) => {
     e.preventDefault();
     setBatchBusy(true);
@@ -512,12 +716,17 @@ export default function AdminDashboard() {
     win.document.close();
   };
 
+  const filteredOrders = useMemo(() => {
+    if (financeFilter === 'ALL') return orders;
+    return orders.filter((o) => o.payment_status === financeFilter);
+  }, [orders, financeFilter]);
+
   const pendingEmployeesCount = employees.filter((e) => e.approval_status === 'pending').length;
   const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6 print:bg-white print:text-black print:p-2">
-      <div className="mx-auto max-w-2xl space-y-5 print:hidden">
+      <div className="mx-auto max-w-3xl space-y-5 print:hidden">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
@@ -564,11 +773,14 @@ export default function AdminDashboard() {
           </div>
         </header>
 
-        <div className="grid grid-cols-4 gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-1.5 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-1.5 text-xs">
           {[
             { id: 'shops', label: `Shops (${shops.length})` },
             { id: 'approvals', label: `Requests (${pendingRequestsCount})` },
             { id: 'employees', label: `Staff (${pendingEmployeesCount})` },
+            { id: 'finance', label: 'Finance' },
+            { id: 'receivables', label: `Due (${orders.filter((o) => o.payment_status !== 'PAID').length})` },
+            { id: 'expenses', label: 'Expenses' },
             { id: 'audit', label: 'Audit Log' },
           ].map((tab) => (
             <button
@@ -954,6 +1166,408 @@ export default function AdminDashboard() {
           </>
         )}
 
+        {activeTab === 'finance' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-3 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="text-slate-400">City:</span>
+                <input
+                  type="text"
+                  value={financeCity}
+                  onChange={(e) => setFinanceCity(e.target.value)}
+                  className="w-28 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1.5 text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => loadFinance(financeBasis, financeCity)}
+                  className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950"
+                >
+                  Apply
+                </button>
+              </div>
+              <div className="flex items-center gap-1 rounded-xl bg-[#070D17] p-1">
+                {['cash', 'billed'].map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => {
+                      setFinanceBasis(b);
+                      loadFinance(b, financeCity);
+                    }}
+                    className={`rounded-lg px-3 py-1 font-semibold uppercase ${
+                      financeBasis === b ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
+                    }`}
+                  >
+                    {b}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
+                <div className="text-[11px] text-slate-400">Units Sold</div>
+                <div className="mt-1 text-lg font-extrabold text-white tabular-nums">
+                  {financeSummary.units_sold}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
+                <div className="text-[11px] text-slate-400">Gross Revenue</div>
+                <div className="mt-1 text-lg font-extrabold text-white tabular-nums">
+                  {formatInr(financeSummary.gross_revenue)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
+                <div className="text-[11px] text-slate-400">Collected Cash</div>
+                <div className="mt-1 text-lg font-extrabold text-emerald-300 tabular-nums">
+                  {formatInr(financeSummary.collected_cash)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
+                <div className="text-[11px] text-slate-400">Expenses & COGS</div>
+                <div className="mt-1 text-lg font-extrabold text-amber-300 tabular-nums">
+                  {formatInr(financeSummary.total_expenses)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 col-span-2 sm:col-span-1">
+                <div className="text-[11px] text-slate-400">Net Profit</div>
+                <div className="mt-1 text-lg font-extrabold text-emerald-400 tabular-nums">
+                  {formatInr(financeSummary.net_profit)}
+                </div>
+                <div className="text-[10px] text-slate-400">{financeSummary.margin_pct}% margin</div>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleCreateOrder}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
+            >
+              <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
+                <Wallet className="h-4 w-4 text-emerald-400" /> Record New Sales Order
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <select
+                  value={orderForm.shop_id}
+                  onChange={(e) => setOrderForm({ ...orderForm, shop_id: e.target.value })}
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  required
+                >
+                  <option value="">Select Shop</option>
+                  {shops.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.card_code || 'no-slot'})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={orderForm.plan_code}
+                  onChange={(e) => setOrderForm({ ...orderForm, plan_code: e.target.value })}
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                >
+                  <option value="starter">Starter</option>
+                  <option value="growth">Growth</option>
+                  <option value="renewal">Renewal</option>
+                </select>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={orderForm.gross_amount}
+                  onChange={(e) => setOrderForm({ ...orderForm, gross_amount: e.target.value })}
+                  placeholder="Gross INR"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  required
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  value={orderForm.initial_paid_amount}
+                  onChange={(e) => setOrderForm({ ...orderForm, initial_paid_amount: e.target.value })}
+                  placeholder="Paid Now INR"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <select
+                  value={orderForm.payment_method}
+                  onChange={(e) => setOrderForm({ ...orderForm, payment_method: e.target.value })}
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                >
+                  <option value="UPI">UPI</option>
+                  <option value="CASH">Cash</option>
+                  <option value="BANK">Bank Transfer</option>
+                  <option value="CARD">Card</option>
+                </select>
+                <input
+                  type="text"
+                  value={orderForm.reference_no}
+                  onChange={(e) => setOrderForm({ ...orderForm, reference_no: e.target.value })}
+                  placeholder="UTR / Txn Ref (optional)"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+              >
+                Create Order
+              </button>
+            </form>
+
+            {plans.length > 0 && (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
+                <div className="font-bold text-white">Configured Plans ({plans.length})</div>
+                <div className="flex flex-wrap gap-2">
+                  {plans.map((p) => (
+                    <span
+                      key={p.id}
+                      className="rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1 text-slate-200"
+                    >
+                      {p.name}: {formatInr(p.price_inr)} · Comm: {p.commission_type} {p.commission_value}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'receivables' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2 text-xs">
+              {['ALL', 'UNPAID', 'PARTIAL', 'PAID'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setFinanceFilter(st)}
+                  className={`rounded-xl px-3 py-1.5 font-semibold ${
+                    financeFilter === st
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'border border-slate-700 bg-[#0E1726] text-slate-300'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            {filteredOrders.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
+                Is filter ke liye koi order nahi mila.
+              </div>
+            ) : (
+              filteredOrders.map((o) => (
+                <div
+                  key={o.id}
+                  className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-white">
+                      Order #{o.id} · {o.shop_name} ({o.slot_code || 'no-slot'})
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {o.payment_hold && (
+                        <span className="rounded bg-rose-950 border border-rose-500/40 px-2 py-0.5 text-[10px] text-rose-200">
+                          HOLD
+                        </span>
+                      )}
+                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        {o.payment_status}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-slate-300 tabular-nums">
+                    Net: {formatInr(o.net_amount)} · Paid: {formatInr(o.paid_amount)} · Due:{' '}
+                    <span className="text-amber-300 font-semibold">{formatInr(o.balance_due)}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {Number(o.balance_due) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentDrawerOrder(o);
+                          setPaymentForm({
+                            amount: String(o.balance_due),
+                            method: 'UPI',
+                            reference_no: '',
+                            notes: '',
+                          });
+                        }}
+                        className="rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950"
+                      >
+                        Record Payment
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleOrderHold(o.id)}
+                      className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-1.5 font-semibold text-amber-200"
+                    >
+                      {o.payment_hold ? 'Release Hold' : 'Hold Slot'}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'expenses' && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleCreateExpense}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs"
+            >
+              <h2 className="text-sm font-bold text-white">Log Expense</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <select
+                  value={expenseForm.category}
+                  onChange={(e) => setExpenseForm({ ...expenseForm, category: e.target.value })}
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                >
+                  <option value="MATERIAL">Material / COGS</option>
+                  <option value="PRINTING">Printing</option>
+                  <option value="SHIPPING">Shipping</option>
+                  <option value="INFRA">Infra / Hosting</option>
+                  <option value="TRAVEL">Travel / Petrol</option>
+                  <option value="MARKETING">Marketing</option>
+                  <option value="PAYROLL">Salaries / Incentives</option>
+                  <option value="MISC">Miscellaneous</option>
+                </select>
+                <input
+                  type="text"
+                  value={expenseForm.city}
+                  onChange={(e) => setExpenseForm({ ...expenseForm, city: e.target.value })}
+                  placeholder="City"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={expenseForm.amount}
+                  onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })}
+                  placeholder="Amount INR"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="date"
+                  value={expenseForm.expense_date}
+                  onChange={(e) => setExpenseForm({ ...expenseForm, expense_date: e.target.value })}
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="text"
+                  value={expenseForm.vendor}
+                  onChange={(e) => setExpenseForm({ ...expenseForm, vendor: e.target.value })}
+                  placeholder="Vendor"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="text"
+                  value={expenseForm.notes}
+                  onChange={(e) => setExpenseForm({ ...expenseForm, notes: e.target.value })}
+                  placeholder="Notes"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+              >
+                Save Expense
+              </button>
+            </form>
+
+            <form
+              onSubmit={handleCreateBatchCost}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs"
+            >
+              <h2 className="text-sm font-bold text-white">Record Slot Batch COGS (pt-xxx)</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  value={batchCostForm.prefix}
+                  onChange={(e) => setBatchCostForm({ ...batchCostForm, prefix: e.target.value })}
+                  placeholder="pt-"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  value={batchCostForm.start_num}
+                  onChange={(e) => setBatchCostForm({ ...batchCostForm, start_num: e.target.value })}
+                  placeholder="Start"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  value={batchCostForm.end_num}
+                  onChange={(e) => setBatchCostForm({ ...batchCostForm, end_num: e.target.value })}
+                  placeholder="End"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  value={batchCostForm.material_cost_total}
+                  onChange={(e) => setBatchCostForm({ ...batchCostForm, material_cost_total: e.target.value })}
+                  placeholder="Material INR"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  value={batchCostForm.print_cost_total}
+                  onChange={(e) => setBatchCostForm({ ...batchCostForm, print_cost_total: e.target.value })}
+                  placeholder="Print INR"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  value={batchCostForm.shipping_cost_total}
+                  onChange={(e) => setBatchCostForm({ ...batchCostForm, shipping_cost_total: e.target.value })}
+                  placeholder="Shipping INR"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+              >
+                Save Batch COGS
+              </button>
+            </form>
+
+            <div className="space-y-2 text-xs">
+              {expenses.map((exp) => (
+                <div
+                  key={exp.id}
+                  className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 flex items-center justify-between"
+                >
+                  <div>
+                    <span className="font-bold text-white">{exp.category}</span> · {exp.city} ·{' '}
+                    {exp.expense_date}
+                    {exp.vendor ? ` · ${exp.vendor}` : ''}
+                  </div>
+                  <span className="font-bold text-amber-300 tabular-nums">{formatInr(exp.amount)}</span>
+                </div>
+              ))}
+              {batchCosts.map((bc) => (
+                <div
+                  key={`bc-${bc.id}`}
+                  className="rounded-xl border border-slate-800 bg-[#070D17] px-4 py-3 flex items-center justify-between"
+                >
+                  <div>
+                    Batch {bc.prefix}
+                    {bc.start_num}–{bc.end_num} ({bc.city})
+                  </div>
+                  <span className="font-bold text-emerald-300 tabular-nums">
+                    COGS: {formatInr(bc.total_cost)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {activeTab === 'approvals' && (
           <div className="space-y-3">
             {requests.length === 0 ? (
@@ -1108,6 +1722,67 @@ export default function AdminDashboard() {
           </div>
         )}
       </div>
+
+      {paymentDrawerOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={handleRecordPayment}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-5 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white">
+                Record Payment — Order #{paymentDrawerOrder.id}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPaymentDrawerOrder(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              type="number"
+              step="0.01"
+              required
+              value={paymentForm.amount}
+              onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
+              placeholder="Amount INR"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <select
+              value={paymentForm.method}
+              onChange={(e) => setPaymentForm({ ...paymentForm, method: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            >
+              <option value="UPI">UPI</option>
+              <option value="CASH">Cash</option>
+              <option value="BANK">Bank Transfer</option>
+              <option value="CARD">Card</option>
+            </select>
+            <input
+              type="text"
+              value={paymentForm.reference_no}
+              onChange={(e) => setPaymentForm({ ...paymentForm, reference_no: e.target.value })}
+              placeholder="UTR / Txn Ref (unique)"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <input
+              type="text"
+              value={paymentForm.notes}
+              onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
+              placeholder="Notes (optional)"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950"
+            >
+              Confirm Payment
+            </button>
+          </form>
+        </div>
+      )}
 
       {showPrintGrid && (
         <section className="mx-auto max-w-5xl mt-6 print:mt-0 print:block">

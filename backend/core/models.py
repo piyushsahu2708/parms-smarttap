@@ -219,3 +219,147 @@ class AuditLog(models.Model):
     def __str__(self):
         actor_name = self.actor.username if self.actor else 'system'
         return f"{actor_name}: {self.action} ({self.target_type}:{self.target_id})"
+
+
+# --- Phase 1 & 2 Finance / Orders / Expenses Models ---
+
+class ProductPlan(models.Model):
+    COMMISSION_TYPES = [
+        ('FLAT', 'Flat INR'),
+        ('PCT', 'Percentage'),
+    ]
+
+    code = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=80)
+    price_inr = models.DecimalField(max_digits=10, decimal_places=2)
+    commission_type = models.CharField(max_length=16, choices=COMMISSION_TYPES, default='FLAT')
+    commission_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"{self.name} (₹{self.price_inr})"
+
+
+class SlotBatchCost(models.Model):
+    prefix = models.CharField(max_length=16, default='pt-')
+    start_num = models.IntegerField()
+    end_num = models.IntegerField()
+    city = models.CharField(max_length=64, default='Pune')
+    material_cost_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    print_cost_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    shipping_cost_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['prefix', 'start_num', 'end_num'])]
+        ordering = ['-created_at']
+
+    @property
+    def total_cost(self):
+        return (self.material_cost_total or 0) + (self.print_cost_total or 0) + (self.shipping_cost_total or 0)
+
+    def __str__(self):
+        return f"{self.prefix}{self.start_num}-{self.end_num} ({self.city})"
+
+
+class SalesOrder(models.Model):
+    class OrderType(models.TextChoices):
+        NEW = 'NEW', 'New Sale'
+        RENEWAL = 'RENEWAL', 'Renewal'
+
+    class PaymentStatus(models.TextChoices):
+        UNPAID = 'UNPAID', 'Unpaid'
+        PARTIAL = 'PARTIAL', 'Partial'
+        PAID = 'PAID', 'Paid'
+        REFUNDED = 'REFUNDED', 'Refunded'
+
+    shop = models.ForeignKey('core.Shop', on_delete=models.PROTECT, related_name='orders')
+    salesman = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sales_orders',
+    )
+    plan = models.ForeignKey(ProductPlan, on_delete=models.PROTECT, related_name='orders')
+    slot_code = models.CharField(max_length=32, blank=True)
+    order_type = models.CharField(max_length=16, choices=OrderType.choices, default=OrderType.NEW)
+    gross_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    discount_amount = models.DecimalField(max_length=12, decimal_places=2, default=0)
+    paid_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    commission_earned = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    payment_status = models.CharField(
+        max_length=16, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID
+    )
+    payment_hold = models.BooleanField(default=False)
+    due_date = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['payment_status', 'due_date']),
+            models.Index(fields=['salesman', 'created_at']),
+        ]
+        ordering = ['-created_at']
+
+    @property
+    def net_amount(self):
+        return max(self.gross_amount - self.discount_amount, 0)
+
+    @property
+    def balance_due(self):
+        return max(self.net_amount - self.paid_amount, 0)
+
+    def __str__(self):
+        return f"Order #{self.id} - {self.shop.name} ({self.payment_status})"
+
+
+class PaymentTransaction(models.Model):
+    class Method(models.TextChoices):
+        UPI = 'UPI', 'UPI'
+        CASH = 'CASH', 'Cash'
+        BANK = 'BANK', 'Bank Transfer'
+        CARD = 'CARD', 'Card'
+
+    order = models.ForeignKey(SalesOrder, on_delete=models.CASCADE, related_name='transactions')
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    method = models.CharField(max_length=16, choices=Method.choices)
+    reference_no = models.CharField(max_length=80, blank=True, null=True, unique=True)
+    paid_at = models.DateTimeField(default=timezone.now)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    notes = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-paid_at']
+
+    def __str__(self):
+        return f"Txn #{self.id} - ₹{self.amount} ({self.method})"
+
+
+class Expense(models.Model):
+    class Category(models.TextChoices):
+        MATERIAL = 'MATERIAL', 'Material / COGS'
+        PRINTING = 'PRINTING', 'Printing'
+        SHIPPING = 'SHIPPING', 'Shipping'
+        INFRA = 'INFRA', 'Infra / Hosting'
+        TRAVEL = 'TRAVEL', 'Travel / Petrol'
+        MARKETING = 'MARKETING', 'Marketing'
+        PAYROLL = 'PAYROLL', 'Salaries / Incentives'
+        MISC = 'MISC', 'Miscellaneous'
+
+    category = models.CharField(max_length=24, choices=Category.choices)
+    city = models.CharField(max_length=64, default='Pune')
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    expense_date = models.DateField(default=timezone.now)
+    vendor = models.CharField(max_length=120, blank=True)
+    reference_no = models.CharField(max_length=80, blank=True)
+    notes = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['expense_date', 'city', 'category'])]
+        ordering = ['-expense_date', '-created_at']
+
+    def __str__(self):
+        return f"{self.category} - ₹{self.amount} ({self.city})"
