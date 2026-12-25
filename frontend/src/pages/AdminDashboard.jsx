@@ -190,7 +190,15 @@ export default function AdminDashboard() {
   const [statusMsg, setStatusMsg] = useState('');
   const [selectedQrShop, setSelectedQrShop] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
-  const [batchForm, setBatchForm] = useState({ prefix: 'pt-', addCount: 10, start: 1, end: 10, pad: 3, city: 'Pune', plan_tier: 'starter' });
+  const [batchForm, setBatchForm] = useState({
+    prefix: 'pt-',
+    addCount: 10,
+    start: 1,
+    end: 10,
+    pad: 3,
+    city: 'Pune',
+    plan_tier: 'starter',
+  });
 
   const nextStartNumber = useMemo(() => {
     const prefix = normalizePrefix(batchForm.prefix);
@@ -211,7 +219,13 @@ export default function AdminDashboard() {
     }
     const start = maxNum + 1;
     const count = Math.max(1, Math.min(250, Number(nextCount) || 1));
-    setBatchForm((prev) => ({ ...prev, prefix: nextPrefix, addCount: count, start, end: start + count - 1 }));
+    setBatchForm((prev) => ({
+      ...prev,
+      prefix: nextPrefix,
+      addCount: count,
+      start,
+      end: start + count - 1,
+    }));
   };
 
   const loadQrScans = async (zeroOnly = qrZeroOnly) => {
@@ -343,7 +357,11 @@ export default function AdminDashboard() {
 
   const handleToggleRoleActive = async (assignment) => {
     try {
-      await api.patch(resolvePath(`/admin/roles/${assignment.id}/`), { is_active: !assignment.is_active }, { headers: getAuthHeaders() });
+      await api.patch(
+        resolvePath(`/admin/roles/${assignment.id}/`),
+        { is_active: !assignment.is_active },
+        { headers: getAuthHeaders() }
+      );
       setStatusMsg(`Updated ${assignment.username} access.`);
       await loadAll();
     } catch (err) {
@@ -413,7 +431,11 @@ export default function AdminDashboard() {
     setErrorMsg('');
     setStatusMsg('');
     try {
-      const res = await api.post(resolvePath(`/admin/shops/${shopId}/approve/`), { card_code: code }, { headers: getAuthHeaders() });
+      const res = await api.post(
+        resolvePath(`/admin/shops/${shopId}/approve/`),
+        { card_code: code },
+        { headers: getAuthHeaders() }
+      );
       replaceShopInState(res.data);
       setStatusMsg(`Slot ${code} assigned to ${res.data.name || 'shop'}.`);
       await loadAll();
@@ -509,16 +531,20 @@ export default function AdminDashboard() {
     e.preventDefault();
     setErrorMsg('');
     try {
-      await api.post(resolvePath('/admin/orders/'), {
-        shop_id: Number(orderForm.shop_id),
-        plan_code: orderForm.plan_code,
-        gross_amount: orderForm.gross_amount,
-        discount_amount: orderForm.discount_amount || '0',
-        initial_paid_amount: orderForm.initial_paid_amount || '0',
-        payment_method: orderForm.payment_method,
-        reference_no: orderForm.reference_no.trim(),
-        due_date: orderForm.due_date || null,
-      }, { headers: getAuthHeaders() });
+      await api.post(
+        resolvePath('/admin/orders/'),
+        {
+          shop_id: Number(orderForm.shop_id),
+          plan_code: orderForm.plan_code,
+          gross_amount: orderForm.gross_amount,
+          discount_amount: orderForm.discount_amount || '0',
+          initial_paid_amount: orderForm.initial_paid_amount || '0',
+          payment_method: orderForm.payment_method,
+          reference_no: orderForm.reference_no.trim(),
+          due_date: orderForm.due_date || null,
+        },
+        { headers: getAuthHeaders() }
+      );
       setStatusMsg('Sales order created.');
       setOrderForm((prev) => ({ ...prev, reference_no: '', initial_paid_amount: '0' }));
       await loadFinance();
@@ -587,12 +613,16 @@ export default function AdminDashboard() {
     e.preventDefault();
     setErrorMsg('');
     try {
-      await api.post(resolvePath('/admin/batch-costs/'), {
-        ...batchCostForm,
-        prefix: normalizePrefix(batchCostForm.prefix),
-        start_num: Number(batchCostForm.start_num) || 1,
-        end_num: Number(batchCostForm.end_num) || 1,
-      }, { headers: getAuthHeaders() });
+      await api.post(
+        resolvePath('/admin/batch-costs/'),
+        {
+          ...batchCostForm,
+          prefix: normalizePrefix(batchCostForm.prefix),
+          start_num: Number(batchCostForm.start_num) || 1,
+          end_num: Number(batchCostForm.end_num) || 1,
+        },
+        { headers: getAuthHeaders() }
+      );
       setStatusMsg('Batch COGS recorded.');
       await loadFinance();
     } catch (err) {
@@ -628,7 +658,11 @@ export default function AdminDashboard() {
     if (!payoutSalesmanId) return;
     setErrorMsg('');
     try {
-      await api.post(resolvePath('/admin/payouts/'), { salesman_id: Number(payoutSalesmanId), period_start: dailyDate, period_end: dailyDate }, { headers: getAuthHeaders() });
+      await api.post(
+        resolvePath('/admin/payouts/'),
+        { salesman_id: Number(payoutSalesmanId), period_start: dailyDate, period_end: dailyDate },
+        { headers: getAuthHeaders() }
+      );
       setStatusMsg('Payout ledger entry generated.');
       await loadFinance();
     } catch (err) {
@@ -662,9 +696,18 @@ export default function AdminDashboard() {
     const count = Math.max(1, Math.min(250, Number(batchForm.addCount) || 1));
     const end = Number(batchForm.end) || start + count - 1;
     try {
-      const res = await api.post(resolvePath('/admin/slots/batch/'), {
-        prefix, start, end, pad: Number(batchForm.pad) || 3, city: batchForm.city.trim() || 'Pune', plan_tier: batchForm.plan_tier,
-      }, { headers: getAuthHeaders(), timeout: 60000 });
+      const res = await api.post(
+        resolvePath('/admin/slots/batch/'),
+        {
+          prefix,
+          start,
+          end,
+          pad: Number(batchForm.pad) || 3,
+          city: batchForm.city.trim() || 'Pune',
+          plan_tier: batchForm.plan_tier,
+        },
+        { headers: getAuthHeaders(), timeout: 60000 }
+      );
       setPdfRange({ start, end });
       setStatusMsg(`Batch ready: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`);
       await loadAll();
@@ -720,19 +763,29 @@ export default function AdminDashboard() {
     }).join('');
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return setErrorMsg('Popup block hua hai.');
-    win.document.write(`<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`);
+    win.document.write(
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
+    );
     win.document.close();
   };
 
   const filteredOrders = useMemo(
-    () => orders.filter((o) => (financeFilter === 'ALL' || o.payment_status === financeFilter) && (agingBucket === 'ALL' || o.aging_bucket === agingBucket)),
+    () =>
+      orders.filter(
+        (o) =>
+          (financeFilter === 'ALL' || o.payment_status === financeFilter) &&
+          (agingBucket === 'ALL' || o.aging_bucket === agingBucket)
+      ),
     [orders, financeFilter, agingBucket]
   );
   const lowStockCount = useMemo(() => inventory.filter((i) => i.is_low_stock).length, [inventory]);
   const pendingEmployeesCount = employees.filter((e) => e.approval_status === 'pending').length;
   const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
   const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
-  const maxSeriesVal = useMemo(() => Math.max(...(financeSummary.series || []).map((d) => Math.max(d.revenue || 0, d.expense || 0)), 1), [financeSummary.series]);
+  const maxSeriesVal = useMemo(
+    () => Math.max(...(financeSummary.series || []).map((d) => Math.max(d.revenue || 0, d.expense || 0)), 1),
+    [financeSummary.series]
+  );
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6 print:bg-white print:text-black print:p-2">
@@ -764,11 +817,20 @@ export default function AdminDashboard() {
             { id: 'receivables', label: `Due (${orders.filter((o) => o.payment_status !== 'PAID').length})` },
             { id: 'expenses', label: `Stock (${lowStockCount})` },
             { id: 'access', label: `Access (${roles.length})` },
-            { id: 'employees', label: `Staff (${pendingEmployeesCount})` },
+            { id: 'employees', label: `Staff (${employees.length})` },
             { id: 'approvals', label: `Req (${pendingRequestsCount})` },
             { id: 'audit', label: 'Audit' },
           ].map((tab) => (
-            <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`rounded-xl py-2 font-semibold transition ${activeTab === tab.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800/70'}`}>{tab.label}</button>
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`rounded-xl py-2 font-semibold transition ${
+                activeTab === tab.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800/70'
+              }`}
+            >
+              {tab.label}
+            </button>
           ))}
         </div>
 
@@ -778,8 +840,28 @@ export default function AdminDashboard() {
         {activeTab === 'qr-scans' && (
           <div className="space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button type="button" onClick={() => { const next = !qrZeroOnly; setQrZeroOnly(next); loadQrScans(next); }} className={`rounded-xl px-3 py-1.5 font-semibold ${qrZeroOnly ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-[#0E1726]'}`}>Zero-Scan Slots ({qrScans.zero_scan_slots_count})</button>
-              {canExportCsv && <button type="button" onClick={() => handleDownloadCsv('qr-scans')} className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-emerald-200"><Download className="h-3.5 w-3.5" /> Export QR Scans CSV</button>}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !qrZeroOnly;
+                  setQrZeroOnly(next);
+                  loadQrScans(next);
+                }}
+                className={`rounded-xl px-3 py-1.5 font-semibold ${
+                  qrZeroOnly ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-[#0E1726]'
+                }`}
+              >
+                Zero-Scan Slots ({qrScans.zero_scan_slots_count})
+              </button>
+              {canExportCsv && (
+                <button
+                  type="button"
+                  onClick={() => handleDownloadCsv('qr-scans')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-emerald-200"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export QR Scans CSV
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-slate-400">Scans Today</div><div className="text-xl font-extrabold text-emerald-300 tabular-nums">{qrScans.scans_today}</div></div>
@@ -790,12 +872,22 @@ export default function AdminDashboard() {
             {qrZeroOnly ? (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2">
                 <h2 className="font-bold text-amber-300">Zero-Scan Slots</h2>
-                {(qrScans.zero_scan_slots || []).map((z) => <div key={z.code} className="rounded-lg bg-[#070D17] px-3 py-2 flex justify-between"><strong className="uppercase">{z.code}</strong><span className="text-slate-400">{z.shop_name}</span></div>)}
+                {(qrScans.zero_scan_slots || []).map((z) => (
+                  <div key={z.code} className="rounded-lg bg-[#070D17] px-3 py-2 flex justify-between">
+                    <strong className="uppercase">{z.code}</strong>
+                    <span className="text-slate-400">{z.shop_name}</span>
+                  </div>
+                ))}
               </div>
             ) : (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2">
                 <h2 className="font-bold text-white">Top Shops by QR Scans</h2>
-                {(qrScans.top_shops || []).map((row) => <div key={`${row.shop_id}-${row.slot_code}`} className="rounded-lg bg-[#070D17] px-3 py-2 flex justify-between"><div><strong className="text-white">{row.shop_name}</strong> ({row.slot_code})</div><div className="text-emerald-300 tabular-nums">Total: {row.total_scans} · Review: {row.review_scans} · Social: {row.social_scans}</div></div>)}
+                {(qrScans.top_shops || []).map((row) => (
+                  <div key={`${row.shop_id}-${row.slot_code}`} className="rounded-lg bg-[#070D17] px-3 py-2 flex justify-between">
+                    <div><strong className="text-white">{row.shop_name}</strong> ({row.slot_code})</div>
+                    <div className="text-emerald-300 tabular-nums">Total: {row.total_scans} · Review: {row.review_scans} · Social: {row.social_scans}</div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -843,8 +935,16 @@ export default function AdminDashboard() {
 
             {selectedQrShop && (
               <div className="rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 space-y-3">
-                <div className="flex items-center justify-between"><div><h3 className="text-sm font-bold text-white">QR Kit — {selectedQrShop.name} ({selectedQrShop.card_code})</h3><p className="text-xs text-slate-400">Owner: {selectedQrShop.username || '—'} · {selectedQrShop.account_email || 'No email set'}</p></div><button type="button" onClick={() => setSelectedQrShop(null)} className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300">Close</button></div>
-                <DualQRCard shopName={selectedQrShop.name || 'Parms Merchant'} slotCode={(selectedQrShop.card_code || 'pt-001').toLowerCase()} hubUrl={selectedQrShop.public_hub_url || `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`} reviewUrl={selectedQrShop.review_redirect_url || `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`} />
+                <div className="flex items-center justify-between">
+                  <div><h3 className="text-sm font-bold text-white">QR Kit — {selectedQrShop.name} ({selectedQrShop.card_code})</h3><p className="text-xs text-slate-400">Owner: {selectedQrShop.username || '—'} · {selectedQrShop.account_email || 'No email set'}</p></div>
+                  <button type="button" onClick={() => setSelectedQrShop(null)} className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300">Close</button>
+                </div>
+                <DualQRCard
+                  shopName={selectedQrShop.name || 'Parms Merchant'}
+                  slotCode={(selectedQrShop.card_code || 'pt-001').toLowerCase()}
+                  hubUrl={selectedQrShop.public_hub_url || `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`}
+                  reviewUrl={selectedQrShop.review_redirect_url || `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`}
+                />
               </div>
             )}
 
@@ -887,10 +987,36 @@ export default function AdminDashboard() {
           <div className="space-y-4">
             {me?.is_super_admin ? (
               <form onSubmit={handleAssignRole} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
-                <h2 className="text-sm font-bold text-white">Owner Role Assignment (Partner / Father)</h2>
+                <h2 className="text-sm font-bold text-white">Owner Role Assignment (Partner / Father / Staff)</h2>
+                {employees.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                    <span>Quick Staff:</span>
+                    {employees.map((emp) => (
+                      <button
+                        key={emp.id}
+                        type="button"
+                        onClick={() => setRoleForm((prev) => ({ ...prev, username: emp.username }))}
+                        className="rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1 text-emerald-300 hover:border-emerald-500/50"
+                      >
+                        {emp.username}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input type="text" required value={roleForm.username} onChange={(e) => setRoleForm({ ...roleForm, username: e.target.value })} placeholder="Existing Django username" className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-                  <select value={roleForm.role} onChange={(e) => setRoleForm({ ...roleForm, role: e.target.value })} className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white">
+                  <input
+                    type="text"
+                    required
+                    value={roleForm.username}
+                    onChange={(e) => setRoleForm({ ...roleForm, username: e.target.value })}
+                    placeholder="Existing Django username (e.g. Shilpiji)"
+                    className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                  <select
+                    value={roleForm.role}
+                    onChange={(e) => setRoleForm({ ...roleForm, role: e.target.value })}
+                    className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  >
                     <option value="FINANCE_ADMIN">FINANCE_ADMIN (Father / Finance)</option>
                     <option value="CO_ADMIN">CO_ADMIN (Business Partner)</option>
                     <option value="SUPER_ADMIN">SUPER_ADMIN (Owner)</option>
@@ -923,13 +1049,21 @@ export default function AdminDashboard() {
               {roles.map((r) => (
                 <div key={r.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-bold text-white">{r.username} <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-emerald-300">{r.role}</span></div>
-                    <div className="text-slate-400">Active: {r.is_active ? 'Yes' : 'Frozen'} · Payouts: {r.can_settle_payouts ? 'Yes' : 'No'} · Delete: {r.can_delete_shops ? 'Yes' : 'No'}</div>
+                    <div className="font-bold text-white">
+                      {r.username} <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-emerald-300">{r.role}</span>
+                    </div>
+                    <div className="text-slate-400">
+                      Active: {r.is_active ? 'Yes' : 'Frozen'} · Payouts: {r.can_settle_payouts ? 'Yes' : 'No'} · Delete: {r.can_delete_shops ? 'Yes' : 'No'}
+                    </div>
                   </div>
                   {me?.is_super_admin && (
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => handleToggleRoleActive(r)} className="rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-white">{r.is_active ? 'Freeze' : 'Unfreeze'}</button>
-                      <button type="button" onClick={() => handleRevokeRole(r.id)} className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-rose-200">Revoke</button>
+                      <button type="button" onClick={() => handleToggleRoleActive(r)} className="rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-white">
+                        {r.is_active ? 'Freeze' : 'Unfreeze'}
+                      </button>
+                      <button type="button" onClick={() => handleRevokeRole(r.id)} className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-rose-200">
+                        Revoke
+                      </button>
                     </div>
                   )}
                 </div>
@@ -948,7 +1082,19 @@ export default function AdminDashboard() {
                   { id: 'month', label: 'This Month' },
                   { id: 'custom', label: 'Custom' },
                 ].map((p) => (
-                  <button key={p.id} type="button" onClick={() => { setFinancePeriod(p.id); loadFinance(p.id, financeBasis, financeCity, dailyDate); }} className={`rounded-lg px-2.5 py-1.5 font-semibold ${financePeriod === p.id ? 'bg-emerald-500 text-slate-950' : 'bg-[#070D17] text-slate-300'}`}>{p.label}</button>
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setFinancePeriod(p.id);
+                      loadFinance(p.id, financeBasis, financeCity, dailyDate);
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 font-semibold ${
+                      financePeriod === p.id ? 'bg-emerald-500 text-slate-950' : 'bg-[#070D17] text-slate-300'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
                 ))}
                 {financePeriod === 'custom' && (
                   <>
@@ -961,11 +1107,31 @@ export default function AdminDashboard() {
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {['cash', 'billed'].map((b) => (
-                  <button key={b} type="button" onClick={() => { setFinanceBasis(b); loadFinance(financePeriod, b, financeCity, dailyDate); }} className={`rounded-lg px-2.5 py-1 font-semibold uppercase ${financeBasis === b ? 'bg-emerald-500 text-slate-950' : 'bg-[#070D17] text-slate-300'}`}>{b}</button>
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => {
+                      setFinanceBasis(b);
+                      loadFinance(financePeriod, b, financeCity, dailyDate);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 font-semibold uppercase ${
+                      financeBasis === b ? 'bg-emerald-500 text-slate-950' : 'bg-[#070D17] text-slate-300'
+                    }`}
+                  >
+                    {b}
+                  </button>
                 ))}
-                {canExportCsv && ['orders', 'expenses', 'payouts', 'batch-profit'].map((t) => (
-                  <button key={t} type="button" onClick={() => handleDownloadCsv(t)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] px-2.5 py-1 text-[11px] text-emerald-200"><Download className="h-3 w-3" /> {t}</button>
-                ))}
+                {canExportCsv &&
+                  ['orders', 'expenses', 'payouts', 'batch-profit'].map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => handleDownloadCsv(t)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] px-2.5 py-1 text-[11px] text-emerald-200"
+                    >
+                      <Download className="h-3 w-3" /> {t}
+                    </button>
+                  ))}
               </div>
             </div>
 
@@ -1176,45 +1342,89 @@ export default function AdminDashboard() {
               </div>
               <button type="submit" className="rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950">Save Batch COGS</button>
             </form>
-            {expenses.map((exp) => <div key={exp.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 text-xs flex justify-between"><div>{exp.category} · {exp.city} · {exp.expense_date}</div><div className="text-amber-300 font-bold">{formatInr(exp.amount)}</div></div>)}
-            {batchCosts.map((bc) => <div key={`bc-${bc.id}`} className="rounded-xl border border-slate-800 bg-[#070D17] px-4 py-3 text-xs flex justify-between"><div>{bc.prefix}{bc.start_num}–{bc.end_num}</div><div className="text-emerald-300 font-bold">{formatInr(bc.total_cost)}</div></div>)}
+            {expenses.map((exp) => (
+              <div key={exp.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 text-xs flex justify-between">
+                <div>{exp.category} · {exp.city} · {exp.expense_date}</div>
+                <div className="text-amber-300 font-bold">{formatInr(exp.amount)}</div>
+              </div>
+            ))}
+            {batchCosts.map((bc) => (
+              <div key={`bc-${bc.id}`} className="rounded-xl border border-slate-800 bg-[#070D17] px-4 py-3 text-xs flex justify-between">
+                <div>{bc.prefix}{bc.start_num}–{bc.end_num}</div>
+                <div className="text-emerald-300 font-bold">{formatInr(bc.total_cost)}</div>
+              </div>
+            ))}
           </div>
         )}
 
         {activeTab === 'approvals' && (
           <div className="space-y-3">
-            {requests.length === 0 ? <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">Koi change request nahi hai.</div> : requests.map((req) => (
-              <div key={req.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
-                <div className="flex justify-between"><span className="font-bold text-white">#{req.id} · {req.request_type}</span><span className="text-emerald-300">{req.status}</span></div>
-                <div className="text-slate-300 break-all">{req.requested_value}</div>
-                {req.status === 'pending' && <div className="flex gap-2"><button type="button" disabled={busyId === `req-${req.id}`} onClick={() => handleRequestDecision(req.id, 'approve')} className="rounded-xl bg-emerald-500 px-3.5 py-1.5 font-bold text-slate-950">Approve</button><button type="button" disabled={busyId === `req-${req.id}`} onClick={() => handleRequestDecision(req.id, 'reject')} className="rounded-xl border border-rose-500/40 px-3.5 py-1.5 text-rose-200">Reject</button></div>}
-              </div>
-            ))}
+            {requests.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">Koi change request nahi hai.</div>
+            ) : (
+              requests.map((req) => (
+                <div key={req.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
+                  <div className="flex justify-between"><span className="font-bold text-white">#{req.id} · {req.request_type}</span><span className="text-emerald-300">{req.status}</span></div>
+                  <div className="text-slate-300 break-all">{req.requested_value}</div>
+                  {req.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <button type="button" disabled={busyId === `req-${req.id}`} onClick={() => handleRequestDecision(req.id, 'approve')} className="rounded-xl bg-emerald-500 px-3.5 py-1.5 font-bold text-slate-950">Approve</button>
+                      <button type="button" disabled={busyId === `req-${req.id}`} onClick={() => handleRequestDecision(req.id, 'reject')} className="rounded-xl border border-rose-500/40 px-3.5 py-1.5 text-rose-200">Reject</button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         )}
 
         {activeTab === 'employees' && (
           <div className="space-y-3">
-            {employees.length === 0 ? <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">Koi sales employee registered nahi hai.</div> : employees.map((emp) => (
-              <div key={emp.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div><UserCheck className="inline h-4 w-4 text-emerald-400 mr-1" /><strong className="text-white">{emp.username}</strong> · {emp.approval_status} · {emp.city}</div>
-                <div className="flex gap-2">
-                  {emp.approval_status !== 'approved' && <button type="button" onClick={() => handleEmployeeAction(emp.id, 'approve')} className="rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950">Approve</button>}
-                  {emp.approval_status !== 'suspended' && <button type="button" onClick={() => handleEmployeeAction(emp.id, 'suspend')} className="rounded-xl border border-amber-500/40 px-3 py-1.5 text-amber-200">Suspend</button>}
+            {employees.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">Koi sales employee registered nahi hai.</div>
+            ) : (
+              employees.map((emp) => (
+                <div key={emp.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <UserCheck className="inline h-4 w-4 text-emerald-400 mr-1" />
+                    <strong className="text-white">{emp.username}</strong> · {emp.approval_status} · {emp.city}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleForm((prev) => ({ ...prev, username: emp.username, role: 'FINANCE_ADMIN' }));
+                        setActiveTab('access');
+                      }}
+                      className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-200"
+                    >
+                      Assign Role
+                    </button>
+                    {emp.approval_status !== 'approved' && (
+                      <button type="button" onClick={() => handleEmployeeAction(emp.id, 'approve')} className="rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950">Approve</button>
+                    )}
+                    {emp.approval_status !== 'suspended' && (
+                      <button type="button" onClick={() => handleEmployeeAction(emp.id, 'suspend')} className="rounded-xl border border-amber-500/40 px-3 py-1.5 text-amber-200">Suspend</button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         )}
 
         {activeTab === 'audit' && (
           <div className="space-y-2 text-xs">
-            {auditLogs.length === 0 ? <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-slate-400">Audit logs abhi khali hain.</div> : auditLogs.map((log) => (
-              <div key={log.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 flex justify-between gap-2">
-                <div><ClipboardList className="inline h-4 w-4 text-emerald-400 mr-1.5" /><strong className="text-white">{log.actor_username}</strong> <span className="text-emerald-300">{log.action}</span> ({log.target_type}:{log.target_id})</div>
-                <span className="text-slate-500">{new Date(log.created_at).toLocaleString('en-IN')}</span>
-              </div>
-            ))}
+            {auditLogs.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-slate-400">Audit logs abhi khali hain.</div>
+            ) : (
+              auditLogs.map((log) => (
+                <div key={log.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 flex justify-between gap-2">
+                  <div><ClipboardList className="inline h-4 w-4 text-emerald-400 mr-1.5" /><strong className="text-white">{log.actor_username}</strong> <span className="text-emerald-300">{log.action}</span> ({log.target_type}:{log.target_id})</div>
+                  <span className="text-slate-500">{new Date(log.created_at).toLocaleString('en-IN')}</span>
+                </div>
+              ))
+            )}
           </div>
         )}
       </div>
