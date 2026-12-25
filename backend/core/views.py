@@ -33,10 +33,13 @@ from .models import (
     CardSlot,
     ChangeRequest,
     Expense,
+    InventoryItem,
     PasswordResetOTP,
     PaymentTransaction,
     ProductPlan,
+    RefundRecord,
     SalesOrder,
+    SalesmanPayout,
     Shop,
     SlotBatchCost,
     TapEvent,
@@ -48,10 +51,12 @@ from .serializers import (
     EmailOrUsernameTokenObtainPairSerializer,
     EmployeeRegisterSerializer,
     ExpenseSerializer,
+    InventoryItemSerializer,
     OwnerRegisterSerializer,
-    PaymentTransactionSerializer,
     ProductPlanSerializer,
+    RefundRecordSerializer,
     SalesOrderSerializer,
+    SalesmanPayoutSerializer,
     ShopSerializer,
     SlotBatchCostSerializer,
     UserProfileSerializer,
@@ -221,11 +226,7 @@ def _create_dummy_slot_stand(slot, city='Pune', plan_tier='starter'):
         dummy_username = f'{base_u}_{counter}'
         counter += 1
 
-    dummy_user = User(
-        username=dummy_username,
-        email='',
-        is_active=False,
-    )
+    dummy_user = User(username=dummy_username, email='', is_active=False)
     dummy_user.set_unusable_password()
     dummy_user.save()
 
@@ -342,14 +343,15 @@ def _compute_commission(plan: ProductPlan, net_amount: Decimal) -> Decimal:
 
 def _recalc_order_status(order: SalesOrder):
     net = max(order.gross_amount - order.discount_amount, Decimal('0'))
-    if order.payment_status == SalesOrder.PaymentStatus.REFUNDED and order.paid_amount <= 0:
+    if order.refunded_amount >= net and net > 0 and order.paid_amount <= 0:
+        order.payment_status = SalesOrder.PaymentStatus.REFUNDED
         return
     if order.paid_amount >= net and net > 0:
         order.payment_status = SalesOrder.PaymentStatus.PAID
     elif order.paid_amount > 0:
         order.payment_status = SalesOrder.PaymentStatus.PARTIAL
     else:
-        order.payment_status = SalesOrder.PaymentStatus.UNPAID
+        order.payment_status = SalesOrder.PaymentStatus.REFUNDED if order.refunded_amount > 0 else SalesOrder.PaymentStatus.UNPAID
 
 
 @api_view(['GET', 'HEAD'])
@@ -664,7 +666,7 @@ def public_review_redirect(request, code):
     return redirect(f'{_frontend_base_url()}/s/{slot.code}')
 
 
-# --- Phase 4 Owner Endpoints ---
+# --- Owner Endpoints ---
 
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
@@ -691,17 +693,8 @@ def owner_shop_view(request):
         request.user.save(update_fields=['email'])
 
     allowed_fields = {
-        'name',
-        'phone',
-        'city',
-        'business_category',
-        'whatsapp_number',
-        'instagram_url',
-        'facebook_url',
-        'maps_url',
-        'upi_link',
-        'offer_banner',
-        'show_parms_branding',
+        'name', 'phone', 'city', 'business_category', 'whatsapp_number',
+        'instagram_url', 'facebook_url', 'maps_url', 'upi_link', 'offer_banner', 'show_parms_branding',
     }
     payload = {k: v for k, v in request.data.items() if k in allowed_fields}
     serializer = ShopSerializer(shop, data=payload, partial=True)
@@ -741,7 +734,7 @@ def owner_requests_view(request):
     return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
 
 
-# --- Phase 3 Employee Endpoints ---
+# --- Employee Endpoints ---
 
 @api_view(['GET'])
 @permission_classes([IsApprovedEmployeeOrAdmin])
@@ -829,6 +822,13 @@ def employee_onboard_shop(request):
 def employee_shops_view(request):
     qs = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').filter(onboarded_by=request.user).order_by('-created_at')
     return Response([_serialize_shop_with_user(shop) for shop in qs])
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def employee_payouts_view(request):
+    qs = SalesmanPayout.objects.select_related('salesman', 'settled_by').filter(salesman=request.user)
+    return Response(SalesmanPayoutSerializer(qs[:100], many=True).data)
 
 
 @api_view(['POST'])
@@ -1109,14 +1109,13 @@ def admin_audit_logs(request):
     return Response(AuditLogSerializer(logs, many=True).data)
 
 
-# --- Phase 1 & 2 Admin Finance / Orders / Expenses Endpoints ---
+# --- Phase 1 & 2 Finance / Orders / Expenses ---
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
 def admin_plans_view(request):
     if request.method == 'GET':
-        qs = ProductPlan.objects.order_by('id')
-        return Response(ProductPlanSerializer(qs, many=True).data)
+        return Response(ProductPlanSerializer(ProductPlan.objects.order_by('id'), many=True).data)
 
     data = request.data
     code = (data.get('code') or '').strip().lower()
@@ -1151,7 +1150,7 @@ def admin_plans_view(request):
 @permission_classes([IsAdminUser])
 def admin_orders_view(request):
     if request.method == 'GET':
-        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related('transactions')
+        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related('transactions', 'refunds')
         pay_status = (request.query_params.get('payment_status') or '').strip().upper()
         city = (request.query_params.get('city') or '').strip()
         if pay_status and pay_status != 'ALL':
@@ -1205,6 +1204,7 @@ def admin_orders_view(request):
             gross_amount=gross_amount,
             discount_amount=discount_amount,
             paid_amount=Decimal('0'),
+            refunded_amount=Decimal('0'),
             commission_earned=commission_earned,
             payment_hold=bool(data.get('payment_hold', False)),
             due_date=due_date,
@@ -1263,13 +1263,7 @@ def admin_record_payment_view(request, order_id):
             if order.payment_status == SalesOrder.PaymentStatus.PAID and bool(data.get('release_hold', True)):
                 order.payment_hold = False
             order.save(update_fields=['paid_amount', 'payment_status', 'payment_hold'])
-            record_audit(
-                request.user,
-                'payment_recorded',
-                'sales_order',
-                order.id,
-                {'txn_id': txn.id, 'amount': str(amount), 'method': method, 'ref': reference_no or ''},
-            )
+            record_audit(request.user, 'payment_recorded', 'sales_order', order.id, {'txn_id': txn.id, 'amount': str(amount)})
     except SalesOrder.DoesNotExist:
         return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
     except IntegrityError:
@@ -1291,14 +1285,54 @@ def admin_toggle_order_hold_view(request, order_id):
         elif not order.payment_hold and order.shop and order.shop.status == 'suspended' and order.paid_amount > 0:
             order.shop.status = 'active'
             order.shop.save(update_fields=['status'])
-        record_audit(
-            request.user,
-            'order_hold_toggled',
-            'sales_order',
-            order.id,
-            {'payment_hold': order.payment_hold, 'shop_status': order.shop.status},
-        )
+        record_audit(request.user, 'order_hold_toggled', 'sales_order', order.id, {'payment_hold': order.payment_hold})
     return Response(SalesOrderSerializer(order).data)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_refund_order_view(request, order_id):
+    data = request.data
+    try:
+        amount = Decimal(str(data.get('amount') or '0'))
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid refund amount.'}, status=status.HTTP_400_BAD_REQUEST)
+    if amount <= 0:
+        return Response({'detail': 'Refund amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
+    reason = (data.get('reason') or 'Refund issued').strip()
+
+    try:
+        with transaction.atomic():
+            order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
+            net_amount = max(order.gross_amount - order.discount_amount, Decimal('0'))
+            clawback = Decimal('0.00')
+            if net_amount > 0 and order.commission_earned > 0:
+                ratio = min(amount / net_amount, Decimal('1'))
+                clawback = min(order.commission_earned, (order.commission_earned * ratio).quantize(Decimal('0.01')))
+
+            refund = RefundRecord.objects.create(
+                order=order,
+                amount=amount,
+                reason=reason,
+                commission_clawback=clawback,
+                processed_by=request.user,
+            )
+            order.refunded_amount = (order.refunded_amount or Decimal('0')) + amount
+            order.paid_amount = max((order.paid_amount or Decimal('0')) - amount, Decimal('0'))
+            order.commission_earned = max((order.commission_earned or Decimal('0')) - clawback, Decimal('0'))
+            _recalc_order_status(order)
+            order.save(update_fields=['refunded_amount', 'paid_amount', 'commission_earned', 'payment_status'])
+            record_audit(
+                request.user,
+                'order_refunded',
+                'sales_order',
+                order.id,
+                {'refund_id': refund.id, 'amount': str(amount), 'clawback': str(clawback)},
+            )
+    except SalesOrder.DoesNotExist:
+        return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['GET', 'POST'])
@@ -1318,13 +1352,7 @@ def admin_expenses_view(request):
     serializer.is_valid(raise_exception=True)
     with transaction.atomic():
         expense = serializer.save(created_by=request.user)
-        record_audit(
-            request.user,
-            'expense_created',
-            'expense',
-            expense.id,
-            {'category': expense.category, 'amount': str(expense.amount), 'city': expense.city},
-        )
+        record_audit(request.user, 'expense_created', 'expense', expense.id, {'category': expense.category, 'amount': str(expense.amount)})
     return Response(ExpenseSerializer(expense).data, status=status.HTTP_201_CREATED)
 
 
@@ -1332,21 +1360,188 @@ def admin_expenses_view(request):
 @permission_classes([IsAdminUser])
 def admin_batch_costs_view(request):
     if request.method == 'GET':
-        qs = SlotBatchCost.objects.all()[:100]
-        return Response(SlotBatchCostSerializer(qs, many=True).data)
+        return Response(SlotBatchCostSerializer(SlotBatchCost.objects.all()[:100], many=True).data)
 
     serializer = SlotBatchCostSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     with transaction.atomic():
         batch_cost = serializer.save()
-        record_audit(
-            request.user,
-            'batch_cost_recorded',
-            'slot_batch_cost',
-            batch_cost.id,
-            {'prefix': batch_cost.prefix, 'start': batch_cost.start_num, 'end': batch_cost.end_num},
-        )
+        record_audit(request.user, 'batch_cost_recorded', 'slot_batch_cost', batch_cost.id, {'prefix': batch_cost.prefix})
     return Response(SlotBatchCostSerializer(batch_cost).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAdminUser])
+def admin_inventory_view(request):
+    if request.method == 'GET':
+        return Response(InventoryItemSerializer(InventoryItem.objects.all()[:200], many=True).data)
+
+    data = request.data
+    sku = (data.get('sku') or '').strip().upper()
+    name = (data.get('name') or '').strip()
+    if not sku or not name:
+        return Response({'detail': 'sku and name are required.'}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        qty_on_hand = int(data.get('qty_on_hand') or 0)
+        reorder_level = int(data.get('reorder_level') or 10)
+        avg_unit_cost = Decimal(str(data.get('avg_unit_cost') or '0'))
+    except (ValueError, InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid inventory values.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    item, _ = InventoryItem.objects.update_or_create(
+        sku=sku,
+        defaults={
+            'name': name,
+            'unit': (data.get('unit') or 'pcs').strip(),
+            'qty_on_hand': qty_on_hand,
+            'reorder_level': reorder_level,
+            'avg_unit_cost': avg_unit_cost,
+        },
+    )
+    record_audit(request.user, 'inventory_upserted', 'inventory_item', item.id, {'sku': item.sku, 'qty': item.qty_on_hand})
+    return Response(InventoryItemSerializer(item).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_inventory_adjust_view(request, item_id):
+    try:
+        delta = int(request.data.get('delta') or 0)
+    except (ValueError, TypeError):
+        return Response({'detail': 'Invalid delta.'}, status=status.HTTP_400_BAD_REQUEST)
+    with transaction.atomic():
+        item = InventoryItem.objects.select_for_update().get(id=item_id)
+        item.qty_on_hand = max(0, item.qty_on_hand + delta)
+        item.save(update_fields=['qty_on_hand', 'updated_at'])
+        record_audit(request.user, 'inventory_adjusted', 'inventory_item', item.id, {'delta': delta, 'qty': item.qty_on_hand})
+    return Response(InventoryItemSerializer(item).data)
+
+
+# --- Phase 3 Salesman Daily Tracker & Payout Settlement ---
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_salesmen_daily_view(request):
+    date_str = (request.query_params.get('date') or timezone.localdate().isoformat()).strip()
+    target_date = parse_date(date_str) or timezone.localdate()
+
+    orders = SalesOrder.objects.select_related('salesman', 'shop').filter(created_at__date=target_date)
+    grouped = {}
+    for o in orders:
+        if not o.salesman:
+            continue
+        uid = o.salesman.id
+        if uid not in grouped:
+            grouped[uid] = {
+                'salesman_id': uid,
+                'salesman_username': o.salesman.username,
+                'date': target_date.isoformat(),
+                'units_sold': 0,
+                'gross_sales': Decimal('0'),
+                'collected_cash': Decimal('0'),
+                'earned_commission': Decimal('0'),
+            }
+        entry = grouped[uid]
+        entry['units_sold'] += 1
+        entry['gross_sales'] += max((o.gross_amount or Decimal('0')) - (o.discount_amount or Decimal('0')), Decimal('0'))
+        entry['collected_cash'] += o.paid_amount or Decimal('0')
+        entry['earned_commission'] += o.commission_earned or Decimal('0')
+
+    rows = [
+        {
+            **v,
+            'gross_sales': str(v['gross_sales']),
+            'collected_cash': str(v['collected_cash']),
+            'earned_commission': str(v['earned_commission']),
+        }
+        for v in grouped.values()
+    ]
+    return Response({'date': target_date.isoformat(), 'salesmen': rows})
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAdminUser])
+def admin_payouts_view(request):
+    if request.method == 'GET':
+        qs = SalesmanPayout.objects.select_related('salesman', 'settled_by').all()
+        p_status = (request.query_params.get('status') or '').strip().upper()
+        if p_status and p_status != 'ALL':
+            qs = qs.filter(status=p_status)
+        return Response(SalesmanPayoutSerializer(qs[:200], many=True).data)
+
+    data = request.data
+    salesman = get_object_or_404(User, id=data.get('salesman_id'))
+    period_start = parse_date(str(data.get('period_start') or '')) or timezone.localdate()
+    period_end = parse_date(str(data.get('period_end') or '')) or period_start
+
+    orders = SalesOrder.objects.filter(
+        salesman=salesman,
+        created_at__date__gte=period_start,
+        created_at__date__lte=period_end,
+    )
+    units_sold = orders.count()
+    earned_comm = orders.aggregate(v=Sum('commission_earned'))['v'] or Decimal('0')
+
+    payout = SalesmanPayout.objects.create(
+        salesman=salesman,
+        period_start=period_start,
+        period_end=period_end,
+        units_sold=units_sold,
+        earned_commission=earned_comm,
+        paid_amount=Decimal('0'),
+        status=SalesmanPayout.Status.PENDING,
+        notes=(data.get('notes') or '').strip(),
+    )
+    record_audit(request.user, 'payout_created', 'salesman_payout', payout.id, {'salesman': salesman.username})
+    return Response(SalesmanPayoutSerializer(payout).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_settle_payout_view(request, payout_id):
+    data = request.data
+    try:
+        amount = Decimal(str(data.get('amount') or '0'))
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid payout amount.'}, status=status.HTTP_400_BAD_REQUEST)
+    if amount <= 0:
+        return Response({'detail': 'Payout amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    method = (data.get('payment_method') or PaymentTransaction.Method.UPI).upper()
+    utr_ref = (data.get('utr_ref') or '').strip() or None
+    paid_at = parse_datetime(str(data.get('paid_at') or '')) or timezone.now()
+    notes = (data.get('notes') or '').strip()
+
+    try:
+        with transaction.atomic():
+            payout = SalesmanPayout.objects.select_for_update().select_related('salesman').get(id=payout_id)
+            payout.paid_amount = (payout.paid_amount or Decimal('0')) + amount
+            payout.payment_method = method
+            if utr_ref:
+                payout.utr_ref = utr_ref
+            payout.paid_at = paid_at
+            payout.settled_by = request.user
+            payout.status = (
+                SalesmanPayout.Status.PAID
+                if payout.paid_amount >= payout.earned_commission
+                else SalesmanPayout.Status.APPROVED
+            )
+            if notes:
+                payout.notes = notes
+            payout.save()
+            record_audit(
+                request.user,
+                'payout_settled',
+                'salesman_payout',
+                payout.id,
+                {'amount': str(amount), 'utr': utr_ref or '', 'status': payout.status},
+            )
+    except SalesmanPayout.DoesNotExist:
+        return Response({'detail': 'Payout not found.'}, status=status.HTTP_404_NOT_FOUND)
+    except IntegrityError:
+        return Response({'detail': 'Duplicate UTR reference.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response(SalesmanPayoutSerializer(payout).data)
 
 
 @api_view(['GET'])
@@ -1359,8 +1554,10 @@ def admin_finance_summary_view(request):
 
     orders_qs = SalesOrder.objects.select_related('shop', 'plan')
     txns_qs = PaymentTransaction.objects.select_related('order', 'order__shop')
+    refunds_qs = RefundRecord.objects.select_related('order', 'order__shop')
     expenses_qs = Expense.objects.all()
     batch_costs_qs = SlotBatchCost.objects.all()
+    payouts_qs = SalesmanPayout.objects.filter(status=SalesmanPayout.Status.PAID)
 
     start_date = parse_date(start_str) if start_str else None
     end_date = parse_date(end_str) if end_str else None
@@ -1368,16 +1565,21 @@ def admin_finance_summary_view(request):
     if start_date:
         orders_qs = orders_qs.filter(created_at__date__gte=start_date)
         txns_qs = txns_qs.filter(paid_at__date__gte=start_date)
+        refunds_qs = refunds_qs.filter(refunded_at__date__gte=start_date)
         expenses_qs = expenses_qs.filter(expense_date__gte=start_date)
         batch_costs_qs = batch_costs_qs.filter(created_at__date__gte=start_date)
+        payouts_qs = payouts_qs.filter(paid_at__date__gte=start_date)
     if end_date:
         orders_qs = orders_qs.filter(created_at__date__lte=end_date)
         txns_qs = txns_qs.filter(paid_at__date__lte=end_date)
+        refunds_qs = refunds_qs.filter(refunded_at__date__lte=end_date)
         expenses_qs = expenses_qs.filter(expense_date__lte=end_date)
         batch_costs_qs = batch_costs_qs.filter(created_at__date__lte=end_date)
+        payouts_qs = payouts_qs.filter(paid_at__date__lte=end_date)
     if city:
         orders_qs = orders_qs.filter(shop__city__iexact=city)
         txns_qs = txns_qs.filter(order__shop__city__iexact=city)
+        refunds_qs = refunds_qs.filter(order__shop__city__iexact=city)
         expenses_qs = expenses_qs.filter(city__iexact=city)
         batch_costs_qs = batch_costs_qs.filter(city__iexact=city)
 
@@ -1385,6 +1587,8 @@ def admin_finance_summary_view(request):
     discount_sum = orders_qs.aggregate(v=Sum('discount_amount'))['v'] or Decimal('0')
     gross_revenue = max(gross_sum - discount_sum, Decimal('0'))
     collected_cash = txns_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
+    refunded_amount = refunds_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
+    settled_payouts = payouts_qs.aggregate(v=Sum('paid_amount'))['v'] or Decimal('0')
     commission_earned = orders_qs.aggregate(v=Sum('commission_earned'))['v'] or Decimal('0')
 
     expense_sum = expenses_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
@@ -1393,11 +1597,7 @@ def admin_finance_summary_view(request):
         p=Sum('print_cost_total'),
         s=Sum('shipping_cost_total'),
     )
-    batch_cogs = (
-        (batch_agg['m'] or Decimal('0'))
-        + (batch_agg['p'] or Decimal('0'))
-        + (batch_agg['s'] or Decimal('0'))
-    )
+    batch_cogs = (batch_agg['m'] or Decimal('0')) + (batch_agg['p'] or Decimal('0')) + (batch_agg['s'] or Decimal('0'))
     total_expenses = expense_sum + batch_cogs
 
     receivables_due = Decimal('0')
@@ -1405,7 +1605,7 @@ def admin_finance_summary_view(request):
         receivables_due += max((o.gross_amount - o.discount_amount) - o.paid_amount, Decimal('0'))
 
     revenue_base = gross_revenue if basis == 'billed' else collected_cash
-    net_profit = revenue_base - total_expenses
+    net_profit = revenue_base - refunded_amount - total_expenses - settled_payouts
     margin_pct = float((net_profit / revenue_base) * 100) if revenue_base > 0 else 0.0
 
     return Response({
@@ -1413,6 +1613,8 @@ def admin_finance_summary_view(request):
         'units_sold': orders_qs.count(),
         'gross_revenue': str(gross_revenue),
         'collected_cash': str(collected_cash),
+        'refunded_amount': str(refunded_amount),
+        'settled_payouts': str(settled_payouts),
         'receivables_due': str(receivables_due),
         'commission_earned': str(commission_earned),
         'expenses_logged': str(expense_sum),

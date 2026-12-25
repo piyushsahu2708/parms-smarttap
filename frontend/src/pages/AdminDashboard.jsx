@@ -76,11 +76,24 @@ export default function AdminDashboard() {
   const [busyId, setBusyId] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);
 
-  // Phase 1 & 2 Finance state
+  // Finance, Inventory & Payouts state
   const [plans, setPlans] = useState([]);
   const [orders, setOrders] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [batchCosts, setBatchCosts] = useState([]);
+  const [inventory, setInventory] = useState([]);
+  const [dailySales, setDailySales] = useState([]);
+  const [dailyDate, setDailyDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payouts, setPayouts] = useState([]);
+  const [payoutSalesmanId, setPayoutSalesmanId] = useState('');
+  const [settleDrawerPayout, setSettleDrawerPayout] = useState(null);
+  const [settleForm, setSettleForm] = useState({
+    amount: '',
+    payment_method: 'UPI',
+    utr_ref: '',
+    notes: '',
+  });
+
   const [financeBasis, setFinanceBasis] = useState('cash');
   const [financeCity, setFinanceCity] = useState('Pune');
   const [financeFilter, setFinanceFilter] = useState('ALL');
@@ -88,6 +101,8 @@ export default function AdminDashboard() {
     units_sold: 0,
     gross_revenue: '0',
     collected_cash: '0',
+    refunded_amount: '0',
+    settled_payouts: '0',
     receivables_due: '0',
     total_expenses: '0',
     batch_cogs: '0',
@@ -112,6 +127,9 @@ export default function AdminDashboard() {
     reference_no: '',
     notes: '',
   });
+  const [refundDrawerOrder, setRefundDrawerOrder] = useState(null);
+  const [refundForm, setRefundForm] = useState({ amount: '', reason: '' });
+
   const [expenseForm, setExpenseForm] = useState({
     category: 'MATERIAL',
     city: 'Pune',
@@ -129,6 +147,14 @@ export default function AdminDashboard() {
     material_cost_total: '',
     print_cost_total: '',
     shipping_cost_total: '',
+  });
+  const [inventoryForm, setInventoryForm] = useState({
+    sku: 'NTAG213',
+    name: 'NTAG213 NFC Sticker',
+    unit: 'pcs',
+    qty_on_hand: '100',
+    reorder_level: '20',
+    avg_unit_cost: '18',
   });
 
   const [showPrintGrid, setShowPrintGrid] = useState(false);
@@ -179,18 +205,40 @@ export default function AdminDashboard() {
     }));
   };
 
-  const loadFinance = async (basisOverride = financeBasis, cityOverride = financeCity) => {
+  const loadFinance = async (
+    basisOverride = financeBasis,
+    cityOverride = financeCity,
+    dateOverride = dailyDate
+  ) => {
     const headers = getAuthHeaders();
     const params = new URLSearchParams();
     params.set('basis', basisOverride);
     if (cityOverride) params.set('city', cityOverride);
 
-    const [summaryRes, ordersRes, expensesRes, costsRes, plansRes] = await Promise.all([
-      api.get(resolvePath(`/admin/finance/summary/?${params.toString()}`), { headers }).catch(() => ({ data: null })),
+    const [
+      summaryRes,
+      ordersRes,
+      expensesRes,
+      costsRes,
+      plansRes,
+      invRes,
+      dailyRes,
+      payoutsRes,
+    ] = await Promise.all([
+      api
+        .get(resolvePath(`/admin/finance/summary/?${params.toString()}`), { headers })
+        .catch(() => ({ data: null })),
       api.get(resolvePath('/admin/orders/'), { headers }).catch(() => ({ data: [] })),
       api.get(resolvePath('/admin/expenses/'), { headers }).catch(() => ({ data: [] })),
       api.get(resolvePath('/admin/batch-costs/'), { headers }).catch(() => ({ data: [] })),
       api.get(resolvePath('/admin/plans/'), { headers }).catch(() => ({ data: [] })),
+      api.get(resolvePath('/admin/inventory/'), { headers }).catch(() => ({ data: [] })),
+      api
+        .get(resolvePath(`/admin/salesmen/daily/?date=${encodeURIComponent(dateOverride)}`), {
+          headers,
+        })
+        .catch(() => ({ data: { salesmen: [] } })),
+      api.get(resolvePath('/admin/payouts/'), { headers }).catch(() => ({ data: [] })),
     ]);
 
     if (summaryRes.data) setFinanceSummary(summaryRes.data);
@@ -198,6 +246,9 @@ export default function AdminDashboard() {
     setExpenses(Array.isArray(expensesRes.data) ? expensesRes.data : []);
     setBatchCosts(Array.isArray(costsRes.data) ? costsRes.data : []);
     setPlans(Array.isArray(plansRes.data) ? plansRes.data : []);
+    setInventory(Array.isArray(invRes.data) ? invRes.data : []);
+    setDailySales(Array.isArray(dailyRes.data?.salesmen) ? dailyRes.data.salesmen : []);
+    setPayouts(Array.isArray(payoutsRes.data) ? payoutsRes.data : []);
   };
 
   const loadAll = async () => {
@@ -234,7 +285,12 @@ export default function AdminDashboard() {
       const slotList = Array.isArray(slotsRes.data) ? slotsRes.data : [];
       setSlots(slotList);
 
-      setEmployees(Array.isArray(empRes.data) ? empRes.data : []);
+      const empList = Array.isArray(empRes.data) ? empRes.data : [];
+      setEmployees(empList);
+      if (empList.length > 0 && !payoutSalesmanId) {
+        setPayoutSalesmanId(String(empList[0].user || empList[0].id));
+      }
+
       setRequests(Array.isArray(reqRes.data) ? reqRes.data : []);
       setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
 
@@ -363,10 +419,13 @@ export default function AdminDashboard() {
   };
 
   const handleDeleteShop = async (shop) => {
-    const ok = window.confirm(
-      `Delete "${shop.name}" aur uska owner account? Linked slot reset ho kar Unclaimed Stand ban jayega.`
-    );
-    if (!ok) return;
+    if (
+      !window.confirm(
+        `Delete "${shop.name}" aur uska owner account? Linked slot reset ho kar Unclaimed Stand ban jayega.`
+      )
+    ) {
+      return;
+    }
     setBusyId(shop.id);
     setErrorMsg('');
     setStatusMsg('');
@@ -423,7 +482,6 @@ export default function AdminDashboard() {
     }
   };
 
-  // --- Phase 1 & 2 Handlers ---
   const handleCreateOrder = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -477,6 +535,27 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleRefundOrder = async (e) => {
+    e.preventDefault();
+    if (!refundDrawerOrder) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.post(
+        resolvePath(`/admin/orders/${refundDrawerOrder.id}/refund/`),
+        refundForm,
+        { headers: getAuthHeaders() }
+      );
+      setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
+      setRefundDrawerOrder(null);
+      setRefundForm({ amount: '', reason: '' });
+      setStatusMsg(`Refund issued on Order #${res.data.id} (commission clawed back).`);
+      await loadFinance();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Refund issue nahi ho paya.');
+    }
+  };
+
   const handleToggleOrderHold = async (orderId) => {
     setErrorMsg('');
     setStatusMsg('');
@@ -499,14 +578,7 @@ export default function AdminDashboard() {
     setErrorMsg('');
     setStatusMsg('');
     try {
-      await api.post(
-        resolvePath('/admin/expenses/'),
-        {
-          ...expenseForm,
-          amount: expenseForm.amount,
-        },
-        { headers: getAuthHeaders() }
-      );
+      await api.post(resolvePath('/admin/expenses/'), expenseForm, { headers: getAuthHeaders() });
       setStatusMsg('Expense logged.');
       setExpenseForm((prev) => ({ ...prev, amount: '', vendor: '', reference_no: '', notes: '' }));
       await loadFinance();
@@ -523,13 +595,10 @@ export default function AdminDashboard() {
       await api.post(
         resolvePath('/admin/batch-costs/'),
         {
+          ...batchCostForm,
           prefix: normalizePrefix(batchCostForm.prefix),
           start_num: Number(batchCostForm.start_num) || 1,
           end_num: Number(batchCostForm.end_num) || 1,
-          city: batchCostForm.city.trim() || 'Pune',
-          material_cost_total: batchCostForm.material_cost_total || '0',
-          print_cost_total: batchCostForm.print_cost_total || '0',
-          shipping_cost_total: batchCostForm.shipping_cost_total || '0',
         },
         { headers: getAuthHeaders() }
       );
@@ -537,6 +606,80 @@ export default function AdminDashboard() {
       await loadFinance();
     } catch (err) {
       setErrorMsg(err?.response?.data?.detail || 'Batch COGS save nahi ho paya.');
+    }
+  };
+
+  const handleSaveInventory = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await api.post(resolvePath('/admin/inventory/'), inventoryForm, {
+        headers: getAuthHeaders(),
+      });
+      setStatusMsg('Inventory item saved.');
+      await loadFinance();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Inventory save nahi ho paya.');
+    }
+  };
+
+  const handleAdjustInventory = async (itemId, delta) => {
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.post(
+        resolvePath(`/admin/inventory/${itemId}/adjust/`),
+        { delta },
+        { headers: getAuthHeaders() }
+      );
+      setInventory((prev) => prev.map((it) => (it.id === res.data.id ? res.data : it)));
+      setStatusMsg(`Stock updated: ${res.data.sku} (${res.data.qty_on_hand} ${res.data.unit}).`);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Stock adjust nahi ho paya.');
+    }
+  };
+
+  const handleGeneratePayout = async (e) => {
+    e.preventDefault();
+    if (!payoutSalesmanId) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await api.post(
+        resolvePath('/admin/payouts/'),
+        {
+          salesman_id: Number(payoutSalesmanId),
+          period_start: dailyDate,
+          period_end: dailyDate,
+        },
+        { headers: getAuthHeaders() }
+      );
+      setStatusMsg('Payout ledger entry generated.');
+      await loadFinance();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Payout generate nahi ho paya.');
+    }
+  };
+
+  const handleSettlePayout = async (e) => {
+    e.preventDefault();
+    if (!settleDrawerPayout) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.post(
+        resolvePath(`/admin/payouts/${settleDrawerPayout.id}/settle/`),
+        settleForm,
+        { headers: getAuthHeaders() }
+      );
+      setPayouts((prev) => prev.map((p) => (p.id === res.data.id ? res.data : p)));
+      setSettleDrawerPayout(null);
+      setSettleForm({ amount: '', payment_method: 'UPI', utr_ref: '', notes: '' });
+      setStatusMsg(`Payout #${res.data.id} settled (${res.data.status}).`);
+      await loadFinance();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Payout settle nahi ho paya.');
     }
   };
 
@@ -578,7 +721,6 @@ export default function AdminDashboard() {
           throw firstErr;
         }
       }
-
       setPdfRange({ start, end });
       setStatusMsg(
         `Batch ready (2 QRs/slot): ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
@@ -586,22 +728,15 @@ export default function AdminDashboard() {
       await loadAll();
     } catch (err) {
       const code = err?.response?.status;
-      const detail = err?.response?.data?.detail;
       if (code === 401) {
         localStorage.clear();
         sessionStorage.clear();
         navigate('/login', { replace: true });
         return;
       }
-      if (!err?.response) {
-        setErrorMsg(
-          `Batch slots create nahi ho paye (HTTP network/CORS). Render CORS_ALLOWED_ORIGINS mein ${window.location.origin} add karo.`
-        );
-      } else {
-        setErrorMsg(
-          detail ? `${detail} (HTTP ${code})` : `Batch slots create nahi ho paye (HTTP ${code}).`
-        );
-      }
+      setErrorMsg(
+        err?.response?.data?.detail || `Batch slots create nahi ho paye (HTTP ${code || 'network'}).`
+      );
     } finally {
       setBatchBusy(false);
     }
@@ -632,14 +767,15 @@ export default function AdminDashboard() {
     const prefix = normalizePrefix(batchForm.prefix);
     const minN = Math.min(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
     const maxN = Math.max(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
-
     return slots.filter((slot) => {
-      if (onlyUnclaimedPrint && (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))) {
+      if (
+        onlyUnclaimedPrint &&
+        (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))
+      ) {
         return false;
       }
       const num = parseSlotNumber(slot.code, prefix);
-      if (num === null) return false;
-      return num >= minN && num <= maxN;
+      return num !== null && num >= minN && num <= maxN;
     });
   }, [slots, batchForm.prefix, pdfRange.start, pdfRange.end, onlyUnclaimedPrint]);
 
@@ -648,11 +784,9 @@ export default function AdminDashboard() {
       setErrorMsg(`Range ${pdfRange.start}-${pdfRange.end} mein koi slot nahi mila.`);
       return;
     }
-
     const prefix = normalizePrefix(batchForm.prefix);
     const pad = Number(batchForm.pad) || 3;
     const title = `Parms SmartTap QRs (${prefix}${String(pdfRange.start).padStart(pad, '0')} to ${prefix}${String(pdfRange.end).padStart(pad, '0')})`;
-
     const cardsHtml = rangedSlots
       .map((slot) => {
         const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
@@ -660,73 +794,32 @@ export default function AdminDashboard() {
         const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
         const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
         const label = slot.is_claimed ? slot.shop_name : 'Unclaimed Stand';
-
-        return `
-          <div class="card">
-            <div class="head">
-              <strong>${escapeHtml(String(slot.code).toUpperCase())}</strong>
-              <span>${escapeHtml(label)}</span>
-            </div>
-            <div class="qrs">
-              <div class="qr">
-                <img src="${hubQrImg}" alt="Social QR ${escapeHtml(slot.code)}" />
-                <div>Social / Hub QR</div>
-              </div>
-              <div class="qr">
-                <img src="${reviewQrImg}" alt="Google Review QR ${escapeHtml(slot.code)}" />
-                <div>Google Review QR</div>
-              </div>
-            </div>
-          </div>
-        `;
+        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(label)}</span></div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
       })
       .join('');
-
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) {
       setErrorMsg('Popup block hua hai. Browser mein popup allow karke PDF export try karo.');
       return;
     }
-
-    win.document.write(`
-      <!doctype html>
-      <html>
-        <head>
-          <meta charset="utf-8" />
-          <title>${escapeHtml(title)}</title>
-          <style>
-            body { font-family: Arial, sans-serif; margin: 18px; color: #0f172a; }
-            h1 { font-size: 16px; margin-bottom: 14px; }
-            .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-            .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; break-inside: avoid; }
-            .head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
-            .qrs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: center; }
-            .qr { border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; font-size: 10px; font-weight: 700; }
-            .qr img { width: 112px; height: 112px; object-fit: contain; display: block; margin: 0 auto 4px; }
-            @media print { body { margin: 8px; } }
-          </style>
-        </head>
-        <body>
-          <h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1>
-          <div class="grid">${cardsHtml}</div>
-          <script>window.onload = function () { setTimeout(function () { window.print(); }, 450); };</script>
-        </body>
-      </html>
-    `);
+    win.document.write(
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
+    );
     win.document.close();
   };
 
-  const filteredOrders = useMemo(() => {
-    if (financeFilter === 'ALL') return orders;
-    return orders.filter((o) => o.payment_status === financeFilter);
-  }, [orders, financeFilter]);
-
+  const filteredOrders = useMemo(
+    () => (financeFilter === 'ALL' ? orders : orders.filter((o) => o.payment_status === financeFilter)),
+    [orders, financeFilter]
+  );
+  const lowStockCount = useMemo(() => inventory.filter((i) => i.is_low_stock).length, [inventory]);
   const pendingEmployeesCount = employees.filter((e) => e.approval_status === 'pending').length;
   const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
+  const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6 print:bg-white print:text-black print:p-2">
-      <div className="mx-auto max-w-3xl space-y-5 print:hidden">
+      <div className="mx-auto max-w-4xl space-y-5 print:hidden">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
@@ -736,22 +829,22 @@ export default function AdminDashboard() {
               Parms Admin — Directory & Lock Controls
             </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Shops: {shops.length} · Pending: {pendingShops.length} · Slots: {slots.length} (x2 QRs = {slots.length * 2}) ·
-              Employees: {employees.length} · Requests: {pendingEmployeesCount + pendingRequestsCount}
+              Shops: {shops.length} · Pending: {pendingShops.length} · Slots: {slots.length} (x2 QRs ={' '}
+              {slots.length * 2}) · Low Stock: {lowStockCount} · Payout Due: {pendingPayoutsCount}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowPrintGrid((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-400/50"
+              onClick={() => setShowPrintGrid((p) => !p)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-slate-200"
             >
               <QrCode className="h-4 w-4 text-emerald-300" /> {showPrintGrid ? 'Hide Grid' : 'QR Grid'}
             </button>
             <button
               type="button"
               onClick={handleExportRangePdf}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200"
             >
               <FileDown className="h-4 w-4 text-emerald-300" /> Range PDF
             </button>
@@ -759,29 +852,33 @@ export default function AdminDashboard() {
               type="button"
               onClick={loadAll}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-white hover:border-emerald-400/50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-white"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-950/70"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200"
             >
               <LogOut className="h-4 w-4" /> Logout
             </button>
           </div>
         </header>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-1.5 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 rounded-2xl border border-slate-800 bg-[#0E1726] p-1.5 text-xs">
           {[
             { id: 'shops', label: `Shops (${shops.length})` },
-            { id: 'approvals', label: `Requests (${pendingRequestsCount})` },
+            { id: 'approvals', label: `Req (${pendingRequestsCount})` },
             { id: 'employees', label: `Staff (${pendingEmployeesCount})` },
             { id: 'finance', label: 'Finance' },
-            { id: 'receivables', label: `Due (${orders.filter((o) => o.payment_status !== 'PAID').length})` },
-            { id: 'expenses', label: 'Expenses' },
-            { id: 'audit', label: 'Audit Log' },
+            { id: 'payouts', label: `Payouts (${pendingPayoutsCount})` },
+            {
+              id: 'receivables',
+              label: `Due (${orders.filter((o) => o.payment_status !== 'PAID').length})`,
+            },
+            { id: 'expenses', label: `Stock (${lowStockCount})` },
+            { id: 'audit', label: 'Audit' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -826,7 +923,6 @@ export default function AdminDashboard() {
                   {String(batchForm.end).padStart(Number(batchForm.pad) || 3, '0')}
                 </span>
               </div>
-
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <label className="space-y-1 text-xs">
                   <span className="text-slate-400">Prefix</span>
@@ -854,7 +950,9 @@ export default function AdminDashboard() {
                     type="number"
                     min={1}
                     value={batchForm.start}
-                    onChange={(e) => setBatchForm({ ...batchForm, start: Number(e.target.value) || 1 })}
+                    onChange={(e) =>
+                      setBatchForm({ ...batchForm, start: Number(e.target.value) || 1 })
+                    }
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
@@ -864,12 +962,13 @@ export default function AdminDashboard() {
                     type="number"
                     min={1}
                     value={batchForm.end}
-                    onChange={(e) => setBatchForm({ ...batchForm, end: Number(e.target.value) || 1 })}
+                    onChange={(e) =>
+                      setBatchForm({ ...batchForm, end: Number(e.target.value) || 1 })
+                    }
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
               </div>
-
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 border-t border-slate-800/80">
                 <label className="space-y-1 text-xs">
                   <span className="text-slate-400">PDF Start</span>
@@ -877,7 +976,9 @@ export default function AdminDashboard() {
                     type="number"
                     min={1}
                     value={pdfRange.start}
-                    onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
+                    onChange={(e) =>
+                      setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))
+                    }
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
@@ -887,7 +988,9 @@ export default function AdminDashboard() {
                     type="number"
                     min={1}
                     value={pdfRange.end}
-                    onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
+                    onChange={(e) =>
+                      setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))
+                    }
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                   />
                 </label>
@@ -910,7 +1013,6 @@ export default function AdminDashboard() {
                   </button>
                 </div>
               </div>
-
               <label className="inline-flex items-center gap-2 text-xs text-slate-300">
                 <input
                   type="checkbox"
@@ -920,7 +1022,6 @@ export default function AdminDashboard() {
                 />
                 PDF/grid mein sirf unclaimed/dummy slots dikhao
               </label>
-
               <button
                 type="submit"
                 disabled={batchBusy}
@@ -938,49 +1039,48 @@ export default function AdminDashboard() {
                   <h2 className="text-sm font-bold text-amber-300">
                     Pending / Unassigned Owners ({pendingShops.length})
                   </h2>
-                  <span className="text-[11px] text-slate-400">Slot assign karte hi /app live hoga</span>
+                  <span className="text-[11px] text-slate-400">
+                    Slot assign karte hi /app live hoga
+                  </span>
                 </div>
                 <div className="space-y-2.5">
-                  {pendingShops.map((shop) => {
-                    const isBusy = busyId === shop.id;
-                    return (
-                      <div
-                        key={shop.id}
-                        className="rounded-xl border border-slate-800 bg-[#070D17] p-3 flex flex-wrap items-center justify-between gap-2.5"
-                      >
-                        <div className="text-xs space-y-0.5">
-                          <div className="font-bold text-white">
-                            {shop.name || 'Unnamed Shop'}{' '}
-                            <span className="text-[11px] font-normal text-slate-400">
-                              ({shop.username || '—'} · {shop.city || 'Pune'})
-                            </span>
-                          </div>
-                          <div className="text-slate-400">
-                            {shop.account_email || 'No email'} · Status: {shop.status || 'pending'}
-                          </div>
+                  {pendingShops.map((shop) => (
+                    <div
+                      key={shop.id}
+                      className="rounded-xl border border-slate-800 bg-[#070D17] p-3 flex flex-wrap items-center justify-between gap-2.5"
+                    >
+                      <div className="text-xs space-y-0.5">
+                        <div className="font-bold text-white">
+                          {shop.name || 'Unnamed Shop'}{' '}
+                          <span className="text-[11px] font-normal text-slate-400">
+                            ({shop.username || '—'} · {shop.city || 'Pune'})
+                          </span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={slotInputs[shop.id] ?? ''}
-                            onChange={(e) =>
-                              setSlotInputs((prev) => ({ ...prev, [shop.id]: e.target.value }))
-                            }
-                            placeholder="pt-151"
-                            className="w-24 rounded-xl border border-slate-700 bg-[#0E1726] px-2.5 py-1.5 text-xs text-white"
-                          />
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleReassignSlot(shop.id)}
-                            className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
-                          >
-                            Assign Slot
-                          </button>
+                        <div className="text-slate-400">
+                          {shop.account_email || 'No email'} · Status: {shop.status || 'pending'}
                         </div>
                       </div>
-                    );
-                  })}
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={slotInputs[shop.id] ?? ''}
+                          onChange={(e) =>
+                            setSlotInputs((prev) => ({ ...prev, [shop.id]: e.target.value }))
+                          }
+                          placeholder="pt-151"
+                          className="w-24 rounded-xl border border-slate-700 bg-[#0E1726] px-2.5 py-1.5 text-xs text-white"
+                        />
+                        <button
+                          type="button"
+                          disabled={busyId === shop.id}
+                          onClick={() => handleReassignSlot(shop.id)}
+                          className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950"
+                        >
+                          Assign Slot
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -1030,7 +1130,6 @@ export default function AdminDashboard() {
                   const hubViews = Number(shop.hub_views_count ?? shop.hub_views ?? 0);
                   const reviewClicks = Number(shop.review_clicks_count ?? shop.review_clicks ?? 0);
                   const isBusy = busyId === shop.id;
-
                   return (
                     <div
                       key={shop.id}
@@ -1050,7 +1149,6 @@ export default function AdminDashboard() {
                           Reviews: {reviewClicks}
                         </span>
                       </div>
-
                       <p className="text-xs text-slate-400">
                         {shop.business_category || 'other'} · {shop.city || 'Pune'} · Plan:{' '}
                         {shop.plan_tier || 'starter'} · Slot:{' '}
@@ -1059,7 +1157,6 @@ export default function AdminDashboard() {
                         </span>
                         {shop.onboarded_by_username ? ` · By: ${shop.onboarded_by_username}` : ''}
                       </p>
-
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#070D17] px-3 py-2 text-xs">
                         <div className="text-slate-300 break-all">
                           <span className="text-slate-500">User:</span>{' '}
@@ -1067,7 +1164,9 @@ export default function AdminDashboard() {
                           <span className="mx-2 text-slate-600">·</span>
                           <span className="text-slate-500">Email:</span>{' '}
                           {shop.account_email ? (
-                            <span className="font-medium text-emerald-300">{shop.account_email}</span>
+                            <span className="font-medium text-emerald-300">
+                              {shop.account_email}
+                            </span>
                           ) : (
                             <span className="font-medium text-amber-300">No email set</span>
                           )}
@@ -1090,7 +1189,6 @@ export default function AdminDashboard() {
                           </button>
                         )}
                       </div>
-
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="text"
@@ -1105,7 +1203,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleReassignSlot(shop.id)}
-                          className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                          className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950"
                         >
                           Re-assign Slot
                         </button>
@@ -1113,7 +1211,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleSwitchPlan(shop.id)}
-                          className="rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                          className="rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white"
                         >
                           Switch Plan
                         </button>
@@ -1121,7 +1219,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleToggleLock(shop.id)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white"
                         >
                           {shop.review_url_locked ? (
                             <>
@@ -1144,7 +1242,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleToggleShopActive(shop.id)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-200 disabled:opacity-60"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-200"
                         >
                           <Power className="h-3.5 w-3.5" />
                           {shop.status === 'active' ? 'Suspend' : 'Activate'}
@@ -1153,7 +1251,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleDeleteShop(shop)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-60"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200"
                         >
                           <Trash2 className="h-3.5 w-3.5" /> Delete
                         </button>
@@ -1179,7 +1277,7 @@ export default function AdminDashboard() {
                 />
                 <button
                   type="button"
-                  onClick={() => loadFinance(financeBasis, financeCity)}
+                  onClick={() => loadFinance(financeBasis, financeCity, dailyDate)}
                   className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950"
                 >
                   Apply
@@ -1192,7 +1290,7 @@ export default function AdminDashboard() {
                     type="button"
                     onClick={() => {
                       setFinanceBasis(b);
-                      loadFinance(b, financeCity);
+                      loadFinance(b, financeCity, dailyDate);
                     }}
                     className={`rounded-lg px-3 py-1 font-semibold uppercase ${
                       financeBasis === b ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
@@ -1204,37 +1302,43 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
               <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-                <div className="text-[11px] text-slate-400">Units Sold</div>
+                <div className="text-[11px] text-slate-400">Units</div>
                 <div className="mt-1 text-lg font-extrabold text-white tabular-nums">
                   {financeSummary.units_sold}
                 </div>
               </div>
               <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-                <div className="text-[11px] text-slate-400">Gross Revenue</div>
+                <div className="text-[11px] text-slate-400">Gross</div>
                 <div className="mt-1 text-lg font-extrabold text-white tabular-nums">
                   {formatInr(financeSummary.gross_revenue)}
                 </div>
               </div>
               <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-                <div className="text-[11px] text-slate-400">Collected Cash</div>
+                <div className="text-[11px] text-slate-400">Collected</div>
                 <div className="mt-1 text-lg font-extrabold text-emerald-300 tabular-nums">
                   {formatInr(financeSummary.collected_cash)}
                 </div>
               </div>
               <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-                <div className="text-[11px] text-slate-400">Expenses & COGS</div>
+                <div className="text-[11px] text-slate-400">Refunds</div>
+                <div className="mt-1 text-lg font-extrabold text-rose-300 tabular-nums">
+                  {formatInr(financeSummary.refunded_amount)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
+                <div className="text-[11px] text-slate-400">Expenses</div>
                 <div className="mt-1 text-lg font-extrabold text-amber-300 tabular-nums">
                   {formatInr(financeSummary.total_expenses)}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 col-span-2 sm:col-span-1">
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
                 <div className="text-[11px] text-slate-400">Net Profit</div>
                 <div className="mt-1 text-lg font-extrabold text-emerald-400 tabular-nums">
                   {formatInr(financeSummary.net_profit)}
                 </div>
-                <div className="text-[10px] text-slate-400">{financeSummary.margin_pct}% margin</div>
+                <div className="text-[10px] text-slate-400">{financeSummary.margin_pct}%</div>
               </div>
             </div>
 
@@ -1281,7 +1385,9 @@ export default function AdminDashboard() {
                   type="number"
                   step="0.01"
                   value={orderForm.initial_paid_amount}
-                  onChange={(e) => setOrderForm({ ...orderForm, initial_paid_amount: e.target.value })}
+                  onChange={(e) =>
+                    setOrderForm({ ...orderForm, initial_paid_amount: e.target.value })
+                  }
                   placeholder="Paid Now INR"
                   className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                 />
@@ -1299,13 +1405,13 @@ export default function AdminDashboard() {
                   type="text"
                   value={orderForm.reference_no}
                   onChange={(e) => setOrderForm({ ...orderForm, reference_no: e.target.value })}
-                  placeholder="UTR / Txn Ref (optional)"
+                  placeholder="UTR / Txn Ref"
                   className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                 />
               </div>
               <button
                 type="submit"
-                className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950"
               >
                 Create Order
               </button>
@@ -1313,14 +1419,15 @@ export default function AdminDashboard() {
 
             {plans.length > 0 && (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
-                <div className="font-bold text-white">Configured Plans ({plans.length})</div>
+                <div className="font-bold text-white">Plans ({plans.length})</div>
                 <div className="flex flex-wrap gap-2">
                   {plans.map((p) => (
                     <span
                       key={p.id}
                       className="rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1 text-slate-200"
                     >
-                      {p.name}: {formatInr(p.price_inr)} · Comm: {p.commission_type} {p.commission_value}
+                      {p.name}: {formatInr(p.price_inr)} · Comm: {p.commission_type}{' '}
+                      {p.commission_value}
                     </span>
                   ))}
                 </div>
@@ -1329,10 +1436,122 @@ export default function AdminDashboard() {
           </div>
         )}
 
+        {activeTab === 'payouts' && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-white">Salesman Daily Tracker</h2>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    value={dailyDate}
+                    onChange={(e) => setDailyDate(e.target.value)}
+                    className="rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1.5 text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => loadFinance(financeBasis, financeCity, dailyDate)}
+                    className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950"
+                  >
+                    Load
+                  </button>
+                </div>
+              </div>
+              {dailySales.length === 0 ? (
+                <div className="text-slate-400">
+                  Selected date ke liye koi salesman order nahi hai.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {dailySales.map((row) => (
+                    <div
+                      key={row.salesman_id}
+                      className="rounded-xl border border-slate-800 bg-[#070D17] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <strong className="text-white">{row.salesman_username}</strong> · Units:{' '}
+                        {row.units_sold} · Gross: {formatInr(row.gross_sales)}
+                      </div>
+                      <div className="text-emerald-300 font-semibold tabular-nums">
+                        Commission: {formatInr(row.earned_commission)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleGeneratePayout}
+                className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800"
+              >
+                <select
+                  value={payoutSalesmanId}
+                  onChange={(e) => setPayoutSalesmanId(e.target.value)}
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                >
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.user || emp.id}>
+                      {emp.username} ({emp.city})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+                >
+                  Generate Payout Entry
+                </button>
+              </form>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              {payouts.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-white">
+                      Payout #{p.id} · {p.salesman_username}{' '}
+                      <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-emerald-300">
+                        {p.status}
+                      </span>
+                    </div>
+                    <div className="text-slate-400 tabular-nums">
+                      {p.period_start} → {p.period_end} · Units: {p.units_sold} · Earned:{' '}
+                      {formatInr(p.earned_commission)} · Paid: {formatInr(p.paid_amount)}
+                      {p.utr_ref ? ` · UTR: ${p.utr_ref}` : ''}
+                    </div>
+                  </div>
+                  {p.status !== 'PAID' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettleDrawerPayout(p);
+                        setSettleForm({
+                          amount: String(
+                            Math.max(0, Number(p.earned_commission) - Number(p.paid_amount))
+                          ),
+                          payment_method: 'UPI',
+                          utr_ref: '',
+                          notes: '',
+                        });
+                      }}
+                      className="rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-slate-950"
+                    >
+                      Settle Payout
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {activeTab === 'receivables' && (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2 text-xs">
-              {['ALL', 'UNPAID', 'PARTIAL', 'PAID'].map((st) => (
+              {['ALL', 'UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'].map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -1347,7 +1566,6 @@ export default function AdminDashboard() {
                 </button>
               ))}
             </div>
-
             {filteredOrders.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
                 Is filter ke liye koi order nahi mila.
@@ -1374,8 +1592,11 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                   <div className="text-slate-300 tabular-nums">
-                    Net: {formatInr(o.net_amount)} · Paid: {formatInr(o.paid_amount)} · Due:{' '}
-                    <span className="text-amber-300 font-semibold">{formatInr(o.balance_due)}</span>
+                    Net: {formatInr(o.net_amount)} · Paid: {formatInr(o.paid_amount)} · Refunded:{' '}
+                    {formatInr(o.refunded_amount)} · Due:{' '}
+                    <span className="text-amber-300 font-semibold">
+                      {formatInr(o.balance_due)}
+                    </span>
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
                     {Number(o.balance_due) > 0 && (
@@ -1402,6 +1623,16 @@ export default function AdminDashboard() {
                     >
                       {o.payment_hold ? 'Release Hold' : 'Hold Slot'}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRefundDrawerOrder(o);
+                        setRefundForm({ amount: String(o.paid_amount || o.net_amount), reason: '' });
+                      }}
+                      className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200"
+                    >
+                      Issue Refund
+                    </button>
                   </div>
                 </div>
               ))
@@ -1411,6 +1642,107 @@ export default function AdminDashboard() {
 
         {activeTab === 'expenses' && (
           <div className="space-y-4">
+            <form
+              onSubmit={handleSaveInventory}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs"
+            >
+              <h2 className="text-sm font-bold text-white">Inventory & Low-Stock Items</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  value={inventoryForm.sku}
+                  onChange={(e) => setInventoryForm({ ...inventoryForm, sku: e.target.value })}
+                  placeholder="SKU"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  required
+                />
+                <input
+                  type="text"
+                  value={inventoryForm.name}
+                  onChange={(e) => setInventoryForm({ ...inventoryForm, name: e.target.value })}
+                  placeholder="Name"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  required
+                />
+                <input
+                  type="number"
+                  value={inventoryForm.qty_on_hand}
+                  onChange={(e) =>
+                    setInventoryForm({ ...inventoryForm, qty_on_hand: e.target.value })
+                  }
+                  placeholder="Qty"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  value={inventoryForm.reorder_level}
+                  onChange={(e) =>
+                    setInventoryForm({ ...inventoryForm, reorder_level: e.target.value })
+                  }
+                  placeholder="Reorder Level"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  value={inventoryForm.avg_unit_cost}
+                  onChange={(e) =>
+                    setInventoryForm({ ...inventoryForm, avg_unit_cost: e.target.value })
+                  }
+                  placeholder="Unit Cost INR"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+                >
+                  Save Stock
+                </button>
+              </div>
+              <div className="space-y-2 pt-2">
+                {inventory.map((it) => (
+                  <div
+                    key={it.id}
+                    className="rounded-xl border border-slate-800 bg-[#070D17] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <strong className="text-white">{it.sku}</strong> · {it.name} · Qty:{' '}
+                      <span
+                        className={
+                          it.is_low_stock
+                            ? 'text-rose-300 font-bold'
+                            : 'text-emerald-300 font-bold'
+                        }
+                      >
+                        {it.qty_on_hand} {it.unit}
+                      </span>
+                      {it.is_low_stock && (
+                        <span className="ml-2 rounded bg-rose-950 border border-rose-500/40 px-2 py-0.5 text-[10px] text-rose-200">
+                          LOW STOCK
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleAdjustInventory(it.id, -1)}
+                        className="rounded-lg border border-slate-700 bg-[#121E30] px-2.5 py-1"
+                      >
+                        -1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAdjustInventory(it.id, 10)}
+                        className="rounded-lg bg-emerald-500 px-2.5 py-1 font-bold text-slate-950"
+                      >
+                        +10
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </form>
+
             <form
               onSubmit={handleCreateExpense}
               className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs"
@@ -1492,7 +1824,9 @@ export default function AdminDashboard() {
                 <input
                   type="number"
                   value={batchCostForm.start_num}
-                  onChange={(e) => setBatchCostForm({ ...batchCostForm, start_num: e.target.value })}
+                  onChange={(e) =>
+                    setBatchCostForm({ ...batchCostForm, start_num: e.target.value })
+                  }
                   placeholder="Start"
                   className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                 />
@@ -1507,7 +1841,9 @@ export default function AdminDashboard() {
                   type="number"
                   step="0.01"
                   value={batchCostForm.material_cost_total}
-                  onChange={(e) => setBatchCostForm({ ...batchCostForm, material_cost_total: e.target.value })}
+                  onChange={(e) =>
+                    setBatchCostForm({ ...batchCostForm, material_cost_total: e.target.value })
+                  }
                   placeholder="Material INR"
                   className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                 />
@@ -1515,7 +1851,9 @@ export default function AdminDashboard() {
                   type="number"
                   step="0.01"
                   value={batchCostForm.print_cost_total}
-                  onChange={(e) => setBatchCostForm({ ...batchCostForm, print_cost_total: e.target.value })}
+                  onChange={(e) =>
+                    setBatchCostForm({ ...batchCostForm, print_cost_total: e.target.value })
+                  }
                   placeholder="Print INR"
                   className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                 />
@@ -1523,7 +1861,9 @@ export default function AdminDashboard() {
                   type="number"
                   step="0.01"
                   value={batchCostForm.shipping_cost_total}
-                  onChange={(e) => setBatchCostForm({ ...batchCostForm, shipping_cost_total: e.target.value })}
+                  onChange={(e) =>
+                    setBatchCostForm({ ...batchCostForm, shipping_cost_total: e.target.value })
+                  }
                   placeholder="Shipping INR"
                   className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                 />
@@ -1547,7 +1887,9 @@ export default function AdminDashboard() {
                     {exp.expense_date}
                     {exp.vendor ? ` · ${exp.vendor}` : ''}
                   </div>
-                  <span className="font-bold text-amber-300 tabular-nums">{formatInr(exp.amount)}</span>
+                  <span className="font-bold text-amber-300 tabular-nums">
+                    {formatInr(exp.amount)}
+                  </span>
                 </div>
               ))}
               {batchCosts.map((bc) => (
@@ -1736,7 +2078,7 @@ export default function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setPaymentDrawerOrder(null)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1771,7 +2113,7 @@ export default function AdminDashboard() {
               type="text"
               value={paymentForm.notes}
               onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
-              placeholder="Notes (optional)"
+              placeholder="Notes"
               className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
             />
             <button
@@ -1779,6 +2121,112 @@ export default function AdminDashboard() {
               className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950"
             >
               Confirm Payment
+            </button>
+          </form>
+        </div>
+      )}
+
+      {refundDrawerOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={handleRefundOrder}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-5 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white">
+                Issue Refund — Order #{refundDrawerOrder.id}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setRefundDrawerOrder(null)}
+                className="text-slate-400"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              type="number"
+              step="0.01"
+              required
+              value={refundForm.amount}
+              onChange={(e) => setRefundForm({ ...refundForm, amount: e.target.value })}
+              placeholder="Refund Amount INR"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <input
+              type="text"
+              required
+              value={refundForm.reason}
+              onChange={(e) => setRefundForm({ ...refundForm, reason: e.target.value })}
+              placeholder="Reason"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-rose-500 py-2.5 font-bold text-white"
+            >
+              Confirm Refund & Clawback
+            </button>
+          </form>
+        </div>
+      )}
+
+      {settleDrawerPayout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={handleSettlePayout}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-5 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white">
+                Settle Payout — #{settleDrawerPayout.id}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSettleDrawerPayout(null)}
+                className="text-slate-400"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              type="number"
+              step="0.01"
+              required
+              value={settleForm.amount}
+              onChange={(e) => setSettleForm({ ...settleForm, amount: e.target.value })}
+              placeholder="Amount INR"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <select
+              value={settleForm.payment_method}
+              onChange={(e) => setSettleForm({ ...settleForm, payment_method: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            >
+              <option value="UPI">UPI</option>
+              <option value="BANK">Bank Transfer</option>
+              <option value="CASH">Cash</option>
+            </select>
+            <input
+              type="text"
+              required
+              value={settleForm.utr_ref}
+              onChange={(e) => setSettleForm({ ...settleForm, utr_ref: e.target.value })}
+              placeholder="UTR / Reference No"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <input
+              type="text"
+              value={settleForm.notes}
+              onChange={(e) => setSettleForm({ ...settleForm, notes: e.target.value })}
+              placeholder="Notes"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950"
+            >
+              Confirm Payout Settlement
             </button>
           </form>
         </div>

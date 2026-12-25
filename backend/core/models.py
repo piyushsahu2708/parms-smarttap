@@ -221,8 +221,6 @@ class AuditLog(models.Model):
         return f"{actor_name}: {self.action} ({self.target_type}:{self.target_id})"
 
 
-# --- Phase 1 & 2 Finance / Orders / Expenses Models ---
-
 class ProductPlan(models.Model):
     COMMISSION_TYPES = [
         ('FLAT', 'Flat INR'),
@@ -238,6 +236,26 @@ class ProductPlan(models.Model):
 
     def __str__(self):
         return f"{self.name} (₹{self.price_inr})"
+
+
+class InventoryItem(models.Model):
+    sku = models.CharField(max_length=40, unique=True)
+    name = models.CharField(max_length=120)
+    unit = models.CharField(max_length=24, default='pcs')
+    qty_on_hand = models.IntegerField(default=0)
+    reorder_level = models.IntegerField(default=10)
+    avg_unit_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['sku']
+
+    @property
+    def is_low_stock(self) -> bool:
+        return self.qty_on_hand <= self.reorder_level
+
+    def __str__(self):
+        return f"{self.sku} - {self.name} ({self.qty_on_hand} {self.unit})"
 
 
 class SlotBatchCost(models.Model):
@@ -285,8 +303,9 @@ class SalesOrder(models.Model):
     slot_code = models.CharField(max_length=32, blank=True)
     order_type = models.CharField(max_length=16, choices=OrderType.choices, default=OrderType.NEW)
     gross_amount = models.DecimalField(max_digits=12, decimal_places=2)
-    discount_amount = models.DecimalField(max_length=12, decimal_places=2, default=0)
+    discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     paid_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    refunded_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     commission_earned = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     payment_status = models.CharField(
         max_length=16, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID
@@ -336,6 +355,21 @@ class PaymentTransaction(models.Model):
         return f"Txn #{self.id} - ₹{self.amount} ({self.method})"
 
 
+class RefundRecord(models.Model):
+    order = models.ForeignKey(SalesOrder, on_delete=models.CASCADE, related_name='refunds')
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    reason = models.CharField(max_length=255)
+    commission_clawback = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    refunded_at = models.DateTimeField(auto_now_add=True)
+    processed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+
+    class Meta:
+        ordering = ['-refunded_at']
+
+    def __str__(self):
+        return f"Refund #{self.id} - Order #{self.order_id} - ₹{self.amount}"
+
+
 class Expense(models.Model):
     class Category(models.TextChoices):
         MATERIAL = 'MATERIAL', 'Material / COGS'
@@ -363,3 +397,36 @@ class Expense(models.Model):
 
     def __str__(self):
         return f"{self.category} - ₹{self.amount} ({self.city})"
+
+
+class SalesmanPayout(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'Pending'
+        APPROVED = 'APPROVED', 'Approved'
+        PAID = 'PAID', 'Paid'
+        HOLD = 'HOLD', 'Hold'
+
+    salesman = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='payouts')
+    period_start = models.DateField()
+    period_end = models.DateField()
+    units_sold = models.IntegerField(default=0)
+    earned_commission = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    paid_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    payment_method = models.CharField(max_length=16, blank=True)
+    utr_ref = models.CharField(max_length=80, blank=True, null=True, unique=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    settled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='settled_payouts',
+    )
+    notes = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-period_end', '-id']
+
+    def __str__(self):
+        return f"Payout #{self.id} - {self.salesman.username} ({self.status})"

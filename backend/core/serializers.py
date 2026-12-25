@@ -6,9 +6,12 @@ from .models import (
     AuditLog,
     ChangeRequest,
     Expense,
+    InventoryItem,
     PaymentTransaction,
     ProductPlan,
+    RefundRecord,
     SalesOrder,
+    SalesmanPayout,
     Shop,
     SlotBatchCost,
     UserProfile,
@@ -122,6 +125,24 @@ class ProductPlanSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
+class InventoryItemSerializer(serializers.ModelSerializer):
+    is_low_stock = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = InventoryItem
+        fields = [
+            'id',
+            'sku',
+            'name',
+            'unit',
+            'qty_on_hand',
+            'reorder_level',
+            'avg_unit_cost',
+            'is_low_stock',
+            'updated_at',
+        ]
+
+
 class PaymentTransactionSerializer(serializers.ModelSerializer):
     recorded_by_username = serializers.CharField(source='recorded_by.username', read_only=True, default='')
 
@@ -141,6 +162,24 @@ class PaymentTransactionSerializer(serializers.ModelSerializer):
         read_only_fields = ['order', 'recorded_by']
 
 
+class RefundRecordSerializer(serializers.ModelSerializer):
+    processed_by_username = serializers.CharField(source='processed_by.username', read_only=True, default='')
+
+    class Meta:
+        model = RefundRecord
+        fields = [
+            'id',
+            'order',
+            'amount',
+            'reason',
+            'commission_clawback',
+            'refunded_at',
+            'processed_by',
+            'processed_by_username',
+        ]
+        read_only_fields = ['order', 'processed_by', 'refunded_at']
+
+
 class SalesOrderSerializer(serializers.ModelSerializer):
     shop_name = serializers.CharField(source='shop.name', read_only=True)
     shop_city = serializers.CharField(source='shop.city', read_only=True)
@@ -149,6 +188,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
     net_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     balance_due = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     transactions = PaymentTransactionSerializer(many=True, read_only=True)
+    refunds = RefundRecordSerializer(many=True, read_only=True)
 
     class Meta:
         model = SalesOrder
@@ -167,6 +207,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             'discount_amount',
             'net_amount',
             'paid_amount',
+            'refunded_amount',
             'balance_due',
             'commission_earned',
             'payment_status',
@@ -174,8 +215,9 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             'due_date',
             'created_at',
             'transactions',
+            'refunds',
         ]
-        read_only_fields = ['paid_amount', 'commission_earned', 'payment_status']
+        read_only_fields = ['paid_amount', 'refunded_amount', 'commission_earned', 'payment_status']
 
 
 class ExpenseSerializer(serializers.ModelSerializer):
@@ -217,6 +259,32 @@ class SlotBatchCostSerializer(serializers.ModelSerializer):
             'created_at',
         ]
         read_only_fields = ['created_at']
+
+
+class SalesmanPayoutSerializer(serializers.ModelSerializer):
+    salesman_username = serializers.CharField(source='salesman.username', read_only=True)
+    settled_by_username = serializers.CharField(source='settled_by.username', read_only=True, default='')
+
+    class Meta:
+        model = SalesmanPayout
+        fields = [
+            'id',
+            'salesman',
+            'salesman_username',
+            'period_start',
+            'period_end',
+            'units_sold',
+            'earned_commission',
+            'paid_amount',
+            'status',
+            'payment_method',
+            'utr_ref',
+            'paid_at',
+            'settled_by',
+            'settled_by_username',
+            'notes',
+        ]
+        read_only_fields = ['settled_by', 'paid_at']
 
 
 class OwnerRegisterSerializer(serializers.Serializer):

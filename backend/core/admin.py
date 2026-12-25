@@ -4,9 +4,12 @@ from .models import (
     CardSlot,
     ChangeRequest,
     Expense,
+    InventoryItem,
     PaymentTransaction,
     ProductPlan,
+    RefundRecord,
     SalesOrder,
+    SalesmanPayout,
     Shop,
     SlotBatchCost,
     TapEvent,
@@ -76,6 +79,12 @@ class ProductPlanAdmin(admin.ModelAdmin):
     list_display = ('id', 'code', 'name', 'price_inr', 'commission_type', 'commission_value', 'is_active')
 
 
+@admin.register(InventoryItem)
+class InventoryItemAdmin(admin.ModelAdmin):
+    list_display = ('id', 'sku', 'name', 'qty_on_hand', 'reorder_level', 'avg_unit_cost', 'updated_at')
+    search_fields = ('sku', 'name')
+
+
 @admin.register(SalesOrder)
 class SalesOrderAdmin(admin.ModelAdmin):
     list_display = (
@@ -85,6 +94,7 @@ class SalesOrderAdmin(admin.ModelAdmin):
         'slot_code',
         'gross_amount',
         'paid_amount',
+        'refunded_amount',
         'payment_status',
         'payment_hold',
         'created_at',
@@ -98,6 +108,11 @@ class PaymentTransactionAdmin(admin.ModelAdmin):
     list_filter = ('method',)
 
 
+@admin.register(RefundRecord)
+class RefundRecordAdmin(admin.ModelAdmin):
+    list_display = ('id', 'order', 'amount', 'commission_clawback', 'refunded_at')
+
+
 @admin.register(Expense)
 class ExpenseAdmin(admin.ModelAdmin):
     list_display = ('id', 'category', 'city', 'amount', 'expense_date', 'vendor')
@@ -107,3 +122,9 @@ class ExpenseAdmin(admin.ModelAdmin):
 @admin.register(SlotBatchCost)
 class SlotBatchCostAdmin(admin.ModelAdmin):
     list_display = ('id', 'prefix', 'start_num', 'end_num', 'city', 'material_cost_total', 'print_cost_total')
+
+
+@admin.register(SalesmanPayout)
+class SalesmanPayoutAdmin(admin.ModelAdmin):
+    list_display = ('id', 'salesman', 'period_start', 'period_end', 'units_sold', 'earned_commission', 'paid_amount', 'status', 'utr_ref')
+    list_filter = ('status',)
