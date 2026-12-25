@@ -3,11 +3,14 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from .models import (
+    AdminRoleAssignment,
     AuditLog,
     ChangeRequest,
     Expense,
     InventoryItem,
+    OrderLineItem,
     PaymentTransaction,
+    ProductItem,
     ProductPlan,
     RefundRecord,
     SalesOrder,
@@ -45,6 +48,82 @@ def get_or_build_profile(user):
         profile.approval_status = 'approved'
         profile.save(update_fields=['role', 'approval_status'])
     return profile
+
+
+def ensure_admin_role(user):
+    if not user or not user.is_authenticated:
+        return None
+    existing = AdminRoleAssignment.objects.filter(user=user).first()
+    if existing:
+        return existing
+    is_super = bool(user.is_superuser or user.is_staff)
+    role = AdminRoleAssignment.Role.SUPER_ADMIN if is_super else AdminRoleAssignment.Role.SALES_STAFF
+    return AdminRoleAssignment.objects.create(
+        user=user,
+        role=role,
+        is_active=True,
+        can_view_finance=is_super,
+        can_settle_payouts=is_super,
+        can_manage_expenses=is_super,
+        can_issue_refunds=is_super,
+        can_delete_shops=is_super,
+        can_export_csv=is_super,
+    )
+
+
+class AdminRoleAssignmentSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True)
+    email = serializers.EmailField(source='user.email', read_only=True)
+    assigned_by_username = serializers.CharField(source='assigned_by.username', read_only=True, default='')
+
+    class Meta:
+        model = AdminRoleAssignment
+        fields = [
+            'id',
+            'user',
+            'username',
+            'email',
+            'role',
+            'is_active',
+            'can_view_finance',
+            'can_settle_payouts',
+            'can_manage_expenses',
+            'can_issue_refunds',
+            'can_delete_shops',
+            'can_export_csv',
+            'assigned_by',
+            'assigned_by_username',
+            'updated_at',
+        ]
+        read_only_fields = ['assigned_by', 'updated_at']
+
+
+class ProductItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProductItem
+        fields = '__all__'
+
+
+class OrderLineItemSerializer(serializers.ModelSerializer):
+    product_sku = serializers.CharField(source='product.sku', read_only=True)
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    line_revenue = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    line_cogs = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = OrderLineItem
+        fields = [
+            'id',
+            'product',
+            'product_sku',
+            'product_name',
+            'quantity',
+            'unit_price_inr',
+            'unit_cost_inr',
+            'discount_inr',
+            'line_revenue',
+            'line_cogs',
+        ]
 
 
 class ShopSerializer(serializers.ModelSerializer):
@@ -189,6 +268,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
     balance_due = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     transactions = PaymentTransactionSerializer(many=True, read_only=True)
     refunds = RefundRecordSerializer(many=True, read_only=True)
+    items = OrderLineItemSerializer(many=True, read_only=True)
 
     class Meta:
         model = SalesOrder
@@ -216,6 +296,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             'created_at',
             'transactions',
             'refunds',
+            'items',
         ]
         read_only_fields = ['paid_amount', 'refunded_amount', 'commission_earned', 'payment_status']
 
@@ -339,10 +420,12 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
     def get_token(cls, user):
         token = super().get_token(user)
         profile = get_or_build_profile(user)
+        assignment = ensure_admin_role(user)
         token['username'] = user.username
         token['is_staff'] = bool(user.is_staff)
         token['is_superuser'] = bool(user.is_superuser)
         token['role'] = profile.role
+        token['admin_role'] = assignment.role if assignment else ''
         token['approval_status'] = profile.approval_status
         return token
 
@@ -368,7 +451,9 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
 
         data = super().validate(attrs)
         profile = get_or_build_profile(self.user)
+        assignment = ensure_admin_role(self.user)
         data['role'] = profile.role
+        data['admin_role'] = assignment.role if assignment else ''
         data['approval_status'] = profile.approval_status
         data['username'] = self.user.username
         return data

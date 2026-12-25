@@ -5,10 +5,11 @@ import io
 import json
 import logging
 import secrets
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib import error as url_error
 from urllib import request as url_request
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -32,13 +33,16 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from .models import (
+    AdminRoleAssignment,
     AuditLog,
     CardSlot,
     ChangeRequest,
     Expense,
     InventoryItem,
+    OrderLineItem,
     PasswordResetOTP,
     PaymentTransaction,
+    ProductItem,
     ProductPlan,
     RefundRecord,
     SalesOrder,
@@ -49,6 +53,7 @@ from .models import (
     UserProfile,
 )
 from .serializers import (
+    AdminRoleAssignmentSerializer,
     AuditLogSerializer,
     ChangeRequestSerializer,
     EmailOrUsernameTokenObtainPairSerializer,
@@ -56,22 +61,56 @@ from .serializers import (
     ExpenseSerializer,
     InventoryItemSerializer,
     OwnerRegisterSerializer,
+    ProductItemSerializer,
     ProductPlanSerializer,
     SalesOrderSerializer,
     SalesmanPayoutSerializer,
     ShopSerializer,
     SlotBatchCostSerializer,
     UserProfileSerializer,
+    ensure_admin_role,
     get_or_build_profile,
 )
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
+IST = ZoneInfo('Asia/Kolkata')
 
 OTP_TTL_MINUTES = 10
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
 GENERIC_OTP_MESSAGE = 'If this email is registered, an OTP has been sent.'
+
+
+def _is_super_admin(user) -> bool:
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    role_obj = AdminRoleAssignment.objects.filter(user=user, is_active=True).first()
+    return bool(role_obj and role_obj.role == AdminRoleAssignment.Role.SUPER_ADMIN)
+
+
+def _has_admin_perm(user, flag_name: str) -> bool:
+    if _is_super_admin(user):
+        return True
+    if not user or not user.is_authenticated:
+        return False
+    role_obj = AdminRoleAssignment.objects.filter(user=user, is_active=True).first()
+    if not role_obj:
+        return False
+    if role_obj.role == AdminRoleAssignment.Role.CO_ADMIN and flag_name in (
+        'can_view_finance',
+        'can_manage_expenses',
+        'can_export_csv',
+    ):
+        return True
+    return bool(getattr(role_obj, flag_name, False))
+
+
+class IsSuperAdmin(BasePermission):
+    def has_permission(self, request, view):
+        return _is_super_admin(request.user)
 
 
 class IsApprovedEmployeeOrAdmin(BasePermission):
@@ -90,13 +129,44 @@ class EmailOrUsernameLoginView(TokenObtainPairView):
 
 
 def record_audit(actor, action, target_type, target_id='', details=None):
+    actor_role = ''
+    if getattr(actor, 'is_authenticated', False):
+        role_obj = AdminRoleAssignment.objects.filter(user=actor).first()
+        actor_role = role_obj.role if role_obj else ('SUPER_ADMIN' if actor.is_superuser else 'ADMIN')
+    payload = dict(details or {})
+    if actor_role:
+        payload.setdefault('actor_role', actor_role)
     AuditLog.objects.create(
         actor=actor if getattr(actor, 'is_authenticated', False) else None,
         action=action,
         target_type=target_type,
         target_id=str(target_id or ''),
-        details=details or {},
+        details=payload,
     )
+
+
+def _ist_period_bounds(period: str, start_str: str = '', end_str: str = ''):
+    now_ist = timezone.now().astimezone(IST)
+    today_ist = now_ist.date()
+    period = (period or 'month').strip().lower()
+
+    if period == 'today':
+        start_d, end_d = today_ist, today_ist
+    elif period == 'week':
+        start_d = today_ist - timedelta(days=today_ist.weekday())  # Monday IST
+        end_d = today_ist
+    elif period == 'all':
+        start_d, end_d = None, None
+    elif period == 'custom':
+        start_d = parse_date(start_str) if start_str else None
+        end_d = parse_date(end_str) if end_str else today_ist
+    else:  # month
+        start_d = today_ist.replace(day=1)
+        end_d = today_ist
+
+    start_dt = datetime.combine(start_d, time.min, tzinfo=IST) if start_d else None
+    end_dt = datetime.combine(end_d, time.max, tzinfo=IST) if end_d else None
+    return period, start_d, end_d, start_dt, end_dt
 
 
 def _get_client_ip(request) -> str:
@@ -456,7 +526,9 @@ def register_employee_view(request):
 @permission_classes([IsAuthenticated])
 def auth_me_view(request):
     profile = get_or_build_profile(request.user)
+    role_obj = ensure_admin_role(request.user)
     shop = _find_user_shop(request.user)
+    is_super = _is_super_admin(request.user)
     return Response({
         'id': request.user.id,
         'username': request.user.username,
@@ -464,6 +536,16 @@ def auth_me_view(request):
         'is_staff': bool(request.user.is_staff),
         'is_superuser': bool(request.user.is_superuser),
         'role': profile.role,
+        'admin_role': role_obj.role if role_obj else '',
+        'is_super_admin': is_super,
+        'permissions': {
+            'can_view_finance': _has_admin_perm(request.user, 'can_view_finance'),
+            'can_settle_payouts': _has_admin_perm(request.user, 'can_settle_payouts'),
+            'can_manage_expenses': _has_admin_perm(request.user, 'can_manage_expenses'),
+            'can_issue_refunds': _has_admin_perm(request.user, 'can_issue_refunds'),
+            'can_delete_shops': _has_admin_perm(request.user, 'can_delete_shops'),
+            'can_export_csv': _has_admin_perm(request.user, 'can_export_csv'),
+        },
         'approval_status': profile.approval_status,
         'shop_id': shop.id if shop else None,
     })
@@ -1022,6 +1104,8 @@ def admin_toggle_shop_active(request, shop_id):
 @api_view(['DELETE'])
 @permission_classes([IsAdminUser])
 def admin_delete_shop(request, shop_id):
+    if not _has_admin_perm(request.user, 'can_delete_shops'):
+        return Response({'detail': 'Owner permission required to delete shops.'}, status=status.HTTP_403_FORBIDDEN)
     shop = get_object_or_404(Shop, id=shop_id)
     delete_owner = str(request.query_params.get('delete_owner', 'true')).lower() in ('1', 'true', 'yes')
     with transaction.atomic():
@@ -1074,6 +1158,127 @@ def admin_employee_action(request, profile_id, action_name):
     return Response(UserProfileSerializer(profile).data)
 
 
+@api_view(['GET', 'POST'])
+@permission_classes([IsSuperAdmin])
+def admin_roles_view(request):
+    if request.method == 'GET':
+        qs = AdminRoleAssignment.objects.select_related('user', 'assigned_by').order_by('id')
+        return Response(AdminRoleAssignmentSerializer(qs, many=True).data)
+
+    data = request.data
+    username = (data.get('username') or '').strip()
+    user_id = data.get('user_id')
+    if user_id:
+        target_user = get_object_or_404(User, id=user_id)
+    elif username:
+        target_user = get_object_or_404(User, username__iexact=username)
+    else:
+        return Response({'detail': 'user_id or username is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    role = (data.get('role') or AdminRoleAssignment.Role.FINANCE_ADMIN).strip().upper()
+    if role not in AdminRoleAssignment.Role.values:
+        return Response({'detail': 'Invalid role.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        existing = AdminRoleAssignment.objects.select_for_update().filter(user=target_user).first()
+        before_state = {
+            'role': existing.role if existing else None,
+            'is_active': existing.is_active if existing else None,
+        }
+
+        if target_user.id == request.user.id and role != AdminRoleAssignment.Role.SUPER_ADMIN:
+            return Response({'detail': 'You cannot demote your own SUPER_ADMIN account.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if existing and existing.role == AdminRoleAssignment.Role.SUPER_ADMIN and existing.is_active:
+            if role != AdminRoleAssignment.Role.SUPER_ADMIN or not bool(data.get('is_active', True)):
+                active_super_count = AdminRoleAssignment.objects.filter(
+                    role=AdminRoleAssignment.Role.SUPER_ADMIN, is_active=True
+                ).exclude(user=target_user).count()
+                if active_super_count == 0:
+                    return Response({'detail': 'At least one active SUPER_ADMIN must remain.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        is_finance_default = role in (AdminRoleAssignment.Role.SUPER_ADMIN, AdminRoleAssignment.Role.FINANCE_ADMIN)
+        is_co_default = role == AdminRoleAssignment.Role.CO_ADMIN
+        is_super = role == AdminRoleAssignment.Role.SUPER_ADMIN
+
+        assignment, _ = AdminRoleAssignment.objects.update_or_create(
+            user=target_user,
+            defaults={
+                'role': role,
+                'is_active': bool(data.get('is_active', True)),
+                'can_view_finance': bool(data.get('can_view_finance', is_finance_default or is_co_default)),
+                'can_settle_payouts': bool(data.get('can_settle_payouts', is_super)),
+                'can_manage_expenses': bool(data.get('can_manage_expenses', is_finance_default or is_co_default)),
+                'can_issue_refunds': bool(data.get('can_issue_refunds', is_super)),
+                'can_delete_shops': bool(data.get('can_delete_shops', is_super)),
+                'can_export_csv': bool(data.get('can_export_csv', is_finance_default or is_co_default)),
+                'assigned_by': request.user,
+            },
+        )
+        after_state = {'role': assignment.role, 'is_active': assignment.is_active}
+        record_audit(
+            request.user,
+            'admin_role_assigned',
+            'admin_role',
+            assignment.id,
+            {'target_user': target_user.username, 'before': before_state, 'after': after_state},
+        )
+
+    return Response(AdminRoleAssignmentSerializer(assignment).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsSuperAdmin])
+def admin_role_detail_view(request, assignment_id):
+    assignment = get_object_or_404(AdminRoleAssignment, id=assignment_id)
+    with transaction.atomic():
+        before_state = {'role': assignment.role, 'is_active': assignment.is_active}
+        if request.method == 'DELETE':
+            if assignment.user_id == request.user.id:
+                return Response({'detail': 'Cannot revoke your own owner role.'}, status=status.HTTP_400_BAD_REQUEST)
+            if assignment.role == AdminRoleAssignment.Role.SUPER_ADMIN and assignment.is_active:
+                others = AdminRoleAssignment.objects.filter(role=AdminRoleAssignment.Role.SUPER_ADMIN, is_active=True).exclude(pk=assignment.pk).count()
+                if others == 0:
+                    return Response({'detail': 'Last active SUPER_ADMIN cannot be revoked.'}, status=status.HTTP_400_BAD_REQUEST)
+            target_username = assignment.user.username
+            assignment.delete()
+            record_audit(request.user, 'admin_role_revoked', 'admin_role', assignment_id, {'target_user': target_username, 'before': before_state})
+            return Response({'detail': 'Role revoked.'}, status=status.HTTP_200_OK)
+
+        data = request.data
+        next_role = (data.get('role') or assignment.role).strip().upper()
+        next_active = bool(data.get('is_active', assignment.is_active))
+        if assignment.user_id == request.user.id and next_role != AdminRoleAssignment.Role.SUPER_ADMIN:
+            return Response({'detail': 'Cannot demote your own SUPER_ADMIN account.'}, status=status.HTTP_400_BAD_REQUEST)
+        if assignment.role == AdminRoleAssignment.Role.SUPER_ADMIN and assignment.is_active and (next_role != AdminRoleAssignment.Role.SUPER_ADMIN or not next_active):
+            others = AdminRoleAssignment.objects.filter(role=AdminRoleAssignment.Role.SUPER_ADMIN, is_active=True).exclude(pk=assignment.pk).count()
+            if others == 0:
+                return Response({'detail': 'At least one active SUPER_ADMIN must remain.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        assignment.role = next_role
+        assignment.is_active = next_active
+        for flag in (
+            'can_view_finance',
+            'can_settle_payouts',
+            'can_manage_expenses',
+            'can_issue_refunds',
+            'can_delete_shops',
+            'can_export_csv',
+        ):
+            if flag in data:
+                setattr(assignment, flag, bool(data[flag]))
+        assignment.assigned_by = request.user
+        assignment.save()
+        record_audit(
+            request.user,
+            'admin_role_updated',
+            'admin_role',
+            assignment.id,
+            {'target_user': assignment.user.username, 'before': before_state, 'after': {'role': assignment.role, 'is_active': assignment.is_active}},
+        )
+    return Response(AdminRoleAssignmentSerializer(assignment).data)
+
+
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_request_list(request):
@@ -1111,7 +1316,42 @@ def admin_audit_logs(request):
     return Response(AuditLogSerializer(logs, many=True).data)
 
 
-# --- Finance, Orders, Refunds, Inventory & Payouts ---
+# --- Phase 2 Product Catalog & IST Finance ---
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAdminUser])
+def admin_products_view(request):
+    if request.method == 'GET':
+        return Response(ProductItemSerializer(ProductItem.objects.all(), many=True).data)
+    data = request.data
+    sku = (data.get('sku') or '').strip().upper()
+    name = (data.get('name') or '').strip()
+    if not sku or not name:
+        return Response({'detail': 'sku and name are required.'}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        price = Decimal(str(data.get('default_price_inr') or '0'))
+        cost = Decimal(str(data.get('default_unit_cost_inr') or '0'))
+        comm_val = Decimal(str(data.get('commission_value') or '0'))
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid numeric values.'}, status=status.HTTP_400_BAD_REQUEST)
+    kind = (data.get('kind') or ProductItem.Kind.STAND).upper()
+    if kind not in ProductItem.Kind.values:
+        kind = ProductItem.Kind.STAND
+    item, _ = ProductItem.objects.update_or_create(
+        sku=sku,
+        defaults={
+            'name': name,
+            'kind': kind,
+            'default_price_inr': price,
+            'default_unit_cost_inr': cost,
+            'commission_type': (data.get('commission_type') or 'FLAT').upper(),
+            'commission_value': comm_val,
+            'is_active': bool(data.get('is_active', True)),
+        },
+    )
+    record_audit(request.user, 'product_upserted', 'product_item', item.id, {'sku': item.sku})
+    return Response(ProductItemSerializer(item).data, status=status.HTTP_201_CREATED)
+
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
@@ -1152,7 +1392,7 @@ def admin_plans_view(request):
 @permission_classes([IsAdminUser])
 def admin_orders_view(request):
     if request.method == 'GET':
-        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related('transactions', 'refunds')
+        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related('transactions', 'refunds', 'items__product')
         pay_status = (request.query_params.get('payment_status') or '').strip().upper()
         city = (request.query_params.get('city') or '').strip()
         if pay_status and pay_status != 'ALL':
@@ -1185,9 +1425,6 @@ def admin_orders_view(request):
     except (InvalidOperation, TypeError):
         return Response({'detail': 'Invalid amount values.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    if gross_amount <= 0 or discount_amount < 0 or initial_paid < 0:
-        return Response({'detail': 'Amounts must be valid non-negative numbers.'}, status=status.HTTP_400_BAD_REQUEST)
-
     salesman = shop.onboarded_by
     if data.get('salesman_id'):
         salesman = get_object_or_404(User, id=data.get('salesman_id'))
@@ -1211,6 +1448,17 @@ def admin_orders_view(request):
             payment_hold=bool(data.get('payment_hold', False)),
             due_date=due_date,
         )
+        line_items = data.get('items') if isinstance(data.get('items'), list) else []
+        for item in line_items:
+            product = get_object_or_404(ProductItem, id=item.get('product_id'))
+            OrderLineItem.objects.create(
+                order=order,
+                product=product,
+                quantity=max(1, int(item.get('quantity') or 1)),
+                unit_price_inr=Decimal(str(item.get('unit_price_inr') or product.default_price_inr)),
+                unit_cost_inr=Decimal(str(item.get('unit_cost_inr') or product.default_unit_cost_inr)),
+                discount_inr=Decimal(str(item.get('discount_inr') or '0')),
+            )
         if initial_paid > 0:
             PaymentTransaction.objects.create(
                 order=order,
@@ -1294,6 +1542,8 @@ def admin_toggle_order_hold_view(request, order_id):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_refund_order_view(request, order_id):
+    if not _has_admin_perm(request.user, 'can_issue_refunds'):
+        return Response({'detail': 'Refund permission required.'}, status=status.HTTP_403_FORBIDDEN)
     data = request.data
     try:
         amount = Decimal(str(data.get('amount') or '0'))
@@ -1303,37 +1553,22 @@ def admin_refund_order_view(request, order_id):
         return Response({'detail': 'Refund amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
     reason = (data.get('reason') or 'Refund issued').strip()
 
-    try:
-        with transaction.atomic():
-            order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
-            net_amount = max(order.gross_amount - order.discount_amount, Decimal('0'))
-            clawback = Decimal('0.00')
-            if net_amount > 0 and order.commission_earned > 0:
-                ratio = min(amount / net_amount, Decimal('1'))
-                clawback = min(order.commission_earned, (order.commission_earned * ratio).quantize(Decimal('0.01')))
-
-            refund = RefundRecord.objects.create(
-                order=order,
-                amount=amount,
-                reason=reason,
-                commission_clawback=clawback,
-                processed_by=request.user,
-            )
-            order.refunded_amount = (order.refunded_amount or Decimal('0')) + amount
-            order.paid_amount = max((order.paid_amount or Decimal('0')) - amount, Decimal('0'))
-            order.commission_earned = max((order.commission_earned or Decimal('0')) - clawback, Decimal('0'))
-            _recalc_order_status(order)
-            order.save(update_fields=['refunded_amount', 'paid_amount', 'commission_earned', 'payment_status'])
-            record_audit(
-                request.user,
-                'order_refunded',
-                'sales_order',
-                order.id,
-                {'refund_id': refund.id, 'amount': str(amount), 'clawback': str(clawback)},
-            )
-    except SalesOrder.DoesNotExist:
-        return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
-
+    with transaction.atomic():
+        order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
+        net_amount = max(order.gross_amount - order.discount_amount, Decimal('0'))
+        clawback = Decimal('0.00')
+        if net_amount > 0 and order.commission_earned > 0:
+            ratio = min(amount / net_amount, Decimal('1'))
+            clawback = min(order.commission_earned, (order.commission_earned * ratio).quantize(Decimal('0.01')))
+        refund = RefundRecord.objects.create(
+            order=order, amount=amount, reason=reason, commission_clawback=clawback, processed_by=request.user
+        )
+        order.refunded_amount = (order.refunded_amount or Decimal('0')) + amount
+        order.paid_amount = max((order.paid_amount or Decimal('0')) - amount, Decimal('0'))
+        order.commission_earned = max((order.commission_earned or Decimal('0')) - clawback, Decimal('0'))
+        _recalc_order_status(order)
+        order.save(update_fields=['refunded_amount', 'paid_amount', 'commission_earned', 'payment_status'])
+        record_audit(request.user, 'order_refunded', 'sales_order', order.id, {'refund_id': refund.id, 'amount': str(amount)})
     return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
@@ -1349,7 +1584,8 @@ def admin_expenses_view(request):
         if category and category != 'ALL':
             qs = qs.filter(category=category)
         return Response(ExpenseSerializer(qs[:200], many=True).data)
-
+    if not _has_admin_perm(request.user, 'can_manage_expenses'):
+        return Response({'detail': 'Expense permission required.'}, status=status.HTTP_403_FORBIDDEN)
     serializer = ExpenseSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     with transaction.atomic():
@@ -1363,7 +1599,8 @@ def admin_expenses_view(request):
 def admin_batch_costs_view(request):
     if request.method == 'GET':
         return Response(SlotBatchCostSerializer(SlotBatchCost.objects.all()[:100], many=True).data)
-
+    if not _has_admin_perm(request.user, 'can_manage_expenses'):
+        return Response({'detail': 'Expense permission required.'}, status=status.HTTP_403_FORBIDDEN)
     serializer = SlotBatchCostSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     with transaction.atomic():
@@ -1377,54 +1614,40 @@ def admin_batch_costs_view(request):
 def admin_inventory_view(request):
     if request.method == 'GET':
         return Response(InventoryItemSerializer(InventoryItem.objects.all()[:200], many=True).data)
-
     data = request.data
     sku = (data.get('sku') or '').strip().upper()
     name = (data.get('name') or '').strip()
     if not sku or not name:
         return Response({'detail': 'sku and name are required.'}, status=status.HTTP_400_BAD_REQUEST)
-    try:
-        qty_on_hand = int(data.get('qty_on_hand') or 0)
-        reorder_level = int(data.get('reorder_level') or 10)
-        avg_unit_cost = Decimal(str(data.get('avg_unit_cost') or '0'))
-    except (ValueError, InvalidOperation, TypeError):
-        return Response({'detail': 'Invalid inventory values.'}, status=status.HTTP_400_BAD_REQUEST)
-
     item, _ = InventoryItem.objects.update_or_create(
         sku=sku,
         defaults={
             'name': name,
             'unit': (data.get('unit') or 'pcs').strip(),
-            'qty_on_hand': qty_on_hand,
-            'reorder_level': reorder_level,
-            'avg_unit_cost': avg_unit_cost,
+            'qty_on_hand': int(data.get('qty_on_hand') or 0),
+            'reorder_level': int(data.get('reorder_level') or 10),
+            'avg_unit_cost': Decimal(str(data.get('avg_unit_cost') or '0')),
         },
     )
-    record_audit(request.user, 'inventory_upserted', 'inventory_item', item.id, {'sku': item.sku, 'qty': item.qty_on_hand})
     return Response(InventoryItemSerializer(item).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_inventory_adjust_view(request, item_id):
-    try:
-        delta = int(request.data.get('delta') or 0)
-    except (ValueError, TypeError):
-        return Response({'detail': 'Invalid delta.'}, status=status.HTTP_400_BAD_REQUEST)
+    delta = int(request.data.get('delta') or 0)
     with transaction.atomic():
         item = InventoryItem.objects.select_for_update().get(id=item_id)
         item.qty_on_hand = max(0, item.qty_on_hand + delta)
         item.save(update_fields=['qty_on_hand', 'updated_at'])
-        record_audit(request.user, 'inventory_adjusted', 'inventory_item', item.id, {'delta': delta, 'qty': item.qty_on_hand})
     return Response(InventoryItemSerializer(item).data)
 
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_salesmen_daily_view(request):
-    date_str = (request.query_params.get('date') or timezone.localdate().isoformat()).strip()
-    target_date = parse_date(date_str) or timezone.localdate()
-
+    date_str = (request.query_params.get('date') or timezone.now().astimezone(IST).date().isoformat()).strip()
+    target_date = parse_date(date_str) or timezone.now().astimezone(IST).date()
     orders = SalesOrder.objects.select_related('salesman', 'shop').filter(created_at__date=target_date)
     grouped = {}
     for o in orders:
@@ -1446,14 +1669,8 @@ def admin_salesmen_daily_view(request):
         entry['gross_sales'] += max((o.gross_amount or Decimal('0')) - (o.discount_amount or Decimal('0')), Decimal('0'))
         entry['collected_cash'] += o.paid_amount or Decimal('0')
         entry['earned_commission'] += o.commission_earned or Decimal('0')
-
     rows = [
-        {
-            **v,
-            'gross_sales': str(v['gross_sales']),
-            'collected_cash': str(v['collected_cash']),
-            'earned_commission': str(v['earned_commission']),
-        }
+        {**v, 'gross_sales': str(v['gross_sales']), 'collected_cash': str(v['collected_cash']), 'earned_commission': str(v['earned_commission'])}
         for v in grouped.values()
     ]
     return Response({'date': target_date.isoformat(), 'salesmen': rows})
@@ -1463,55 +1680,35 @@ def admin_salesmen_daily_view(request):
 @permission_classes([IsAdminUser])
 def admin_payouts_view(request):
     if request.method == 'GET':
-        qs = SalesmanPayout.objects.select_related('salesman', 'settled_by').all()
-        p_status = (request.query_params.get('status') or '').strip().upper()
-        if p_status and p_status != 'ALL':
-            qs = qs.filter(status=p_status)
-        return Response(SalesmanPayoutSerializer(qs[:200], many=True).data)
-
+        return Response(SalesmanPayoutSerializer(SalesmanPayout.objects.select_related('salesman', 'settled_by')[:200], many=True).data)
     data = request.data
     salesman = get_object_or_404(User, id=data.get('salesman_id'))
-    period_start = parse_date(str(data.get('period_start') or '')) or timezone.localdate()
+    period_start = parse_date(str(data.get('period_start') or '')) or timezone.now().astimezone(IST).date()
     period_end = parse_date(str(data.get('period_end') or '')) or period_start
-
-    orders = SalesOrder.objects.filter(
-        salesman=salesman,
-        created_at__date__gte=period_start,
-        created_at__date__lte=period_end,
-    )
-    units_sold = orders.count()
-    earned_comm = orders.aggregate(v=Sum('commission_earned'))['v'] or Decimal('0')
-
+    orders = SalesOrder.objects.filter(salesman=salesman, created_at__date__gte=period_start, created_at__date__lte=period_end)
     payout = SalesmanPayout.objects.create(
         salesman=salesman,
         period_start=period_start,
         period_end=period_end,
-        units_sold=units_sold,
-        earned_commission=earned_comm,
+        units_sold=orders.count(),
+        earned_commission=orders.aggregate(v=Sum('commission_earned'))['v'] or Decimal('0'),
         paid_amount=Decimal('0'),
         status=SalesmanPayout.Status.PENDING,
-        notes=(data.get('notes') or '').strip(),
     )
-    record_audit(request.user, 'payout_created', 'salesman_payout', payout.id, {'salesman': salesman.username})
     return Response(SalesmanPayoutSerializer(payout).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_settle_payout_view(request, payout_id):
+    if not _has_admin_perm(request.user, 'can_settle_payouts'):
+        return Response({'detail': 'Payout settlement permission required.'}, status=status.HTTP_403_FORBIDDEN)
     data = request.data
-    try:
-        amount = Decimal(str(data.get('amount') or '0'))
-    except (InvalidOperation, TypeError):
-        return Response({'detail': 'Invalid payout amount.'}, status=status.HTTP_400_BAD_REQUEST)
+    amount = Decimal(str(data.get('amount') or '0'))
     if amount <= 0:
-        return Response({'detail': 'Payout amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
-
+        return Response({'detail': 'Amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
     method = (data.get('payment_method') or PaymentTransaction.Method.UPI).upper()
     utr_ref = (data.get('utr_ref') or '').strip() or None
-    paid_at = parse_datetime(str(data.get('paid_at') or '')) or timezone.now()
-    notes = (data.get('notes') or '').strip()
-
     try:
         with transaction.atomic():
             payout = SalesmanPayout.objects.select_for_update().select_related('salesman').get(id=payout_id)
@@ -1519,63 +1716,51 @@ def admin_settle_payout_view(request, payout_id):
             payout.payment_method = method
             if utr_ref:
                 payout.utr_ref = utr_ref
-            payout.paid_at = paid_at
+            payout.paid_at = timezone.now()
             payout.settled_by = request.user
-            payout.status = (
-                SalesmanPayout.Status.PAID
-                if payout.paid_amount >= payout.earned_commission
-                else SalesmanPayout.Status.APPROVED
-            )
-            if notes:
-                payout.notes = notes
+            payout.status = SalesmanPayout.Status.PAID if payout.paid_amount >= payout.earned_commission else SalesmanPayout.Status.APPROVED
             payout.save()
-            record_audit(
-                request.user,
-                'payout_settled',
-                'salesman_payout',
-                payout.id,
-                {'amount': str(amount), 'utr': utr_ref or '', 'status': payout.status},
-            )
-    except SalesmanPayout.DoesNotExist:
-        return Response({'detail': 'Payout not found.'}, status=status.HTTP_404_NOT_FOUND)
+            record_audit(request.user, 'payout_settled', 'salesman_payout', payout.id, {'amount': str(amount), 'utr': utr_ref or ''})
     except IntegrityError:
         return Response({'detail': 'Duplicate UTR reference.'}, status=status.HTTP_400_BAD_REQUEST)
-
     return Response(SalesmanPayoutSerializer(payout).data)
 
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_finance_summary_view(request):
+    if not _has_admin_perm(request.user, 'can_view_finance'):
+        return Response({'detail': 'Finance view permission required.'}, status=status.HTTP_403_FORBIDDEN)
+
+    period_param = request.query_params.get('period') or 'month'
     start_str = (request.query_params.get('start') or '').strip()
     end_str = (request.query_params.get('end') or '').strip()
     city = (request.query_params.get('city') or '').strip()
     basis = (request.query_params.get('basis') or 'cash').strip().lower()
 
-    orders_qs = SalesOrder.objects.select_related('shop', 'plan')
+    period, start_d, end_d, start_dt, end_dt = _ist_period_bounds(period_param, start_str, end_str)
+
+    orders_qs = SalesOrder.objects.select_related('shop', 'plan').prefetch_related('items__product')
     txns_qs = PaymentTransaction.objects.select_related('order', 'order__shop')
     refunds_qs = RefundRecord.objects.select_related('order', 'order__shop')
     expenses_qs = Expense.objects.all()
     batch_costs_qs = SlotBatchCost.objects.all()
     payouts_qs = SalesmanPayout.objects.filter(status=SalesmanPayout.Status.PAID)
 
-    start_date = parse_date(start_str) if start_str else None
-    end_date = parse_date(end_str) if end_str else None
-
-    if start_date:
-        orders_qs = orders_qs.filter(created_at__date__gte=start_date)
-        txns_qs = txns_qs.filter(paid_at__date__gte=start_date)
-        refunds_qs = refunds_qs.filter(refunded_at__date__gte=start_date)
-        expenses_qs = expenses_qs.filter(expense_date__gte=start_date)
-        batch_costs_qs = batch_costs_qs.filter(created_at__date__gte=start_date)
-        payouts_qs = payouts_qs.filter(paid_at__date__gte=start_date)
-    if end_date:
-        orders_qs = orders_qs.filter(created_at__date__lte=end_date)
-        txns_qs = txns_qs.filter(paid_at__date__lte=end_date)
-        refunds_qs = refunds_qs.filter(refunded_at__date__lte=end_date)
-        expenses_qs = expenses_qs.filter(expense_date__lte=end_date)
-        batch_costs_qs = batch_costs_qs.filter(created_at__date__lte=end_date)
-        payouts_qs = payouts_qs.filter(paid_at__date__lte=end_date)
+    if start_dt:
+        orders_qs = orders_qs.filter(created_at__gte=start_dt)
+        txns_qs = txns_qs.filter(paid_at__gte=start_dt)
+        refunds_qs = refunds_qs.filter(refunded_at__gte=start_dt)
+        expenses_qs = expenses_qs.filter(expense_date__gte=start_d)
+        batch_costs_qs = batch_costs_qs.filter(created_at__gte=start_dt)
+        payouts_qs = payouts_qs.filter(paid_at__gte=start_dt)
+    if end_dt:
+        orders_qs = orders_qs.filter(created_at__lte=end_dt)
+        txns_qs = txns_qs.filter(paid_at__lte=end_dt)
+        refunds_qs = refunds_qs.filter(refunded_at__lte=end_dt)
+        expenses_qs = expenses_qs.filter(expense_date__lte=end_d)
+        batch_costs_qs = batch_costs_qs.filter(created_at__lte=end_dt)
+        payouts_qs = payouts_qs.filter(paid_at__lte=end_dt)
     if city:
         orders_qs = orders_qs.filter(shop__city__iexact=city)
         txns_qs = txns_qs.filter(order__shop__city__iexact=city)
@@ -1589,13 +1774,9 @@ def admin_finance_summary_view(request):
     collected_cash = txns_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
     refunded_amount = refunds_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
     settled_payouts = payouts_qs.aggregate(v=Sum('paid_amount'))['v'] or Decimal('0')
-    commission_earned = orders_qs.aggregate(v=Sum('commission_earned'))['v'] or Decimal('0')
-
     expense_sum = expenses_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
     batch_agg = batch_costs_qs.aggregate(
-        m=Sum('material_cost_total'),
-        p=Sum('print_cost_total'),
-        s=Sum('shipping_cost_total'),
+        m=Sum('material_cost_total'), p=Sum('print_cost_total'), s=Sum('shipping_cost_total')
     )
     batch_cogs = (batch_agg['m'] or Decimal('0')) + (batch_agg['p'] or Decimal('0')) + (batch_agg['s'] or Decimal('0'))
     total_expenses = expense_sum + batch_cogs
@@ -1608,21 +1789,59 @@ def admin_finance_summary_view(request):
     net_profit = revenue_base - refunded_amount - total_expenses - settled_payouts
     margin_pct = float((net_profit / revenue_base) * 100) if revenue_base > 0 else 0.0
 
-    # Last 7 days daily series for Finance chart
-    today = end_date or timezone.localdate()
+    # Product-wise breakdown from OrderLineItem
+    product_map = {}
+    for o in orders_qs:
+        for li in o.items.all():
+            sku = li.product.sku
+            if sku not in product_map:
+                product_map[sku] = {
+                    'sku': sku,
+                    'name': li.product.name,
+                    'kind': li.product.kind,
+                    'units': 0,
+                    'revenue': Decimal('0'),
+                    'cogs': Decimal('0'),
+                }
+            row = product_map[sku]
+            row['units'] += li.quantity
+            row['revenue'] += max((li.unit_price_inr * li.quantity) - li.discount_inr, Decimal('0'))
+            row['cogs'] += li.unit_cost_inr * li.quantity
+
+    by_product = [
+        {
+            **v,
+            'revenue': str(v['revenue']),
+            'cogs': str(v['cogs']),
+            'profit': str(v['revenue'] - v['cogs']),
+            'margin_pct': round(float(((v['revenue'] - v['cogs']) / v['revenue']) * 100), 2) if v['revenue'] > 0 else 0.0,
+        }
+        for v in product_map.values()
+    ]
+
+    # Period comparison strip (IST)
+    today_ist = timezone.now().astimezone(IST).date()
+    week_start = datetime.combine(today_ist - timedelta(days=today_ist.weekday()), time.min, tzinfo=IST)
+    month_start = datetime.combine(today_ist.replace(day=1), time.min, tzinfo=IST)
+    week_cash = PaymentTransaction.objects.filter(paid_at__gte=week_start).aggregate(v=Sum('amount'))['v'] or Decimal('0')
+    week_exp = Expense.objects.filter(expense_date__gte=week_start.date()).aggregate(v=Sum('amount'))['v'] or Decimal('0')
+    month_cash = PaymentTransaction.objects.filter(paid_at__gte=month_start).aggregate(v=Sum('amount'))['v'] or Decimal('0')
+    month_exp = Expense.objects.filter(expense_date__gte=month_start.date()).aggregate(v=Sum('amount'))['v'] or Decimal('0')
+    days_elapsed = max(1, today_ist.day)
+
+    today_ref = end_d or today_ist
     series = []
     for offset in range(6, -1, -1):
-        day = today - timedelta(days=offset)
+        day = today_ref - timedelta(days=offset)
         day_cash = PaymentTransaction.objects.filter(paid_at__date=day).aggregate(v=Sum('amount'))['v'] or Decimal('0')
         day_exp = Expense.objects.filter(expense_date=day).aggregate(v=Sum('amount'))['v'] or Decimal('0')
-        series.append({
-            'date': day.isoformat(),
-            'label': day.strftime('%d %b'),
-            'revenue': float(day_cash),
-            'expense': float(day_exp),
-        })
+        series.append({'date': day.isoformat(), 'label': day.strftime('%d %b'), 'revenue': float(day_cash), 'expense': float(day_exp)})
 
     return Response({
+        'period': period,
+        'timezone': 'Asia/Kolkata',
+        'start_date': start_d.isoformat() if start_d else None,
+        'end_date': end_d.isoformat() if end_d else None,
         'basis': basis,
         'units_sold': orders_qs.count(),
         'gross_revenue': str(gross_revenue),
@@ -1630,68 +1849,50 @@ def admin_finance_summary_view(request):
         'refunded_amount': str(refunded_amount),
         'settled_payouts': str(settled_payouts),
         'receivables_due': str(receivables_due),
-        'commission_earned': str(commission_earned),
         'expenses_logged': str(expense_sum),
         'batch_cogs': str(batch_cogs),
         'total_expenses': str(total_expenses),
         'net_profit': str(net_profit),
         'margin_pct': round(margin_pct, 2),
+        'comparison': {
+            'this_week_profit': str(week_cash - week_exp),
+            'this_month_profit': str(month_cash - month_exp),
+            'avg_daily_run_rate': str((month_cash / Decimal(days_elapsed)).quantize(Decimal('0.01'))),
+        },
+        'by_product': by_product,
         'series': series,
     })
 
 
-# --- Phase 5 CSV Exports ---
-
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_export_csv_view(request, export_type):
+    if not _has_admin_perm(request.user, 'can_export_csv'):
+        return Response({'detail': 'CSV export permission required.'}, status=status.HTTP_403_FORBIDDEN)
     ip = _get_client_ip(request)
     if not _cache_incr_limited(f'csv_exp:{request.user.id}:{ip}', 30, 60):
-        return Response({'detail': 'Export rate limit exceeded. Try again in a minute.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        return Response({'detail': 'Export rate limit exceeded.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
     export_type = (export_type or '').strip().lower()
-    start_date = parse_date((request.query_params.get('start') or '').strip())
-    end_date = parse_date((request.query_params.get('end') or '').strip())
-
     buf = io.StringIO()
     writer = csv.writer(buf)
 
     if export_type == 'orders':
-        writer.writerow(['order_id', 'shop', 'city', 'slot_code', 'salesman', 'plan', 'gross', 'discount', 'paid', 'refunded', 'status', 'hold', 'created_at'])
-        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan')
-        if start_date:
-            qs = qs.filter(created_at__date__gte=start_date)
-        if end_date:
-            qs = qs.filter(created_at__date__lte=end_date)
-        for o in qs.order_by('-created_at')[:2000]:
-            writer.writerow([
-                o.id, o.shop.name, o.shop.city, o.slot_code,
-                o.salesman.username if o.salesman else '', o.plan.code,
-                o.gross_amount, o.discount_amount, o.paid_amount, o.refunded_amount,
-                o.payment_status, o.payment_hold, o.created_at.isoformat(),
-            ])
+        writer.writerow(['order_id', 'shop', 'city', 'slot_code', 'plan', 'gross', 'paid', 'refunded', 'status', 'hold'])
+        for o in SalesOrder.objects.select_related('shop', 'plan').order_by('-created_at')[:2000]:
+            writer.writerow([o.id, o.shop.name, o.shop.city, o.slot_code, o.plan.code, o.gross_amount, o.paid_amount, o.refunded_amount, o.payment_status, o.payment_hold])
     elif export_type == 'expenses':
-        writer.writerow(['id', 'category', 'city', 'amount', 'expense_date', 'vendor', 'reference_no', 'notes'])
-        qs = Expense.objects.all()
-        if start_date:
-            qs = qs.filter(expense_date__gte=start_date)
-        if end_date:
-            qs = qs.filter(expense_date__lte=end_date)
-        for e in qs.order_by('-expense_date')[:2000]:
-            writer.writerow([e.id, e.category, e.city, e.amount, e.expense_date.isoformat(), e.vendor, e.reference_no, e.notes])
+        writer.writerow(['id', 'category', 'city', 'amount', 'expense_date', 'vendor', 'notes'])
+        for e in Expense.objects.order_by('-expense_date')[:2000]:
+            writer.writerow([e.id, e.category, e.city, e.amount, e.expense_date.isoformat(), e.vendor, e.notes])
     elif export_type == 'payouts':
-        writer.writerow(['id', 'salesman', 'period_start', 'period_end', 'units_sold', 'earned_commission', 'paid_amount', 'status', 'method', 'utr_ref'])
-        qs = SalesmanPayout.objects.select_related('salesman')
-        if start_date:
-            qs = qs.filter(period_end__gte=start_date)
-        if end_date:
-            qs = qs.filter(period_start__lte=end_date)
-        for p in qs.order_by('-period_end')[:2000]:
-            writer.writerow([p.id, p.salesman.username, p.period_start, p.period_end, p.units_sold, p.earned_commission, p.paid_amount, p.status, p.payment_method, p.utr_ref or ''])
+        writer.writerow(['id', 'salesman', 'period_start', 'period_end', 'earned_commission', 'paid_amount', 'status', 'utr_ref'])
+        for p in SalesmanPayout.objects.select_related('salesman').order_by('-period_end')[:2000]:
+            writer.writerow([p.id, p.salesman.username, p.period_start, p.period_end, p.earned_commission, p.paid_amount, p.status, p.utr_ref or ''])
     elif export_type == 'batch-profit':
-        writer.writerow(['prefix', 'start_num', 'end_num', 'city', 'material_cost', 'print_cost', 'shipping_cost', 'total_cogs'])
+        writer.writerow(['prefix', 'start_num', 'end_num', 'city', 'total_cogs'])
         for b in SlotBatchCost.objects.order_by('-created_at')[:1000]:
-            writer.writerow([b.prefix, b.start_num, b.end_num, b.city, b.material_cost_total, b.print_cost_total, b.shipping_cost_total, b.total_cost])
+            writer.writerow([b.prefix, b.start_num, b.end_num, b.city, b.total_cost])
     else:
         return Response({'detail': 'Invalid export type.'}, status=status.HTTP_400_BAD_REQUEST)
 

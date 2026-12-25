@@ -152,6 +152,42 @@ class UserProfile(models.Model):
         return f"{self.user.username} [{self.role}:{self.approval_status}]"
 
 
+class AdminRoleAssignment(models.Model):
+    class Role(models.TextChoices):
+        SUPER_ADMIN = 'SUPER_ADMIN', 'Owner / Super Admin'
+        CO_ADMIN = 'CO_ADMIN', 'Business Partner / Co-Admin'
+        FINANCE_ADMIN = 'FINANCE_ADMIN', 'Finance Admin'
+        SALES_STAFF = 'SALES_STAFF', 'Sales Staff'
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='admin_role',
+    )
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.SALES_STAFF)
+    is_active = models.BooleanField(default=True)
+    can_view_finance = models.BooleanField(default=False)
+    can_settle_payouts = models.BooleanField(default=False)
+    can_manage_expenses = models.BooleanField(default=False)
+    can_issue_refunds = models.BooleanField(default=False)
+    can_delete_shops = models.BooleanField(default=False)
+    can_export_csv = models.BooleanField(default=False)
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='role_assignments',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return f"{self.user.username} ({self.role}, active={self.is_active})"
+
+
 class ChangeRequest(models.Model):
     TYPE_CHOICES = [
         ('review_url_change', 'Review URL Change'),
@@ -236,6 +272,29 @@ class ProductPlan(models.Model):
 
     def __str__(self):
         return f"{self.name} (₹{self.price_inr})"
+
+
+class ProductItem(models.Model):
+    class Kind(models.TextChoices):
+        STAND = 'STAND', 'NFC Stand'
+        CARD = 'CARD', 'NFC Card'
+        QR_KIT = 'QR_KIT', 'QR Kit'
+        RENEWAL = 'RENEWAL', 'Renewal / Subscription'
+
+    sku = models.CharField(max_length=40, unique=True)
+    name = models.CharField(max_length=100)
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.STAND)
+    default_price_inr = models.DecimalField(max_digits=10, decimal_places=2)
+    default_unit_cost_inr = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    commission_type = models.CharField(max_length=16, default='FLAT')  # FLAT | PCT
+    commission_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['sku']
+
+    def __str__(self):
+        return f"{self.sku} - {self.name}"
 
 
 class InventoryItem(models.Model):
@@ -331,6 +390,26 @@ class SalesOrder(models.Model):
 
     def __str__(self):
         return f"Order #{self.id} - {self.shop.name} ({self.payment_status})"
+
+
+class OrderLineItem(models.Model):
+    order = models.ForeignKey(SalesOrder, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(ProductItem, on_delete=models.PROTECT, related_name='order_items')
+    quantity = models.PositiveIntegerField(default=1)
+    unit_price_inr = models.DecimalField(max_digits=10, decimal_places=2)
+    unit_cost_inr = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_inr = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    @property
+    def line_revenue(self):
+        return max((self.unit_price_inr * self.quantity) - self.discount_inr, 0)
+
+    @property
+    def line_cogs(self):
+        return self.unit_cost_inr * self.quantity
+
+    def __str__(self):
+        return f"Order #{self.order_id} - {self.product.sku} x{self.quantity}"
 
 
 class PaymentTransaction(models.Model):
