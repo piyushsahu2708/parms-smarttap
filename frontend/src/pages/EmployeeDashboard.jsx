@@ -14,10 +14,15 @@ function getAuthHeaders() {
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
 
+function formatInr(val) {
+  return `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
+
 export default function EmployeeDashboard() {
   const navigate = useNavigate();
   const [slots, setSlots] = useState([]);
   const [myShops, setMyShops] = useState([]);
+  const [myPayouts, setMyPayouts] = useState([]);
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,13 +48,15 @@ export default function EmployeeDashboard() {
   const loadData = async () => {
     setErrMsg('');
     try {
-      const [slotsRes, shopsRes] = await Promise.all([
+      const [slotsRes, shopsRes, payoutsRes] = await Promise.all([
         api.get(resolvePath('/employee/slots/available/'), { headers: getAuthHeaders() }),
         api.get(resolvePath('/employee/shops/'), { headers: getAuthHeaders() }),
+        api.get(resolvePath('/employee/payouts/'), { headers: getAuthHeaders() }).catch(() => ({ data: [] })),
       ]);
       const avail = Array.isArray(slotsRes.data) ? slotsRes.data : [];
       setSlots(avail);
       setMyShops(Array.isArray(shopsRes.data) ? shopsRes.data : []);
+      setMyPayouts(Array.isArray(payoutsRes.data) ? payoutsRes.data : []);
       if (avail.length > 0) {
         setForm((prev) => ({ ...prev, card_code: prev.card_code || avail[0].code }));
       }
@@ -117,6 +124,10 @@ export default function EmployeeDashboard() {
     navigate('/login', { replace: true });
   };
 
+  const earnedTotal = myPayouts.reduce((sum, p) => sum + Number(p.earned_commission || 0), 0);
+  const paidTotal = myPayouts.reduce((sum, p) => sum + Number(p.paid_amount || 0), 0);
+  const dueTotal = Math.max(0, earnedTotal - paidTotal);
+
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6">
       <div className="mx-auto max-w-2xl space-y-5">
@@ -145,6 +156,21 @@ export default function EmployeeDashboard() {
 
         {errMsg && <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 p-3 text-xs text-rose-200">{errMsg}</div>}
         {msg && <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-3 text-xs text-emerald-200">{msg}</div>}
+
+        <section className="grid grid-cols-3 gap-2.5 text-xs">
+          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
+            <div className="text-slate-400">Earned</div>
+            <div className="mt-1 text-base font-extrabold text-white tabular-nums">{formatInr(earnedTotal)}</div>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
+            <div className="text-slate-400">Paid</div>
+            <div className="mt-1 text-base font-extrabold text-emerald-300 tabular-nums">{formatInr(paidTotal)}</div>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
+            <div className="text-slate-400">Pending / Due</div>
+            <div className="mt-1 text-base font-extrabold text-amber-300 tabular-nums">{formatInr(dueTotal)}</div>
+          </div>
+        </section>
 
         <form onSubmit={handleOnboard} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
           <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
@@ -261,6 +287,32 @@ export default function EmployeeDashboard() {
             </button>
           </div>
         </form>
+
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-bold text-white">My Payout History ({myPayouts.length})</h2>
+          {myPayouts.length === 0 ? (
+            <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs text-slate-400">
+              Abhi koi payout entry nahi hai.
+            </div>
+          ) : (
+            myPayouts.map((p) => (
+              <div key={p.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-white">
+                    {p.period_start} → {p.period_end} · {p.units_sold} units
+                  </p>
+                  <p className="text-slate-400 tabular-nums">
+                    Earned: {formatInr(p.earned_commission)} · Paid: {formatInr(p.paid_amount)}
+                    {p.utr_ref ? ` · UTR: ${p.utr_ref}` : ''}
+                  </p>
+                </div>
+                <span className="rounded-md bg-slate-800 px-2 py-1 text-emerald-300 font-semibold">
+                  {p.status}
+                </span>
+              </div>
+            ))
+          )}
+        </section>
 
         <section className="space-y-2.5">
           <h2 className="text-sm font-bold text-white">My Onboarded Shops ({myShops.length})</h2>

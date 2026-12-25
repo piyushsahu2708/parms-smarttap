@@ -354,10 +354,51 @@ export default function AdminDashboard() {
   }, []);
 
   const isOwnerAccess = Boolean(me?.is_super_admin || me?.is_superuser || me?.admin_role === 'SUPER_ADMIN');
+  const canViewFinance = Boolean(isOwnerAccess || me?.permissions?.can_view_finance);
+  const canManageExpenses = Boolean(isOwnerAccess || me?.permissions?.can_manage_expenses);
   const canDeleteShops = Boolean(isOwnerAccess || me?.permissions?.can_delete_shops);
   const canSettlePayouts = Boolean(isOwnerAccess || me?.permissions?.can_settle_payouts);
   const canIssueRefunds = Boolean(isOwnerAccess || me?.permissions?.can_issue_refunds);
   const canExportCsv = Boolean(isOwnerAccess || me?.permissions?.can_export_csv);
+
+  const lowStockCount = useMemo(() => inventory.filter((i) => i.is_low_stock).length, [inventory]);
+  const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
+  const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
+
+  const visibleTabs = useMemo(() => {
+    const items = [
+      { id: 'shops', label: `Shops (${shops.length})`, show: true },
+      { id: 'qr-scans', label: `QR Scans (${qrScans.scans_today})`, show: true },
+      { id: 'finance', label: 'Finance', show: canViewFinance },
+      { id: 'payouts', label: `Payouts (${pendingPayoutsCount})`, show: canViewFinance || canSettlePayouts },
+      { id: 'receivables', label: `Due (${orders.filter((o) => o.payment_status !== 'PAID').length})`, show: canViewFinance },
+      { id: 'expenses', label: `Stock (${lowStockCount})`, show: canManageExpenses },
+      { id: 'access', label: `Access (${roles.length})`, show: isOwnerAccess },
+      { id: 'employees', label: `Staff (${employees.length})`, show: isOwnerAccess },
+      { id: 'approvals', label: `Req (${pendingRequestsCount})`, show: true },
+      { id: 'audit', label: 'Audit', show: isOwnerAccess },
+    ];
+    return items.filter((t) => t.show);
+  }, [
+    shops.length,
+    qrScans.scans_today,
+    canViewFinance,
+    canSettlePayouts,
+    canManageExpenses,
+    isOwnerAccess,
+    pendingPayoutsCount,
+    orders,
+    lowStockCount,
+    roles.length,
+    employees.length,
+    pendingRequestsCount,
+  ]);
+
+  useEffect(() => {
+    if (visibleTabs.length > 0 && !visibleTabs.some((t) => t.id === activeTab)) {
+      setActiveTab(visibleTabs[0].id);
+    }
+  }, [visibleTabs, activeTab]);
 
   const handleAssignRole = async (e) => {
     e.preventDefault();
@@ -809,9 +850,7 @@ export default function AdminDashboard() {
       ),
     [orders, financeFilter, agingBucket]
   );
-  const lowStockCount = useMemo(() => inventory.filter((i) => i.is_low_stock).length, [inventory]);
-  const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
-  const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
+
   const maxSeriesVal = useMemo(
     () => Math.max(...(financeSummary.series || []).map((d) => Math.max(d.revenue || 0, d.expense || 0)), 1),
     [financeSummary.series]
@@ -839,18 +878,7 @@ export default function AdminDashboard() {
         </header>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 rounded-2xl border border-slate-800 bg-[#0E1726] p-1.5 text-xs">
-          {[
-            { id: 'shops', label: `Shops (${shops.length})` },
-            { id: 'qr-scans', label: `QR Scans (${qrScans.scans_today})` },
-            { id: 'finance', label: 'Finance' },
-            { id: 'payouts', label: `Payouts (${pendingPayoutsCount})` },
-            { id: 'receivables', label: `Due (${orders.filter((o) => o.payment_status !== 'PAID').length})` },
-            { id: 'expenses', label: `Stock (${lowStockCount})` },
-            { id: 'access', label: `Access (${roles.length})` },
-            { id: 'employees', label: `Staff (${employees.length})` },
-            { id: 'approvals', label: `Req (${pendingRequestsCount})` },
-            { id: 'audit', label: 'Audit' },
-          ].map((tab) => (
+          {visibleTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -1006,7 +1034,7 @@ export default function AdminDashboard() {
                       {r.username} <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-emerald-300">{r.role}</span>
                     </div>
                     <div className="text-slate-400">
-                      Active: {r.is_active ? 'Yes' : 'Frozen'} · Payouts: {r.can_settle_payouts ? 'Yes' : 'No'} · Delete: {r.can_delete_shops ? 'Yes' : 'No'}
+                      Active: {r.is_active ? 'Yes' : 'Frozen'} · v{r.role_version || 1} · Payouts: {r.can_settle_payouts ? 'Yes' : 'No'} · Delete: {r.can_delete_shops ? 'Yes' : 'No'}
                     </div>
                   </div>
                   <div className="flex gap-2">
@@ -1082,6 +1110,11 @@ export default function AdminDashboard() {
               <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-[11px] text-slate-400">Expenses</div><div className="mt-1 text-lg font-extrabold text-amber-300 tabular-nums">{formatInr(financeSummary.total_expenses)}</div></div>
               <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-[11px] text-slate-400">Net Profit</div><div className="mt-1 text-lg font-extrabold text-emerald-400 tabular-nums">{formatInr(financeSummary.net_profit)}</div><div className="text-[10px] text-slate-400">{financeSummary.margin_pct}%</div></div>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-slate-400">This Week Profit</div><div className="mt-1 text-base font-bold text-emerald-300 tabular-nums">{formatInr(financeSummary.comparison?.this_week_profit)}</div></div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-slate-400">This Month Profit</div><div className="mt-1 text-base font-bold text-white tabular-nums">{formatInr(financeSummary.comparison?.this_month_profit)}</div></div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-slate-400">Avg Daily Run-Rate</div><div className="mt-1 text-base font-bold text-amber-300 tabular-nums">{formatInr(financeSummary.comparison?.avg_daily_run_rate)}</div></div>
+            </div>
             <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
               <div className="flex items-center justify-between"><h2 className="font-bold text-white">7-Day Cash vs Expenses</h2><span className="text-[11px] text-slate-400">IST</span></div>
               <div className="flex h-28 items-end justify-between gap-2 pt-2">
@@ -1096,6 +1129,17 @@ export default function AdminDashboard() {
                 ))}
               </div>
             </div>
+            {(financeSummary.by_product || []).length > 0 && (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
+                <h2 className="font-bold text-white">By Product Profit</h2>
+                {financeSummary.by_product.map((row) => (
+                  <div key={row.sku} className="rounded-lg bg-[#070D17] px-3 py-2 flex flex-wrap justify-between gap-2 tabular-nums">
+                    <div><strong className="text-white">{row.sku}</strong> · {row.name} ({row.units} units)</div>
+                    <div className="text-emerald-300">Rev: {formatInr(row.revenue)} · COGS: {formatInr(row.cogs)} · Profit: {formatInr(row.profit)} ({row.margin_pct}%)</div>
+                  </div>
+                ))}
+              </div>
+            )}
             <form onSubmit={handleSaveProduct} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
               <h2 className="font-bold text-white">Add / Update Product Item</h2>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
@@ -1331,6 +1375,7 @@ export default function AdminDashboard() {
             <input type="number" step="0.01" required value={settleForm.amount} onChange={(e) => setSettleForm({ ...settleForm, amount: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
             <select value={settleForm.payment_method} onChange={(e) => setSettleForm({ ...settleForm, payment_method: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"><option value="UPI">UPI</option><option value="BANK">Bank Transfer</option><option value="CASH">Cash</option></select>
             <input type="text" required value={settleForm.utr_ref} onChange={(e) => setSettleForm({ ...settleForm, utr_ref: e.target.value })} placeholder="UTR / Reference No" className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
+            <input type="text" value={settleForm.notes} onChange={(e) => setSettleForm({ ...settleForm, notes: e.target.value })} placeholder="Notes (optional)" className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
             <button type="submit" className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950">Confirm Settlement</button>
           </form>
         </div>

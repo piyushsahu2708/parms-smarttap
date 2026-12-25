@@ -1997,18 +1997,27 @@ def admin_settle_payout_view(request, payout_id):
     if not _has_admin_perm(request.user, 'can_settle_payouts'):
         return Response({'detail': 'Payout settlement permission required.'}, status=status.HTTP_403_FORBIDDEN)
     data = request.data
-    amount = Decimal(str(data.get('amount') or '0'))
+    try:
+        amount = Decimal(str(data.get('amount') or '0'))
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid settlement amount.'}, status=status.HTTP_400_BAD_REQUEST)
     if amount <= 0:
         return Response({'detail': 'Amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
     method = (data.get('payment_method') or PaymentTransaction.Method.UPI).upper()
     utr_ref = (data.get('utr_ref') or '').strip() or None
+    notes = (data.get('notes') or '').strip()
     try:
         with transaction.atomic():
             payout = SalesmanPayout.objects.select_for_update().select_related('salesman').get(id=payout_id)
+            remaining = max((payout.earned_commission or Decimal('0')) - (payout.paid_amount or Decimal('0')), Decimal('0'))
+            if remaining > 0 and amount > remaining:
+                return Response({'detail': f'Amount exceeds remaining due (₹{remaining}).'}, status=status.HTTP_400_BAD_REQUEST)
             payout.paid_amount = (payout.paid_amount or Decimal('0')) + amount
             payout.payment_method = method
             if utr_ref:
                 payout.utr_ref = utr_ref
+            if notes:
+                payout.notes = notes
             payout.paid_at = timezone.now()
             payout.settled_by = request.user
             payout.status = (
@@ -2018,6 +2027,8 @@ def admin_settle_payout_view(request, payout_id):
             )
             payout.save()
             record_audit(request.user, 'payout_settled', 'salesman_payout', payout.id, {'amount': str(amount), 'utr': utr_ref or ''})
+    except SalesmanPayout.DoesNotExist:
+        return Response({'detail': 'Payout not found.'}, status=status.HTTP_404_NOT_FOUND)
     except IntegrityError:
         return Response({'detail': 'Duplicate UTR reference.'}, status=status.HTTP_400_BAD_REQUEST)
     return Response(SalesmanPayoutSerializer(payout).data)
