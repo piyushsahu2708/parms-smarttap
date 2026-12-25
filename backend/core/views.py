@@ -111,6 +111,13 @@ def _get_shop_owner(shop):
     return None
 
 
+def _get_slot_shop(slot):
+    try:
+        return slot.shop
+    except Shop.DoesNotExist:
+        return None
+
+
 def _frontend_base_url():
     return getattr(settings, 'FRONTEND_URL', 'https://parms-smarttap.vercel.app').rstrip('/')
 
@@ -147,9 +154,12 @@ def _set_shop_owner(kwargs, user):
 def _find_user_shop(user):
     if not user or not getattr(user, 'is_authenticated', False):
         return None
-    direct = getattr(user, 'shop', None)
-    if direct is not None:
-        return direct
+    try:
+        direct = user.shop
+        if direct is not None:
+            return direct
+    except Shop.DoesNotExist:
+        pass
     fields = _shop_field_names()
     if 'owner' in fields:
         shop = Shop.objects.filter(owner=user).order_by('-id').first()
@@ -183,16 +193,21 @@ def _serialize_shop_with_user(shop, fallback_user=None):
 def _create_dummy_slot_stand(slot, city='Pune', plan_tier='starter'):
     dummy_username = f'slot_{slugify(slot.code).replace("-", "_")}'
     base_u, counter = dummy_username, 1
-    while User.objects.filter(username=dummy_username).exists():
+    existing_usernames = set(
+        User.objects.filter(username__startswith=base_u).values_list('username', flat=True)
+    )
+    while dummy_username in existing_usernames:
         dummy_username = f'{base_u}_{counter}'
         counter += 1
 
-    dummy_user = User.objects.create_user(
+    # Skip PBKDF2 hashing for inactive dummy users so batch generation stays fast.
+    dummy_user = User(
         username=dummy_username,
         email='',
-        password=secrets.token_urlsafe(16),
         is_active=False,
     )
+    dummy_user.set_unusable_password()
+    dummy_user.save()
 
     fields = _shop_field_names()
     shop_kwargs = {}
@@ -525,7 +540,7 @@ def shop_request_view(request):
 @permission_classes([AllowAny])
 def public_hub(request, code):
     slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = getattr(slot, 'shop', None)
+    shop = _get_slot_shop(slot)
     owner = _get_shop_owner(shop) if shop else None
     if _is_dummy_slot_shop(shop, owner):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
@@ -546,7 +561,7 @@ def public_hub(request, code):
 @permission_classes([AllowAny])
 def claim_slot_view(request, code):
     slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = getattr(slot, 'shop', None)
+    shop = _get_slot_shop(slot)
     owner = _get_shop_owner(shop) if shop else None
     if shop and not _is_dummy_slot_shop(shop, owner):
         return Response({'detail': 'This slot is already claimed. Please sign in.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -601,7 +616,7 @@ def claim_slot_view(request, code):
 @permission_classes([AllowAny])
 def public_review_redirect(request, code):
     slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = getattr(slot, 'shop', None)
+    shop = _get_slot_shop(slot)
     owner = _get_shop_owner(shop) if shop else None
     if _is_dummy_slot_shop(shop, owner):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
@@ -736,7 +751,7 @@ def employee_onboard_shop(request):
         return Response({'detail': 'Owner email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
 
     slot = get_object_or_404(CardSlot, code__iexact=card_code)
-    shop = getattr(slot, 'shop', None)
+    shop = _get_slot_shop(slot)
     if not shop or slot.is_assigned:
         return Response({'detail': f'Slot {card_code} is not an available unassigned slot.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -816,7 +831,7 @@ def admin_slot_list(request):
     frontend_base = _frontend_base_url()
     result = []
     for slot in slots:
-        shop = getattr(slot, 'shop', None)
+        shop = _get_slot_shop(slot)
         owner = _get_shop_owner(shop) if shop else None
         is_claimed = bool(shop) and not _is_dummy_slot_shop(shop, owner)
         result.append({
@@ -839,15 +854,15 @@ def admin_slot_list(request):
 @permission_classes([IsAdminUser])
 def admin_create_slots_batch(request):
     prefix = _normalize_prefix(request.data.get('prefix'))
-    pad = max(1, min(6, int(request.data.get('pad') or 3)))
     city = (request.data.get('city') or 'Pune').strip()
     plan_tier = (request.data.get('plan_tier') or 'starter').strip().lower()
 
     try:
+        pad = max(1, min(6, int(request.data.get('pad') or 3)))
         start = int(request.data.get('start') or 1)
         end = int(request.data.get('end') or 100)
     except (TypeError, ValueError):
-        return Response({'detail': 'Invalid start/end range.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': 'Invalid start/end/pad range.'}, status=status.HTTP_400_BAD_REQUEST)
 
     if start < 1 or end < start or (end - start) > 250:
         return Response({'detail': 'Provide valid start/end range (max 250 slots per batch).'}, status=status.HTTP_400_BAD_REQUEST)
@@ -859,7 +874,7 @@ def admin_create_slots_batch(request):
         with transaction.atomic():
             for code in codes:
                 slot, _ = CardSlot.objects.get_or_create(code=code)
-                if getattr(slot, 'shop', None):
+                if _get_slot_shop(slot) is not None:
                     skipped.append(code)
                     continue
                 _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
@@ -892,7 +907,7 @@ def admin_approve_shop(request, shop_id):
     if not card_code:
         return Response({'detail': 'card_code is required.'}, status=status.HTTP_400_BAD_REQUEST)
     slot, _ = CardSlot.objects.get_or_create(code=card_code)
-    existing_shop = getattr(slot, 'shop', None)
+    existing_shop = _get_slot_shop(slot)
     if existing_shop and existing_shop.id != shop.id and not _is_dummy_slot_shop(existing_shop, _get_shop_owner(existing_shop)):
         return Response({'detail': f'Slot {card_code} is already assigned.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -908,7 +923,7 @@ def admin_approve_shop(request, shop_id):
         shop.save()
         slot.is_assigned = True
         slot.save(update_fields=['is_assigned'])
-        if old_slot and old_slot.id != slot.id and not getattr(old_slot, 'shop', None):
+        if old_slot and old_slot.id != slot.id and _get_slot_shop(old_slot) is None:
             _create_dummy_slot_stand(old_slot, city=shop.city, plan_tier=shop.plan_tier)
         record_audit(request.user, 'slot_assigned', 'shop', shop.id, {'card_code': card_code})
     return Response(_serialize_shop_with_user(shop))
