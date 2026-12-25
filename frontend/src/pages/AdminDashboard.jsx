@@ -3,6 +3,7 @@ import {
   Check,
   ClipboardList,
   Copy,
+  Download,
   FileDown,
   Layers,
   Lock,
@@ -108,6 +109,7 @@ export default function AdminDashboard() {
     batch_cogs: '0',
     net_profit: '0',
     margin_pct: 0,
+    series: [],
   });
 
   const [orderForm, setOrderForm] = useState({
@@ -327,6 +329,28 @@ export default function AdminDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const handleDownloadCsv = async (exportType) => {
+    setErrorMsg('');
+    try {
+      const res = await api.get(resolvePath(`/admin/exports/${exportType}/`), {
+        headers: getAuthHeaders(),
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8;' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `parms-${exportType}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setStatusMsg(`Exported parms-${exportType}.csv`);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || `CSV export (${exportType}) fail ho gaya.`);
+    }
+  };
+
   const replaceShopInState = (updatedShop) => {
     setShops((prev) => prev.map((item) => (item.id === updatedShop.id ? updatedShop : item)));
     setPendingShops((prev) => prev.filter((item) => item.id !== updatedShop.id));
@@ -338,10 +362,7 @@ export default function AdminDashboard() {
 
   const handleReassignSlot = async (shopId) => {
     const code = (slotInputs[shopId] || '').trim().toLowerCase();
-    if (!code) {
-      setErrorMsg('Slot code daalo (jaise pt-001).');
-      return;
-    }
+    if (!code) return setErrorMsg('Slot code daalo (jaise pt-001).');
     setBusyId(shopId);
     setErrorMsg('');
     setStatusMsg('');
@@ -363,8 +384,6 @@ export default function AdminDashboard() {
 
   const handleSwitchPlan = async (shopId) => {
     setBusyId(shopId);
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/shops/${shopId}/switch-plan/`),
@@ -382,8 +401,6 @@ export default function AdminDashboard() {
 
   const handleToggleLock = async (shopId) => {
     setBusyId(shopId);
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/shops/${shopId}/toggle-review-lock/`),
@@ -401,8 +418,6 @@ export default function AdminDashboard() {
 
   const handleToggleShopActive = async (shopId) => {
     setBusyId(shopId);
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/shops/${shopId}/toggle-active/`),
@@ -427,8 +442,6 @@ export default function AdminDashboard() {
       return;
     }
     setBusyId(shop.id);
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       await api.delete(resolvePath(`/admin/shops/${shop.id}/?delete_owner=true`), {
         headers: getAuthHeaders(),
@@ -445,8 +458,6 @@ export default function AdminDashboard() {
 
   const handleEmployeeAction = async (profileId, actionName) => {
     setBusyId(`emp-${profileId}`);
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/employees/${profileId}/${actionName}/`),
@@ -464,8 +475,6 @@ export default function AdminDashboard() {
 
   const handleRequestDecision = async (reqId, decision) => {
     setBusyId(`req-${reqId}`);
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/requests/${reqId}/${decision}/`),
@@ -485,7 +494,6 @@ export default function AdminDashboard() {
   const handleCreateOrder = async (e) => {
     e.preventDefault();
     setErrorMsg('');
-    setStatusMsg('');
     try {
       await api.post(
         resolvePath('/admin/orders/'),
@@ -512,22 +520,14 @@ export default function AdminDashboard() {
   const handleRecordPayment = async (e) => {
     e.preventDefault();
     if (!paymentDrawerOrder) return;
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/orders/${paymentDrawerOrder.id}/payments/`),
-        {
-          amount: paymentForm.amount,
-          method: paymentForm.method,
-          reference_no: paymentForm.reference_no.trim(),
-          notes: paymentForm.notes.trim(),
-        },
+        paymentForm,
         { headers: getAuthHeaders() }
       );
       setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
       setPaymentDrawerOrder(null);
-      setPaymentForm({ amount: '', method: 'UPI', reference_no: '', notes: '' });
       setStatusMsg(`Payment recorded on Order #${res.data.id}.`);
       await loadFinance();
     } catch (err) {
@@ -538,8 +538,6 @@ export default function AdminDashboard() {
   const handleRefundOrder = async (e) => {
     e.preventDefault();
     if (!refundDrawerOrder) return;
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/orders/${refundDrawerOrder.id}/refund/`),
@@ -557,8 +555,6 @@ export default function AdminDashboard() {
   };
 
   const handleToggleOrderHold = async (orderId) => {
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/orders/${orderId}/toggle-hold/`),
@@ -575,8 +571,6 @@ export default function AdminDashboard() {
 
   const handleCreateExpense = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       await api.post(resolvePath('/admin/expenses/'), expenseForm, { headers: getAuthHeaders() });
       setStatusMsg('Expense logged.');
@@ -589,8 +583,6 @@ export default function AdminDashboard() {
 
   const handleCreateBatchCost = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       await api.post(
         resolvePath('/admin/batch-costs/'),
@@ -611,8 +603,6 @@ export default function AdminDashboard() {
 
   const handleSaveInventory = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       await api.post(resolvePath('/admin/inventory/'), inventoryForm, {
         headers: getAuthHeaders(),
@@ -625,8 +615,6 @@ export default function AdminDashboard() {
   };
 
   const handleAdjustInventory = async (itemId, delta) => {
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/inventory/${itemId}/adjust/`),
@@ -643,8 +631,6 @@ export default function AdminDashboard() {
   const handleGeneratePayout = async (e) => {
     e.preventDefault();
     if (!payoutSalesmanId) return;
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       await api.post(
         resolvePath('/admin/payouts/'),
@@ -665,8 +651,6 @@ export default function AdminDashboard() {
   const handleSettlePayout = async (e) => {
     e.preventDefault();
     if (!settleDrawerPayout) return;
-    setErrorMsg('');
-    setStatusMsg('');
     try {
       const res = await api.post(
         resolvePath(`/admin/payouts/${settleDrawerPayout.id}/settle/`),
@@ -781,8 +765,7 @@ export default function AdminDashboard() {
 
   const handleExportRangePdf = () => {
     if (rangedSlots.length === 0) {
-      setErrorMsg(`Range ${pdfRange.start}-${pdfRange.end} mein koi slot nahi mila.`);
-      return;
+      return setErrorMsg(`Range ${pdfRange.start}-${pdfRange.end} mein koi slot nahi mila.`);
     }
     const prefix = normalizePrefix(batchForm.prefix);
     const pad = Number(batchForm.pad) || 3;
@@ -799,8 +782,7 @@ export default function AdminDashboard() {
       .join('');
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) {
-      setErrorMsg('Popup block hua hai. Browser mein popup allow karke PDF export try karo.');
-      return;
+      return setErrorMsg('Popup block hua hai. Browser mein popup allow karke PDF export try karo.');
     }
     win.document.write(
       `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
@@ -816,6 +798,10 @@ export default function AdminDashboard() {
   const pendingEmployeesCount = employees.filter((e) => e.approval_status === 'pending').length;
   const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
   const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
+  const maxSeriesVal = useMemo(() => {
+    const arr = financeSummary.series || [];
+    return Math.max(...arr.map((d) => Math.max(d.revenue || 0, d.expense || 0)), 1);
+  }, [financeSummary.series]);
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6 print:bg-white print:text-black print:p-2">
@@ -1124,6 +1110,10 @@ export default function AdminDashboard() {
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-sm text-slate-400">
                 Loading shops...
               </div>
+            ) : shops.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
+                Abhi koi active claimed shop nahi hai. Batch slots generate karein ya pending owner ko slot assign karein.
+              </div>
             ) : (
               <div className="space-y-3.5">
                 {shops.map((shop) => {
@@ -1267,13 +1257,13 @@ export default function AdminDashboard() {
         {activeTab === 'finance' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-3 text-xs">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-slate-400">City:</span>
                 <input
                   type="text"
                   value={financeCity}
                   onChange={(e) => setFinanceCity(e.target.value)}
-                  className="w-28 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1.5 text-white"
+                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1.5 text-white"
                 />
                 <button
                   type="button"
@@ -1282,21 +1272,34 @@ export default function AdminDashboard() {
                 >
                   Apply
                 </button>
+                <div className="flex items-center gap-1 rounded-xl bg-[#070D17] p-1">
+                  {['cash', 'billed'].map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => {
+                        setFinanceBasis(b);
+                        loadFinance(b, financeCity, dailyDate);
+                      }}
+                      className={`rounded-lg px-2.5 py-1 font-semibold uppercase ${
+                        financeBasis === b ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
+                      }`}
+                    >
+                      {b}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex items-center gap-1 rounded-xl bg-[#070D17] p-1">
-                {['cash', 'billed'].map((b) => (
+
+              <div className="flex flex-wrap gap-1.5">
+                {['orders', 'expenses', 'payouts', 'batch-profit'].map((t) => (
                   <button
-                    key={b}
+                    key={t}
                     type="button"
-                    onClick={() => {
-                      setFinanceBasis(b);
-                      loadFinance(b, financeCity, dailyDate);
-                    }}
-                    className={`rounded-lg px-3 py-1 font-semibold uppercase ${
-                      financeBasis === b ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
-                    }`}
+                    onClick={() => handleDownloadCsv(t)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:border-emerald-400/50"
                   >
-                    {b}
+                    <Download className="h-3 w-3" /> {t}
                   </button>
                 ))}
               </div>
@@ -1339,6 +1342,35 @@ export default function AdminDashboard() {
                   {formatInr(financeSummary.net_profit)}
                 </div>
                 <div className="text-[10px] text-slate-400">{financeSummary.margin_pct}%</div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <h2 className="font-bold text-white">7-Day Collected Cash vs Expenses</h2>
+                <div className="flex items-center gap-3 text-[11px]">
+                  <span className="text-emerald-300">■ Cash</span>
+                  <span className="text-amber-300">■ Expenses</span>
+                </div>
+              </div>
+              <div className="flex h-32 items-end justify-between gap-2 pt-2">
+                {(financeSummary.series || []).map((d) => (
+                  <div key={d.date} className="flex flex-1 flex-col items-center gap-1">
+                    <div className="flex h-24 w-full items-end justify-center gap-1">
+                      <div
+                        style={{ height: `${Math.max(6, (d.revenue / maxSeriesVal) * 100)}%` }}
+                        className="w-2.5 rounded-t bg-emerald-400"
+                        title={`Cash: ₹${d.revenue}`}
+                      />
+                      <div
+                        style={{ height: `${Math.max(6, (d.expense / maxSeriesVal) * 100)}%` }}
+                        className="w-2.5 rounded-t bg-amber-400"
+                        title={`Expense: ₹${d.expense}`}
+                      />
+                    </div>
+                    <span className="text-[10px] text-slate-400">{d.label}</span>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -1455,6 +1487,13 @@ export default function AdminDashboard() {
                   >
                     Load
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadCsv('payouts')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] px-2.5 py-1.5 text-emerald-200"
+                  >
+                    <Download className="h-3 w-3" /> CSV
+                  </button>
                 </div>
               </div>
               {dailySales.length === 0 ? (
@@ -1505,66 +1544,81 @@ export default function AdminDashboard() {
             </div>
 
             <div className="space-y-2.5 text-xs">
-              {payouts.map((p) => (
-                <div
-                  key={p.id}
-                  className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-white">
-                      Payout #{p.id} · {p.salesman_username}{' '}
-                      <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-emerald-300">
-                        {p.status}
-                      </span>
-                    </div>
-                    <div className="text-slate-400 tabular-nums">
-                      {p.period_start} → {p.period_end} · Units: {p.units_sold} · Earned:{' '}
-                      {formatInr(p.earned_commission)} · Paid: {formatInr(p.paid_amount)}
-                      {p.utr_ref ? ` · UTR: ${p.utr_ref}` : ''}
-                    </div>
-                  </div>
-                  {p.status !== 'PAID' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSettleDrawerPayout(p);
-                        setSettleForm({
-                          amount: String(
-                            Math.max(0, Number(p.earned_commission) - Number(p.paid_amount))
-                          ),
-                          payment_method: 'UPI',
-                          utr_ref: '',
-                          notes: '',
-                        });
-                      }}
-                      className="rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-slate-950"
-                    >
-                      Settle Payout
-                    </button>
-                  )}
+              {payouts.length === 0 ? (
+                <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-slate-400">
+                  Koi payout ledger entry nahi hai.
                 </div>
-              ))}
+              ) : (
+                payouts.map((p) => (
+                  <div
+                    key={p.id}
+                    className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-white">
+                        Payout #{p.id} · {p.salesman_username}{' '}
+                        <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-emerald-300">
+                          {p.status}
+                        </span>
+                      </div>
+                      <div className="text-slate-400 tabular-nums">
+                        {p.period_start} → {p.period_end} · Units: {p.units_sold} · Earned:{' '}
+                        {formatInr(p.earned_commission)} · Paid: {formatInr(p.paid_amount)}
+                        {p.utr_ref ? ` · UTR: ${p.utr_ref}` : ''}
+                      </div>
+                    </div>
+                    {p.status !== 'PAID' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettleDrawerPayout(p);
+                          setSettleForm({
+                            amount: String(
+                              Math.max(0, Number(p.earned_commission) - Number(p.paid_amount))
+                            ),
+                            payment_method: 'UPI',
+                            utr_ref: '',
+                            notes: '',
+                          });
+                        }}
+                        className="rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-slate-950"
+                      >
+                        Settle Payout
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}
 
         {activeTab === 'receivables' && (
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-2 text-xs">
-              {['ALL', 'UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'].map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setFinanceFilter(st)}
-                  className={`rounded-xl px-3 py-1.5 font-semibold ${
-                    financeFilter === st
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'border border-slate-700 bg-[#0E1726] text-slate-300'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap gap-2">
+                {['ALL', 'UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setFinanceFilter(st)}
+                    className={`rounded-xl px-3 py-1.5 font-semibold ${
+                      financeFilter === st
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'border border-slate-700 bg-[#0E1726] text-slate-300'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => handleDownloadCsv('orders')}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-emerald-200"
+              >
+                <Download className="h-3.5 w-3.5" /> Export Orders CSV
+              </button>
             </div>
             {filteredOrders.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
@@ -1642,6 +1696,23 @@ export default function AdminDashboard() {
 
         {activeTab === 'expenses' && (
           <div className="space-y-4">
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => handleDownloadCsv('expenses')}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-emerald-200"
+              >
+                <Download className="h-3.5 w-3.5" /> Export Expenses CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadCsv('batch-profit')}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-emerald-200"
+              >
+                <Download className="h-3.5 w-3.5" /> Export Batch COGS CSV
+              </button>
+            </div>
+
             <form
               onSubmit={handleSaveInventory}
               className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs"
@@ -1833,7 +1904,9 @@ export default function AdminDashboard() {
                 <input
                   type="number"
                   value={batchCostForm.end_num}
-                  onChange={(e) => setBatchCostForm({ ...batchCostForm, end_num: e.target.value })}
+                  onChange={(e) =>
+                    setBatchCostForm({ ...batchCostForm, end_num: e.target.value })
+                  }
                   placeholder="End"
                   className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
                 />
@@ -2256,7 +2329,6 @@ export default function AdminDashboard() {
               const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(
                 reviewQrUrl
               )}`;
-
               return (
                 <div
                   key={slot.id || slot.code}
@@ -2272,7 +2344,7 @@ export default function AdminDashboard() {
                     <div className="rounded-lg border border-slate-200 p-2">
                       <img
                         src={hubQrImg}
-                        alt={`Social QR ${slot.code}`}
+                        alt="Social QR"
                         className="mx-auto h-24 w-24 object-contain"
                       />
                       <div className="mt-1 text-[10px] font-bold text-slate-800">Social / Hub QR</div>
@@ -2280,7 +2352,7 @@ export default function AdminDashboard() {
                     <div className="rounded-lg border border-slate-200 p-2">
                       <img
                         src={reviewQrImg}
-                        alt={`Google Review QR ${slot.code}`}
+                        alt="Google Review QR"
                         className="mx-auto h-24 w-24 object-contain"
                       />
                       <div className="mt-1 text-[10px] font-bold text-amber-800">Google Review QR</div>

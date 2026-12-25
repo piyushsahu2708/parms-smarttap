@@ -1,5 +1,7 @@
+import csv
 import hashlib
 import hmac
+import io
 import json
 import logging
 import secrets
@@ -16,6 +18,7 @@ from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
@@ -54,7 +57,6 @@ from .serializers import (
     InventoryItemSerializer,
     OwnerRegisterSerializer,
     ProductPlanSerializer,
-    RefundRecordSerializer,
     SalesOrderSerializer,
     SalesmanPayoutSerializer,
     ShopSerializer,
@@ -1109,7 +1111,7 @@ def admin_audit_logs(request):
     return Response(AuditLogSerializer(logs, many=True).data)
 
 
-# --- Phase 1 & 2 Finance / Orders / Expenses ---
+# --- Finance, Orders, Refunds, Inventory & Payouts ---
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
@@ -1417,8 +1419,6 @@ def admin_inventory_adjust_view(request, item_id):
     return Response(InventoryItemSerializer(item).data)
 
 
-# --- Phase 3 Salesman Daily Tracker & Payout Settlement ---
-
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_salesmen_daily_view(request):
@@ -1608,6 +1608,20 @@ def admin_finance_summary_view(request):
     net_profit = revenue_base - refunded_amount - total_expenses - settled_payouts
     margin_pct = float((net_profit / revenue_base) * 100) if revenue_base > 0 else 0.0
 
+    # Last 7 days daily series for Finance chart
+    today = end_date or timezone.localdate()
+    series = []
+    for offset in range(6, -1, -1):
+        day = today - timedelta(days=offset)
+        day_cash = PaymentTransaction.objects.filter(paid_at__date=day).aggregate(v=Sum('amount'))['v'] or Decimal('0')
+        day_exp = Expense.objects.filter(expense_date=day).aggregate(v=Sum('amount'))['v'] or Decimal('0')
+        series.append({
+            'date': day.isoformat(),
+            'label': day.strftime('%d %b'),
+            'revenue': float(day_cash),
+            'expense': float(day_exp),
+        })
+
     return Response({
         'basis': basis,
         'units_sold': orders_qs.count(),
@@ -1622,4 +1636,66 @@ def admin_finance_summary_view(request):
         'total_expenses': str(total_expenses),
         'net_profit': str(net_profit),
         'margin_pct': round(margin_pct, 2),
+        'series': series,
     })
+
+
+# --- Phase 5 CSV Exports ---
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_export_csv_view(request, export_type):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'csv_exp:{request.user.id}:{ip}', 30, 60):
+        return Response({'detail': 'Export rate limit exceeded. Try again in a minute.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    export_type = (export_type or '').strip().lower()
+    start_date = parse_date((request.query_params.get('start') or '').strip())
+    end_date = parse_date((request.query_params.get('end') or '').strip())
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+
+    if export_type == 'orders':
+        writer.writerow(['order_id', 'shop', 'city', 'slot_code', 'salesman', 'plan', 'gross', 'discount', 'paid', 'refunded', 'status', 'hold', 'created_at'])
+        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan')
+        if start_date:
+            qs = qs.filter(created_at__date__gte=start_date)
+        if end_date:
+            qs = qs.filter(created_at__date__lte=end_date)
+        for o in qs.order_by('-created_at')[:2000]:
+            writer.writerow([
+                o.id, o.shop.name, o.shop.city, o.slot_code,
+                o.salesman.username if o.salesman else '', o.plan.code,
+                o.gross_amount, o.discount_amount, o.paid_amount, o.refunded_amount,
+                o.payment_status, o.payment_hold, o.created_at.isoformat(),
+            ])
+    elif export_type == 'expenses':
+        writer.writerow(['id', 'category', 'city', 'amount', 'expense_date', 'vendor', 'reference_no', 'notes'])
+        qs = Expense.objects.all()
+        if start_date:
+            qs = qs.filter(expense_date__gte=start_date)
+        if end_date:
+            qs = qs.filter(expense_date__lte=end_date)
+        for e in qs.order_by('-expense_date')[:2000]:
+            writer.writerow([e.id, e.category, e.city, e.amount, e.expense_date.isoformat(), e.vendor, e.reference_no, e.notes])
+    elif export_type == 'payouts':
+        writer.writerow(['id', 'salesman', 'period_start', 'period_end', 'units_sold', 'earned_commission', 'paid_amount', 'status', 'method', 'utr_ref'])
+        qs = SalesmanPayout.objects.select_related('salesman')
+        if start_date:
+            qs = qs.filter(period_end__gte=start_date)
+        if end_date:
+            qs = qs.filter(period_start__lte=end_date)
+        for p in qs.order_by('-period_end')[:2000]:
+            writer.writerow([p.id, p.salesman.username, p.period_start, p.period_end, p.units_sold, p.earned_commission, p.paid_amount, p.status, p.payment_method, p.utr_ref or ''])
+    elif export_type == 'batch-profit':
+        writer.writerow(['prefix', 'start_num', 'end_num', 'city', 'material_cost', 'print_cost', 'shipping_cost', 'total_cogs'])
+        for b in SlotBatchCost.objects.order_by('-created_at')[:1000]:
+            writer.writerow([b.prefix, b.start_num, b.end_num, b.city, b.material_cost_total, b.print_cost_total, b.shipping_cost_total, b.total_cost])
+    else:
+        return Response({'detail': 'Invalid export type.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    record_audit(request.user, 'csv_exported', 'export', export_type, {})
+    resp = HttpResponse(buf.getvalue(), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="parms-{export_type}.csv"'
+    return resp
