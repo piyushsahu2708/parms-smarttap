@@ -63,6 +63,7 @@ def ensure_admin_role(user):
         user=user,
         role=role,
         is_active=True,
+        role_version=1,
         can_view_finance=is_super,
         can_settle_payouts=is_super,
         can_manage_expenses=is_super,
@@ -86,6 +87,7 @@ class AdminRoleAssignmentSerializer(serializers.ModelSerializer):
             'email',
             'role',
             'is_active',
+            'role_version',
             'can_view_finance',
             'can_settle_payouts',
             'can_manage_expenses',
@@ -96,7 +98,7 @@ class AdminRoleAssignmentSerializer(serializers.ModelSerializer):
             'assigned_by_username',
             'updated_at',
         ]
-        read_only_fields = ['assigned_by', 'updated_at']
+        read_only_fields = ['role_version', 'assigned_by', 'updated_at']
 
 
 class ProductItemSerializer(serializers.ModelSerializer):
@@ -450,6 +452,7 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
         token['is_superuser'] = bool(user.is_superuser)
         token['role'] = profile.role
         token['admin_role'] = assignment.role if assignment else ''
+        token['role_version'] = assignment.role_version if assignment else 1
         token['approval_status'] = profile.approval_status
         return token
 
@@ -478,6 +481,7 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
         assignment = ensure_admin_role(self.user)
         data['role'] = profile.role
         data['admin_role'] = assignment.role if assignment else ''
+        data['role_version'] = assignment.role_version if assignment else 1
         data['approval_status'] = profile.approval_status
         data['username'] = self.user.username
         return data

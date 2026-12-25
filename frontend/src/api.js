@@ -57,6 +57,8 @@ api.interceptors.response.use(
         refreshPromise = null;
         localStorage.removeItem('parms_access_token');
         localStorage.removeItem('parms_refresh_token');
+        localStorage.removeItem('parms_role');
+        localStorage.removeItem('parms_role_version');
         return Promise.reject(refreshErr);
       }
     }

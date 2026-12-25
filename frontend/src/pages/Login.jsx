@@ -29,6 +29,7 @@ export default function Login() {
     localStorage.removeItem('parms_access_token');
     localStorage.removeItem('parms_refresh_token');
     localStorage.removeItem('parms_role');
+    localStorage.removeItem('parms_role_version');
     sessionStorage.removeItem('parms_admin_verified_token');
     authHandledRef.current = false;
   }, []);
@@ -42,7 +43,10 @@ export default function Login() {
 
       try {
         const meRes = await api.get(resolveAuthPath('/auth/me/'), { headers });
-        const { role, approval_status, is_staff, is_superuser } = meRes?.data || {};
+        const { role, approval_status, is_staff, is_superuser, role_version } = meRes?.data || {};
+        if (role_version !== undefined && role_version !== null) {
+          localStorage.setItem('parms_role_version', String(role_version));
+        }
 
         if (is_staff || is_superuser || role === 'admin') {
           localStorage.setItem('parms_role', 'admin');
@@ -105,17 +109,8 @@ export default function Login() {
       setCheckingSession(false);
       return;
     }
-    const savedRole = localStorage.getItem('parms_role');
-    if (savedRole === 'owner') {
-      navigate('/app', { replace: true });
-      return;
-    }
-    if (savedRole === 'employee') {
-      navigate('/employee', { replace: true });
-      return;
-    }
     await finishRouting(token);
-  }, [finishRouting, navigate]);
+  }, [finishRouting]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -143,6 +138,7 @@ export default function Login() {
         localStorage.setItem('parms_refresh_token', refreshToken);
       }
       localStorage.removeItem('parms_role');
+      localStorage.removeItem('parms_role_version');
       sessionStorage.removeItem('parms_admin_verified_token');
 
       await finishRouting(accessToken);

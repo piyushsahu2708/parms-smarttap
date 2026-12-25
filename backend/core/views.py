@@ -104,18 +104,26 @@ def _ensure_role_table_if_missing() -> bool:
         return False
 
 
+def _get_active_role_obj(user):
+    if not user or not user.is_authenticated:
+        return None
+    if not _table_exists(AdminRoleAssignment._meta.db_table):
+        return None
+    try:
+        return AdminRoleAssignment.objects.filter(user=user, is_active=True).first()
+    except Exception:
+        return None
+
+
 def _is_super_admin(user) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.is_superuser:
-        return True
+    role_obj = _get_active_role_obj(user)
+    if role_obj is not None:
+        return role_obj.role == AdminRoleAssignment.Role.SUPER_ADMIN
     if not _table_exists(AdminRoleAssignment._meta.db_table):
-        return bool(user.is_staff)
-    try:
-        role_obj = AdminRoleAssignment.objects.filter(user=user, is_active=True).first()
-        return bool(role_obj and role_obj.role == AdminRoleAssignment.Role.SUPER_ADMIN)
-    except Exception:
-        return False
+        return bool(user.is_superuser or user.is_staff)
+    return bool(user.is_superuser)
 
 
 def _has_admin_perm(user, flag_name: str) -> bool:
@@ -123,14 +131,11 @@ def _has_admin_perm(user, flag_name: str) -> bool:
         return True
     if not user or not user.is_authenticated:
         return False
-    if not _table_exists(AdminRoleAssignment._meta.db_table):
-        return bool(user.is_staff)
-    try:
-        role_obj = AdminRoleAssignment.objects.filter(user=user, is_active=True).first()
-    except Exception:
-        role_obj = None
+    role_obj = _get_active_role_obj(user)
     if not role_obj:
-        return bool(user.is_staff)
+        if not _table_exists(AdminRoleAssignment._meta.db_table):
+            return bool(user.is_staff or user.is_superuser)
+        return False
     if role_obj.role == AdminRoleAssignment.Role.CO_ADMIN and flag_name in (
         'can_view_finance',
         'can_manage_expenses',
@@ -163,12 +168,12 @@ class EmailOrUsernameLoginView(TokenObtainPairView):
 def record_audit(actor, action, target_type, target_id='', details=None):
     actor_role = ''
     if getattr(actor, 'is_authenticated', False):
-        if _table_exists(AdminRoleAssignment._meta.db_table):
-            try:
-                role_obj = AdminRoleAssignment.objects.filter(user=actor).first()
-                actor_role = role_obj.role if role_obj else ('SUPER_ADMIN' if actor.is_superuser else 'ADMIN')
-            except Exception:
-                actor_role = 'SUPER_ADMIN' if actor.is_superuser else 'ADMIN'
+        role_obj = _get_active_role_obj(actor)
+        if role_obj:
+            actor_role = role_obj.role
+        elif _table_exists(AdminRoleAssignment._meta.db_table):
+            fallback = AdminRoleAssignment.objects.filter(user=actor).first()
+            actor_role = fallback.role if fallback else ('SUPER_ADMIN' if actor.is_superuser else 'ADMIN')
         else:
             actor_role = 'SUPER_ADMIN' if actor.is_superuser else 'ADMIN'
     payload = dict(details or {})
@@ -500,6 +505,17 @@ def _recalc_order_status(order: SalesOrder):
         )
 
 
+def _get_or_create_default_plan(plan_code: str, shop: Shop) -> ProductPlan:
+    code = (plan_code or shop.plan_tier or 'starter').strip().lower()
+    defaults = (
+        {'name': 'Annual Renewal', 'price_inr': Decimal('799.00'), 'commission_type': 'PCT', 'commission_value': Decimal('10.00')}
+        if code == 'renewal'
+        else {'name': code.title(), 'price_inr': Decimal('2000.00') if code == 'starter' else Decimal('3500.00'), 'commission_type': 'FLAT', 'commission_value': Decimal('200.00')}
+    )
+    plan, _ = ProductPlan.objects.get_or_create(code=code, defaults=defaults)
+    return plan
+
+
 @api_view(['GET', 'HEAD'])
 @permission_classes([AllowAny])
 def health_check(request):
@@ -638,6 +654,7 @@ def auth_me_view(request):
         logger.exception('auth_me_view role bootstrap fallback')
 
     shop = _find_user_shop(request.user)
+    role_version = getattr(role_obj, 'role_version', 1) if role_obj else 1
     return Response({
         'id': request.user.id,
         'username': request.user.username,
@@ -646,14 +663,15 @@ def auth_me_view(request):
         'is_superuser': bool(request.user.is_superuser),
         'role': profile.role,
         'admin_role': role_obj.role if role_obj else ('SUPER_ADMIN' if is_super else ''),
+        'role_version': role_version,
         'is_super_admin': is_super,
         'permissions': {
-            'can_view_finance': True if is_super else _has_admin_perm(request.user, 'can_view_finance'),
-            'can_settle_payouts': True if is_super else _has_admin_perm(request.user, 'can_settle_payouts'),
-            'can_manage_expenses': True if is_super else _has_admin_perm(request.user, 'can_manage_expenses'),
-            'can_issue_refunds': True if is_super else _has_admin_perm(request.user, 'can_issue_refunds'),
-            'can_delete_shops': True if is_super else _has_admin_perm(request.user, 'can_delete_shops'),
-            'can_export_csv': True if is_super else _has_admin_perm(request.user, 'can_export_csv'),
+            'can_view_finance': _has_admin_perm(request.user, 'can_view_finance'),
+            'can_settle_payouts': _has_admin_perm(request.user, 'can_settle_payouts'),
+            'can_manage_expenses': _has_admin_perm(request.user, 'can_manage_expenses'),
+            'can_issue_refunds': _has_admin_perm(request.user, 'can_issue_refunds'),
+            'can_delete_shops': _has_admin_perm(request.user, 'can_delete_shops'),
+            'can_export_csv': _has_admin_perm(request.user, 'can_export_csv'),
         },
         'approval_status': profile.approval_status,
         'shop_id': shop.id if shop else None,
@@ -855,6 +873,9 @@ def public_review_redirect(request, code):
     if _is_dummy_slot_shop(shop, owner):
         _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.KIT)
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
+    if shop.status == 'suspended':
+        _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
+        return Response({'detail': 'This shop hub is currently on hold.'}, status=status.HTTP_423_LOCKED)
     TapEvent.objects.create(shop=shop, event_type='review_click')
     _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
     if shop.google_review_url:
@@ -1306,6 +1327,7 @@ def admin_roles_view(request):
             before_state = {
                 'role': existing.role if existing else None,
                 'is_active': existing.is_active if existing else None,
+                'role_version': existing.role_version if existing else 0,
             }
 
             if target_user.id == request.user.id and role != AdminRoleAssignment.Role.SUPER_ADMIN:
@@ -1322,12 +1344,14 @@ def admin_roles_view(request):
             is_finance_default = role in (AdminRoleAssignment.Role.SUPER_ADMIN, AdminRoleAssignment.Role.FINANCE_ADMIN)
             is_co_default = role == AdminRoleAssignment.Role.CO_ADMIN
             is_super = role == AdminRoleAssignment.Role.SUPER_ADMIN
+            next_version = (existing.role_version if existing else 0) + 1
 
             assignment, _ = AdminRoleAssignment.objects.update_or_create(
                 user=target_user,
                 defaults={
                     'role': role,
                     'is_active': bool(data.get('is_active', True)),
+                    'role_version': next_version,
                     'can_view_finance': bool(data.get('can_view_finance', is_finance_default or is_co_default)),
                     'can_settle_payouts': bool(data.get('can_settle_payouts', is_super)),
                     'can_manage_expenses': bool(data.get('can_manage_expenses', is_finance_default or is_co_default)),
@@ -1337,7 +1361,7 @@ def admin_roles_view(request):
                     'assigned_by': request.user,
                 },
             )
-            after_state = {'role': assignment.role, 'is_active': assignment.is_active}
+            after_state = {'role': assignment.role, 'is_active': assignment.is_active, 'role_version': assignment.role_version}
             record_audit(
                 request.user,
                 'admin_role_assigned',
@@ -1359,7 +1383,7 @@ def admin_role_detail_view(request, assignment_id):
         return Response({'detail': 'Roles table unavailable.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
     assignment = get_object_or_404(AdminRoleAssignment, id=assignment_id)
     with transaction.atomic():
-        before_state = {'role': assignment.role, 'is_active': assignment.is_active}
+        before_state = {'role': assignment.role, 'is_active': assignment.is_active, 'role_version': assignment.role_version}
         if request.method == 'DELETE':
             if assignment.user_id == request.user.id:
                 return Response({'detail': 'Cannot revoke your own owner role.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -1384,6 +1408,7 @@ def admin_role_detail_view(request, assignment_id):
 
         assignment.role = next_role
         assignment.is_active = next_active
+        assignment.role_version = (assignment.role_version or 1) + 1
         for flag in (
             'can_view_finance',
             'can_settle_payouts',
@@ -1401,7 +1426,7 @@ def admin_role_detail_view(request, assignment_id):
             'admin_role_updated',
             'admin_role',
             assignment.id,
-            {'target_user': assignment.user.username, 'before': before_state, 'after': {'role': assignment.role, 'is_active': assignment.is_active}},
+            {'target_user': assignment.user.username, 'before': before_state, 'after': {'role': assignment.role, 'is_active': assignment.is_active, 'role_version': assignment.role_version}},
         )
     return Response(AdminRoleAssignmentSerializer(assignment).data)
 
@@ -1606,8 +1631,8 @@ def admin_plans_view(request):
 @api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
 def admin_orders_view(request):
-    try:
-        if request.method == 'GET':
+    if request.method == 'GET':
+        try:
             qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related(
                 'transactions', 'refunds', 'items__product'
             )
@@ -1622,39 +1647,54 @@ def admin_orders_view(request):
             if bucket and bucket != 'ALL':
                 orders = [o for o in orders if o.aging_bucket == bucket]
             return Response(SalesOrderSerializer(orders, many=True).data)
+        except Exception:
+            logger.exception('admin_orders_view GET fallback')
+            return Response([], status=status.HTTP_200_OK)
 
-        data = request.data
-        shop = get_object_or_404(Shop, id=data.get('shop_id'))
-        plan_id = data.get('plan_id')
-        if plan_id:
-            plan = get_object_or_404(ProductPlan, id=plan_id)
-        else:
-            plan_code = (data.get('plan_code') or shop.plan_tier or 'starter').strip().lower()
-            plan, _ = ProductPlan.objects.get_or_create(
-                code=plan_code,
-                defaults={
-                    'name': plan_code.title(),
-                    'price_inr': Decimal('2000.00') if plan_code == 'starter' else Decimal('799.00'),
-                    'commission_type': 'FLAT',
-                    'commission_value': Decimal('200.00'),
-                },
-            )
+    data = request.data
+    shop = get_object_or_404(Shop, id=data.get('shop_id'))
+    plan_id = data.get('plan_id')
+    if plan_id:
+        plan = get_object_or_404(ProductPlan, id=plan_id)
+    else:
+        plan = _get_or_create_default_plan(data.get('plan_code'), shop)
 
+    try:
+        gross_amount = Decimal(str(data.get('gross_amount') or plan.price_inr))
+        discount_amount = Decimal(str(data.get('discount_amount') or '0'))
+        initial_paid = Decimal(str(data.get('initial_paid_amount') or '0'))
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid amount values.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if gross_amount <= 0 or discount_amount < 0 or initial_paid < 0:
+        return Response({'detail': 'Amounts must be non-negative and gross_amount > 0.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    salesman = shop.onboarded_by
+    if data.get('salesman_id'):
+        salesman = get_object_or_404(User, id=data.get('salesman_id'))
+
+    net_amount = max(gross_amount - discount_amount, Decimal('0'))
+    commission_earned = _compute_commission(plan, net_amount)
+    due_date = parse_date(str(data.get('due_date') or '')) if data.get('due_date') else None
+    payment_method = (data.get('payment_method') or PaymentTransaction.Method.UPI).upper()
+    if payment_method not in PaymentTransaction.Method.values:
+        return Response({'detail': 'Invalid payment method.'}, status=status.HTTP_400_BAD_REQUEST)
+    reference_no = (data.get('reference_no') or '').strip() or None
+
+    line_items = data.get('items') if isinstance(data.get('items'), list) else []
+    parsed_items = []
+    for item in line_items:
+        product = get_object_or_404(ProductItem, id=item.get('product_id'))
         try:
-            gross_amount = Decimal(str(data.get('gross_amount') or plan.price_inr))
-            discount_amount = Decimal(str(data.get('discount_amount') or '0'))
-            initial_paid = Decimal(str(data.get('initial_paid_amount') or '0'))
-        except (InvalidOperation, TypeError):
-            return Response({'detail': 'Invalid amount values.'}, status=status.HTTP_400_BAD_REQUEST)
+            qty = max(1, int(item.get('quantity') or 1))
+            unit_price = Decimal(str(item.get('unit_price_inr') or product.default_price_inr))
+            unit_cost = Decimal(str(item.get('unit_cost_inr') or product.default_unit_cost_inr))
+            line_discount = Decimal(str(item.get('discount_inr') or '0'))
+        except (InvalidOperation, TypeError, ValueError):
+            return Response({'detail': 'Invalid order line item values.'}, status=status.HTTP_400_BAD_REQUEST)
+        parsed_items.append((product, qty, unit_price, unit_cost, line_discount))
 
-        salesman = shop.onboarded_by
-        if data.get('salesman_id'):
-            salesman = get_object_or_404(User, id=data.get('salesman_id'))
-
-        net_amount = max(gross_amount - discount_amount, Decimal('0'))
-        commission_earned = _compute_commission(plan, net_amount)
-        due_date = parse_date(str(data.get('due_date') or '')) if data.get('due_date') else None
-
+    try:
         with transaction.atomic():
             order = SalesOrder.objects.create(
                 shop=shop,
@@ -1670,23 +1710,21 @@ def admin_orders_view(request):
                 payment_hold=bool(data.get('payment_hold', False)),
                 due_date=due_date,
             )
-            line_items = data.get('items') if isinstance(data.get('items'), list) else []
-            for item in line_items:
-                product = get_object_or_404(ProductItem, id=item.get('product_id'))
+            for product, qty, unit_price, unit_cost, line_discount in parsed_items:
                 OrderLineItem.objects.create(
                     order=order,
                     product=product,
-                    quantity=max(1, int(item.get('quantity') or 1)),
-                    unit_price_inr=Decimal(str(item.get('unit_price_inr') or product.default_price_inr)),
-                    unit_cost_inr=Decimal(str(item.get('unit_cost_inr') or product.default_unit_cost_inr)),
-                    discount_inr=Decimal(str(item.get('discount_inr') or '0')),
+                    quantity=qty,
+                    unit_price_inr=unit_price,
+                    unit_cost_inr=unit_cost,
+                    discount_inr=line_discount,
                 )
             if initial_paid > 0:
                 PaymentTransaction.objects.create(
                     order=order,
                     amount=initial_paid,
-                    method=(data.get('payment_method') or PaymentTransaction.Method.UPI).upper(),
-                    reference_no=(data.get('reference_no') or '').strip() or None,
+                    method=payment_method,
+                    reference_no=reference_no,
                     recorded_by=request.user,
                     notes='Initial payment on order creation',
                 )
@@ -1695,11 +1733,10 @@ def admin_orders_view(request):
                 order.save(update_fields=['paid_amount', 'payment_status'])
 
             record_audit(request.user, 'order_created', 'sales_order', order.id, {'shop_id': shop.id, 'gross': str(gross_amount)})
+    except IntegrityError:
+        return Response({'detail': 'Duplicate payment reference_no.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
-    except Exception:
-        logger.exception('admin_orders_view fallback')
-        return Response([] if request.method == 'GET' else {'detail': 'Orders table unavailable.'}, status=200 if request.method == 'GET' else 503)
+    return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
@@ -1750,17 +1787,20 @@ def admin_record_payment_view(request, order_id):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_toggle_order_hold_view(request, order_id):
-    with transaction.atomic():
-        order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
-        order.payment_hold = not order.payment_hold
-        order.save(update_fields=['payment_hold'])
-        if order.payment_hold and order.shop and order.shop.status == 'active':
-            order.shop.status = 'suspended'
-            order.shop.save(update_fields=['status'])
-        elif not order.payment_hold and order.shop and order.shop.status == 'suspended' and order.paid_amount > 0:
-            order.shop.status = 'active'
-            order.shop.save(update_fields=['status'])
-        record_audit(request.user, 'order_hold_toggled', 'sales_order', order.id, {'payment_hold': order.payment_hold})
+    try:
+        with transaction.atomic():
+            order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
+            order.payment_hold = not order.payment_hold
+            order.save(update_fields=['payment_hold'])
+            if order.payment_hold and order.shop and order.shop.status == 'active':
+                order.shop.status = 'suspended'
+                order.shop.save(update_fields=['status'])
+            elif not order.payment_hold and order.shop and order.shop.status == 'suspended' and order.paid_amount > 0:
+                order.shop.status = 'active'
+                order.shop.save(update_fields=['status'])
+            record_audit(request.user, 'order_hold_toggled', 'sales_order', order.id, {'payment_hold': order.payment_hold})
+    except SalesOrder.DoesNotExist:
+        return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
     return Response(SalesOrderSerializer(order).data)
 
 
@@ -1778,22 +1818,25 @@ def admin_refund_order_view(request, order_id):
         return Response({'detail': 'Refund amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
     reason = (data.get('reason') or 'Refund issued').strip()
 
-    with transaction.atomic():
-        order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
-        net_amount = max(order.gross_amount - order.discount_amount, Decimal('0'))
-        clawback = Decimal('0.00')
-        if net_amount > 0 and order.commission_earned > 0:
-            ratio = min(amount / net_amount, Decimal('1'))
-            clawback = min(order.commission_earned, (order.commission_earned * ratio).quantize(Decimal('0.01')))
-        refund = RefundRecord.objects.create(
-            order=order, amount=amount, reason=reason, commission_clawback=clawback, processed_by=request.user
-        )
-        order.refunded_amount = (order.refunded_amount or Decimal('0')) + amount
-        order.paid_amount = max((order.paid_amount or Decimal('0')) - amount, Decimal('0'))
-        order.commission_earned = max((order.commission_earned or Decimal('0')) - clawback, Decimal('0'))
-        _recalc_order_status(order)
-        order.save(update_fields=['refunded_amount', 'paid_amount', 'commission_earned', 'payment_status'])
-        record_audit(request.user, 'order_refunded', 'sales_order', order.id, {'refund_id': refund.id, 'amount': str(amount)})
+    try:
+        with transaction.atomic():
+            order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
+            net_amount = max(order.gross_amount - order.discount_amount, Decimal('0'))
+            clawback = Decimal('0.00')
+            if net_amount > 0 and order.commission_earned > 0:
+                ratio = min(amount / net_amount, Decimal('1'))
+                clawback = min(order.commission_earned, (order.commission_earned * ratio).quantize(Decimal('0.01')))
+            refund = RefundRecord.objects.create(
+                order=order, amount=amount, reason=reason, commission_clawback=clawback, processed_by=request.user
+            )
+            order.refunded_amount = (order.refunded_amount or Decimal('0')) + amount
+            order.paid_amount = max((order.paid_amount or Decimal('0')) - amount, Decimal('0'))
+            order.commission_earned = max((order.commission_earned or Decimal('0')) - clawback, Decimal('0'))
+            _recalc_order_status(order)
+            order.save(update_fields=['refunded_amount', 'paid_amount', 'commission_earned', 'payment_status'])
+            record_audit(request.user, 'order_refunded', 'sales_order', order.id, {'refund_id': refund.id, 'amount': str(amount)})
+    except SalesOrder.DoesNotExist:
+        return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
     return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 

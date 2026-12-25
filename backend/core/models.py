@@ -194,6 +194,7 @@ class AdminRoleAssignment(models.Model):
     )
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.SALES_STAFF)
     is_active = models.BooleanField(default=True)
+    role_version = models.PositiveIntegerField(default=1)
     can_view_finance = models.BooleanField(default=False)
     can_settle_payouts = models.BooleanField(default=False)
     can_manage_expenses = models.BooleanField(default=False)
@@ -213,7 +214,7 @@ class AdminRoleAssignment(models.Model):
         ordering = ['id']
 
     def __str__(self):
-        return f"{self.user.username} ({self.role}, active={self.is_active})"
+        return f"{self.user.username} ({self.role}, active={self.is_active}, v={self.role_version})"
 
 
 class ChangeRequest(models.Model):
