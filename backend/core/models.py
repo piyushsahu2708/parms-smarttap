@@ -13,6 +13,30 @@ class CardSlot(models.Model):
         return self.code
 
 
+class SlotBatch(models.Model):
+    prefix = models.CharField(max_length=16, default='pt-')
+    start_num = models.IntegerField()
+    end_num = models.IntegerField()
+    city = models.CharField(max_length=64, default='Pune')
+    qrs_per_slot = models.PositiveSmallIntegerField(default=2)
+    unit_cogs_inr = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='slot_batches',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['prefix', 'start_num', 'end_num'])]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.prefix}{self.start_num}-{self.end_num} ({self.city})"
+
+
 class Shop(models.Model):
     STATUS_CHOICES = [
         ('pending', 'Pending'),

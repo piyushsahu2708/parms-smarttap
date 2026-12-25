@@ -57,4 +57,5 @@ urlpatterns = [
     path('admin/payouts/<int:payout_id>/settle/', views.admin_settle_payout_view, name='admin_settle_payout'),
     path('admin/finance/summary/', views.admin_finance_summary_view, name='admin_finance_summary'),
     path('admin/exports/<str:export_type>/', views.admin_export_csv_view, name='admin_export_csv'),
+    path('admin/dashboard/summary/', views.admin_dashboard_summary_view, name='admin_dashboard_summary'),
 ]

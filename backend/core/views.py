@@ -17,7 +17,7 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
 from django.core.mail import send_mail
-from django.db import IntegrityError, connection, transaction
+from django.db import F, IntegrityError, connection, transaction
 from django.db.models import Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -49,6 +49,7 @@ from .models import (
     SalesOrder,
     SalesmanPayout,
     Shop,
+    SlotBatch,
     SlotBatchCost,
     TapEvent,
     UserProfile,
@@ -1072,6 +1073,91 @@ def employee_request_slots_view(request):
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
+def admin_dashboard_summary_view(request):
+    city = (request.query_params.get('city') or '').strip()
+    period_param = (request.query_params.get('period') or 'month').strip().lower()
+    _, start_d, end_d, _, _ = _ist_period_bounds(period_param)
+
+    shops_qs = Shop.objects.select_related('owner', 'card_slot')
+    if city:
+        shops_qs = shops_qs.filter(city__iexact=city)
+    shops = list(shops_qs)
+    claimed_shops = [s for s in shops if not _is_dummy_slot_shop(s, _get_shop_owner(s))]
+
+    slots_qs = CardSlot.objects.select_related('shop', 'shop__owner')
+    total_slots = slots_qs.count()
+    claimed_codes = {s.card_slot.code.lower() for s in claimed_shops if s.card_slot}
+    reserved_slots = slots_qs.filter(is_assigned=True).count()
+    unclaimed_slots = max(0, total_slots - len(claimed_codes))
+
+    try:
+        low_stock_items = InventoryItem.objects.filter(qty_on_hand__lte=F('reorder_level')).count()
+    except Exception:
+        low_stock_items = 0
+
+    try:
+        payouts_due = sum(
+            max(Decimal('0'), (p.earned_commission or Decimal('0')) - (p.paid_amount or Decimal('0')))
+            for p in SalesmanPayout.objects.exclude(status=SalesmanPayout.Status.PAID)
+        )
+    except Exception:
+        payouts_due = Decimal('0')
+
+    starter_count = sum(1 for s in claimed_shops if s.plan_tier == 'starter')
+    growth_count = sum(1 for s in claimed_shops if s.plan_tier == 'growth')
+
+    today_ist = timezone.now().astimezone(IST).date()
+    ref_end = end_d or today_ist
+    taps_series = []
+    for offset in range(6, -1, -1):
+        day = ref_end - timedelta(days=offset)
+        day_start = datetime.combine(day, time.min, tzinfo=IST)
+        day_end = datetime.combine(day, time.max, tzinfo=IST)
+        ev_qs = QRScanEvent.objects.filter(is_bot=False, scanned_at__range=(day_start, day_end))
+        if city:
+            ev_qs = ev_qs.filter(shop__city__iexact=city)
+        taps_series.append({
+            'date': day.isoformat(),
+            'label': day.strftime('%d %b'),
+            'total_taps': ev_qs.count(),
+            'review_clicks': ev_qs.filter(qr_kind=QRScanEvent.QRKind.REVIEW).count(),
+        })
+
+    logs = [
+        {
+            'id': log.id,
+            'actor': log.actor.username if log.actor else 'system',
+            'action': log.action,
+            'target': f'{log.target_type}:{log.target_id}',
+            'created_at': log.created_at.isoformat(),
+        }
+        for log in AuditLog.objects.select_related('actor').order_by('-created_at')[:8]
+    ]
+
+    return Response({
+        'period': period_param,
+        'city': city or 'All',
+        'start_date': start_d.isoformat() if start_d else None,
+        'kpis': {
+            'active_shops': len(claimed_shops),
+            'total_slots': total_slots,
+            'dual_qrs': total_slots * 2,
+            'low_stock_items': low_stock_items,
+            'payouts_due_inr': str(payouts_due.quantize(Decimal('0.01'))),
+        },
+        'plan_distribution': {'starter': starter_count, 'growth': growth_count},
+        'slot_distribution': {
+            'active': len(claimed_codes),
+            'reserved': max(0, reserved_slots - len(claimed_codes)),
+            'unclaimed': unclaimed_slots,
+        },
+        'taps_series': taps_series,
+        'recent_logs': logs,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
 def admin_shop_list(request):
     shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-created_at')
     visible = [s for s in shops if not _is_dummy_slot_shop(s, _get_shop_owner(s))]
@@ -1130,8 +1216,9 @@ def admin_create_slots_batch(request):
         pad = max(1, min(6, int(request.data.get('pad') or 3)))
         start = int(request.data.get('start') or 1)
         end = int(request.data.get('end') or 100)
-    except (TypeError, ValueError):
-        return Response({'detail': 'Invalid start/end/pad range.'}, status=status.HTTP_400_BAD_REQUEST)
+        unit_cogs = Decimal(str(request.data.get('unit_cogs_inr') or '0'))
+    except (TypeError, ValueError, InvalidOperation):
+        return Response({'detail': 'Invalid start/end/pad/cogs values.'}, status=status.HTTP_400_BAD_REQUEST)
 
     if start < 1 or end < start or (end - start) > 250:
         return Response({'detail': 'Provide valid start/end range (max 250 slots per batch).'}, status=status.HTTP_400_BAD_REQUEST)
@@ -1154,19 +1241,25 @@ def admin_create_slots_batch(request):
                     continue
                 _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
                 created.append(code)
+            batch_obj = SlotBatch.objects.create(
+                prefix=prefix,
+                start_num=start,
+                end_num=end,
+                city=city,
+                qrs_per_slot=2,
+                unit_cogs_inr=unit_cogs,
+                created_by=request.user,
+            )
             record_audit(
                 request.user,
                 'slots_batch_created',
                 'slot_batch',
-                prefix,
-                {'created_count': len(created), 'skipped_count': len(skipped)},
+                batch_obj.id,
+                {'prefix': prefix, 'created_count': len(created), 'skipped_count': len(skipped)},
             )
     except Exception as exc:
         logger.exception('Batch slot creation failed')
-        return Response(
-            {'detail': f'Batch creation error: {exc}'},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
+        return Response({'detail': f'Batch creation error: {exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     return Response(
         {'created_count': len(created), 'skipped_count': len(skipped), 'created': created, 'skipped': skipped},
@@ -1468,8 +1561,6 @@ def admin_audit_logs(request):
     return Response(AuditLogSerializer(logs, many=True).data)
 
 
-# --- QR Scan Analytics ---
-
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_qr_scans_view(request):
@@ -1551,8 +1642,6 @@ def admin_qr_scans_view(request):
             'zero_scan_slots': [],
         })
 
-
-# --- Product Catalog & IST Finance ---
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
