@@ -2,8 +2,12 @@ from django.db import migrations
 
 
 def bootstrap_super_admin(apps, schema_editor):
-    AdminRoleAssignment = apps.get_model('core', 'AdminRoleAssignment')
-    UserProfile = apps.get_model('core', 'UserProfile')
+    try:
+        AdminRoleAssignment = apps.get_model('core', 'AdminRoleAssignment')
+        UserProfile = apps.get_model('core', 'UserProfile')
+    except LookupError:
+        return
+
     User = apps.get_model('auth', 'User')
 
     if AdminRoleAssignment.objects.filter(role='SUPER_ADMIN', is_active=True).exists():
@@ -48,7 +52,7 @@ def bootstrap_super_admin(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ('core', '0001_initial'),
+        ('core', '0003_shop_onboarded_by_auditlog_changerequest_userprofile'),
     ]
 
     operations = [
