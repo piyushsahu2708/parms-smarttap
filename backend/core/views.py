@@ -17,7 +17,8 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
 from django.core.mail import send_mail
-from django.db import F, IntegrityError, connection, transaction
+from django.db import IntegrityError, connection, transaction
+from django.db.models import F
 from django.db.models import Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
