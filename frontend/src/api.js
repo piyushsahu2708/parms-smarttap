@@ -5,10 +5,10 @@ const API_BASE = RAW_BASE.endsWith('/api') ? RAW_BASE : `${RAW_BASE}/api`;
 
 const api = axios.create({
   baseURL: API_BASE,
+  timeout: 45000,
   headers: { 'Content-Type': 'application/json' },
 });
 
-// Har request ke saath saved access token automatically attach hoga
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('parms_access_token');
   if (token && !config.headers.Authorization) {
@@ -17,7 +17,6 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Access token expire hone par refresh token se auto-renew
 let refreshPromise = null;
 
 api.interceptors.response.use(
@@ -39,9 +38,11 @@ api.interceptors.response.use(
 
       try {
         if (!refreshPromise) {
-          refreshPromise = axios.post(`${API_BASE}/token/refresh/`, {
-            refresh: refreshToken,
-          });
+          refreshPromise = axios.post(
+            `${API_BASE}/token/refresh/`,
+            { refresh: refreshToken },
+            { timeout: 30000 }
+          );
         }
         const res = await refreshPromise;
         refreshPromise = null;
