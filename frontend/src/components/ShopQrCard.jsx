@@ -7,8 +7,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [qrError, setQrError] = useState('');
 
-  const isLocalOrigin =
-    !hubUrl || /localhost|127\.0\.0\.1/i.test(hubUrl);
+  const isLocalOrigin = !hubUrl || /localhost|127\.0\.0\.1/i.test(hubUrl);
 
   useEffect(() => {
     let active = true;
@@ -44,6 +43,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
   };
 
   const handleCopyUrl = async () => {
+    if (!hubUrl) return;
     try {
       await navigator.clipboard.writeText(hubUrl);
       setCopiedPayload(true);
@@ -77,7 +77,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
           <span>
             Abhi local URL active hai. Printing se pehle{' '}
             <code className="font-mono">VITE_PUBLIC_HUB_ORIGIN</code> ko live domain (e.g.{' '}
-            <code className="font-mono">https://parmsgroup.in</code>) par set karo.
+            <code className="font-mono">https://parms-smarttap.vercel.app</code>) par set karo.
           </span>
         </div>
       )}

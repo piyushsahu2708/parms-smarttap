@@ -7,6 +7,7 @@ import {
   Check,
   ExternalLink,
   Gift,
+  Lock,
   MapPin,
   MessageCircle,
   RefreshCw,
@@ -78,8 +79,8 @@ export default function PublicHub() {
   const [loading, setLoading] = useState(!shop);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState('');
+  const [holdBanner, setHoldBanner] = useState('');
 
-  // Claim flow state for unclaimed / dummy slots
   const [claimForm, setClaimForm] = useState({
     shop_name: '',
     username: '',
@@ -170,6 +171,25 @@ export default function PublicHub() {
     shop?.google_review_url ||
     `${apiBase}/hub/${slug}/review/`;
 
+  const isSuspended = shop?.status === 'suspended';
+
+  const handleReviewClick = async (e) => {
+    if (isSuspended) {
+      e.preventDefault();
+      setHoldBanner('This shop hub is currently on hold due to pending payment/verification.');
+      return;
+    }
+    try {
+      const resp = await fetch(reviewHref, { method: 'HEAD', redirect: 'manual' }).catch(() => null);
+      if (resp && resp.status === 423) {
+        e.preventDefault();
+        setHoldBanner('This shop hub is currently on hold.');
+      }
+    } catch {
+      // fallback to normal navigation
+    }
+  };
+
   const whatsappHref = useMemo(
     () => normalizeWhatsAppUrl(shop?.whatsapp_number, shop?.name),
     [shop?.whatsapp_number, shop?.name]
@@ -187,12 +207,11 @@ export default function PublicHub() {
     try {
       const endpoint = resolveApiPath(`/hub/${encodeURIComponent(slug)}/claim/`);
       const res = await api.post(endpoint, claimForm);
-      setClaimedSuccess(
-        res?.data?.detail || 'Slot claimed successfully. You can now sign in.'
-      );
+      setClaimedSuccess(res?.data?.detail || 'Slot claimed successfully. You can now sign in.');
       setShop((prev) => ({
         ...(prev || {}),
         claimable: false,
+        status: 'active',
         name: claimForm.shop_name,
         city: claimForm.city,
         business_category: claimForm.business_category,
@@ -278,7 +297,6 @@ export default function PublicHub() {
     );
   }
 
-  // Unclaimed / dummy slot self-onboarding claim screen
   if (shop?.claimable) {
     return (
       <div className="min-h-screen bg-[#05120D] text-[#F5ECD4] py-4 px-3">
@@ -400,7 +418,6 @@ export default function PublicHub() {
           backgroundRepeat: 'no-repeat',
         }}
       >
-        {/* Royal Header with Corner Filigree */}
         <header className="relative border-b border-[#C9A23F]/40 px-5 pt-6 pb-5 text-center">
           <GoldFiligree className="left-0 top-0 h-16 w-28" />
           <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
@@ -434,6 +451,13 @@ export default function PublicHub() {
         </header>
 
         <main className="space-y-3 p-4">
+          {(isSuspended || holdBanner) && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/50 bg-rose-950/75 px-3.5 py-3 text-xs text-rose-100">
+              <Lock className="h-4 w-4 shrink-0 text-rose-300 mt-0.5" />
+              <span>{holdBanner || 'This shop hub is currently on hold (payment/status lock).'}</span>
+            </div>
+          )}
+
           {claimedSuccess && (
             <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-950/70 px-3.5 py-2.5 text-xs text-emerald-100">
               <span>{claimedSuccess}</span>
@@ -462,12 +486,15 @@ export default function PublicHub() {
             </div>
           )}
 
-          {/* 1. Rate Us on Google */}
           <a
-            href={reviewHref}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#D4A72C]/50 bg-[#0D291D]/75 p-3.5 backdrop-blur-md transition hover:border-[#F2D16B]"
+            href={isSuspended ? undefined : reviewHref}
+            onClick={handleReviewClick}
+            target={isSuspended ? undefined : '_blank'}
+            rel={isSuspended ? undefined : 'noreferrer'}
+            aria-disabled={isSuspended}
+            className={`flex items-center justify-between gap-2.5 rounded-2xl border border-[#D4A72C]/50 bg-[#0D291D]/75 p-3.5 backdrop-blur-md transition ${
+              isSuspended ? 'opacity-60 cursor-not-allowed' : 'hover:border-[#F2D16B]'
+            }`}
           >
             <div className="flex min-w-0 flex-1 items-start gap-2.5">
               <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#D4A72C]/45 bg-black/40 text-[#F2D16B]">
@@ -484,11 +511,10 @@ export default function PublicHub() {
               </div>
             </div>
             <span className="shrink-0 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-3 py-2 text-[11px] font-extrabold text-[#0A1A12] shadow">
-              Review Now
+              {isSuspended ? 'On Hold' : 'Review Now'}
             </span>
           </a>
 
-          {/* 2. Chat on WhatsApp */}
           {whatsappHref && (
             <a
               href={whatsappHref}
@@ -511,7 +537,6 @@ export default function PublicHub() {
             </a>
           )}
 
-          {/* 3. Open in Google Maps */}
           {mapsHref && (
             <a
               href={mapsHref}
@@ -534,7 +559,6 @@ export default function PublicHub() {
             </a>
           )}
 
-          {/* 4. Follow on Instagram */}
           {instaHref && (
             <a
               href={instaHref}
@@ -557,7 +581,6 @@ export default function PublicHub() {
             </a>
           )}
 
-          {/* 5. Quick Pay via UPI */}
           {upiHref && (
             <a
               href={upiHref}
@@ -578,7 +601,6 @@ export default function PublicHub() {
             </a>
           )}
 
-          {/* 6. Customer Loyalty & Rewards */}
           <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0C241A]/80 p-3.5 backdrop-blur-md space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-bold text-[#F2D16B]">
@@ -621,7 +643,6 @@ export default function PublicHub() {
             </div>
           </section>
 
-          {/* 7. Spin & Win Offer */}
           <button
             type="button"
             onClick={() => setSpinOpen(true)}
@@ -641,7 +662,6 @@ export default function PublicHub() {
             </span>
           </button>
 
-          {/* 8. Offers Opt-in */}
           <form
             onSubmit={handleOfferSubmit}
             className="rounded-2xl border border-[#D4A72C]/40 bg-[#0A1E15]/85 p-3.5 backdrop-blur-md space-y-2.5"
