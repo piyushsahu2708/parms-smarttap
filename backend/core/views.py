@@ -200,7 +200,6 @@ def _create_dummy_slot_stand(slot, city='Pune', plan_tier='starter'):
         dummy_username = f'{base_u}_{counter}'
         counter += 1
 
-    # Skip PBKDF2 hashing for inactive dummy users so batch generation stays fast.
     dummy_user = User(
         username=dummy_username,
         email='',
@@ -825,6 +824,20 @@ def admin_shop_list(request):
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
+def admin_pending_shops(request):
+    shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-created_at')
+    pending = []
+    for shop in shops:
+        owner = _get_shop_owner(shop)
+        if owner and owner.username.startswith('slot_'):
+            continue
+        if _is_dummy_slot_shop(shop, owner):
+            pending.append(_serialize_shop_with_user(shop, fallback_user=owner))
+    return Response(pending)
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
 def admin_slot_list(request):
     slots = CardSlot.objects.select_related('shop', 'shop__owner').order_by('code')
     api_base = _api_base_url(request)
@@ -872,8 +885,14 @@ def admin_create_slots_batch(request):
 
     try:
         with transaction.atomic():
+            existing_slots = {
+                s.code: s
+                for s in CardSlot.objects.select_for_update().filter(code__in=codes)
+            }
             for code in codes:
-                slot, _ = CardSlot.objects.get_or_create(code=code)
+                slot = existing_slots.get(code)
+                if slot is None:
+                    slot = CardSlot.objects.create(code=code)
                 if _get_slot_shop(slot) is not None:
                     skipped.append(code)
                     continue

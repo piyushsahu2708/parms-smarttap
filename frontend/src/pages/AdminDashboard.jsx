@@ -60,6 +60,7 @@ export default function AdminDashboard() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('shops');
   const [shops, setShops] = useState([]);
+  const [pendingShops, setPendingShops] = useState([]);
   const [slots, setSlots] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -122,8 +123,9 @@ export default function AdminDashboard() {
     setErrorMsg('');
     const headers = getAuthHeaders();
     try {
-      const [shopsRes, slotsRes, empRes, reqRes, auditRes] = await Promise.all([
+      const [shopsRes, pendingRes, slotsRes, empRes, reqRes, auditRes] = await Promise.all([
         api.get(resolvePath('/admin/shops/'), { headers }),
+        api.get(resolvePath('/admin/shops/pending/'), { headers }).catch(() => ({ data: [] })),
         api.get(resolvePath('/admin/slots/'), { headers }).catch(() => ({ data: [] })),
         api.get(resolvePath('/admin/employees/'), { headers }).catch(() => ({ data: [] })),
         api.get(resolvePath('/admin/requests/'), { headers }).catch(() => ({ data: [] })),
@@ -131,10 +133,15 @@ export default function AdminDashboard() {
       ]);
 
       const shopList = Array.isArray(shopsRes.data) ? shopsRes.data : [];
+      const pendingList = Array.isArray(pendingRes.data) ? pendingRes.data : [];
       setShops(shopList);
+      setPendingShops(pendingList);
 
       const nextInputs = {};
       shopList.forEach((s) => {
+        nextInputs[s.id] = s.card_code || '';
+      });
+      pendingList.forEach((s) => {
         nextInputs[s.id] = s.card_code || '';
       });
       setSlotInputs(nextInputs);
@@ -179,6 +186,7 @@ export default function AdminDashboard() {
 
   const replaceShopInState = (updatedShop) => {
     setShops((prev) => prev.map((item) => (item.id === updatedShop.id ? updatedShop : item)));
+    setPendingShops((prev) => prev.filter((item) => item.id !== updatedShop.id));
     setSlotInputs((prev) => ({
       ...prev,
       [updatedShop.id]: updatedShop.card_code || prev[updatedShop.id] || '',
@@ -519,8 +527,8 @@ export default function AdminDashboard() {
               Parms Admin — Directory & Lock Controls
             </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Shops: {shops.length} · Slots: {slots.length} (x2 QRs = {slots.length * 2}) ·
-              Employees: {employees.length} · Pending: {pendingEmployeesCount + pendingRequestsCount}
+              Shops: {shops.length} · Pending: {pendingShops.length} · Slots: {slots.length} (x2 QRs = {slots.length * 2}) ·
+              Employees: {employees.length} · Requests: {pendingEmployeesCount + pendingRequestsCount}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -711,6 +719,59 @@ export default function AdminDashboard() {
                   : `Generate ${batchForm.addCount} Slots Batch (2 QRs/Slot)`}
               </button>
             </form>
+
+            {pendingShops.length > 0 && (
+              <div className="rounded-2xl border border-amber-500/40 bg-[#0E1726] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-amber-300">
+                    Pending / Unassigned Owners ({pendingShops.length})
+                  </h2>
+                  <span className="text-[11px] text-slate-400">Slot assign karte hi /app live hoga</span>
+                </div>
+                <div className="space-y-2.5">
+                  {pendingShops.map((shop) => {
+                    const isBusy = busyId === shop.id;
+                    return (
+                      <div
+                        key={shop.id}
+                        className="rounded-xl border border-slate-800 bg-[#070D17] p-3 flex flex-wrap items-center justify-between gap-2.5"
+                      >
+                        <div className="text-xs space-y-0.5">
+                          <div className="font-bold text-white">
+                            {shop.name || 'Unnamed Shop'}{' '}
+                            <span className="text-[11px] font-normal text-slate-400">
+                              ({shop.username || '—'} · {shop.city || 'Pune'})
+                            </span>
+                          </div>
+                          <div className="text-slate-400">
+                            {shop.account_email || 'No email'} · Status: {shop.status || 'pending'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={slotInputs[shop.id] ?? ''}
+                            onChange={(e) =>
+                              setSlotInputs((prev) => ({ ...prev, [shop.id]: e.target.value }))
+                            }
+                            placeholder="pt-151"
+                            className="w-24 rounded-xl border border-slate-700 bg-[#0E1726] px-2.5 py-1.5 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleReassignSlot(shop.id)}
+                            className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
+                          >
+                            Assign Slot
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {selectedQrShop && (
               <div className="rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 space-y-3">
