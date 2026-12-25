@@ -46,8 +46,7 @@ function parseSlotNumber(code, prefix) {
   const cleanPrefix = normalizePrefix(prefix);
   if (!cleanCode.startsWith(cleanPrefix)) return null;
   const rest = cleanCode.slice(cleanPrefix.length);
-  if (!/^\d+$/.test(rest)) return null;
-  return Number(rest);
+  return /^\d+$/.test(rest) ? Number(rest) : null;
 }
 
 function escapeHtml(value) {
@@ -59,8 +58,7 @@ function escapeHtml(value) {
 }
 
 function formatInr(val) {
-  const num = Number(val || 0);
-  return `₹${num.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  return `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 }
 
 export default function AdminDashboard() {
@@ -108,12 +106,7 @@ export default function AdminDashboard() {
   const [payouts, setPayouts] = useState([]);
   const [payoutSalesmanId, setPayoutSalesmanId] = useState('');
   const [settleDrawerPayout, setSettleDrawerPayout] = useState(null);
-  const [settleForm, setSettleForm] = useState({
-    amount: '',
-    payment_method: 'UPI',
-    utr_ref: '',
-    notes: '',
-  });
+  const [settleForm, setSettleForm] = useState({ amount: '', payment_method: 'UPI', utr_ref: '', notes: '' });
 
   const [qrScans, setQrScans] = useState({
     scans_today: 0,
@@ -159,12 +152,7 @@ export default function AdminDashboard() {
     due_date: '',
   });
   const [paymentDrawerOrder, setPaymentDrawerOrder] = useState(null);
-  const [paymentForm, setPaymentForm] = useState({
-    amount: '',
-    method: 'UPI',
-    reference_no: '',
-    notes: '',
-  });
+  const [paymentForm, setPaymentForm] = useState({ amount: '', method: 'UPI', reference_no: '', notes: '' });
   const [refundDrawerOrder, setRefundDrawerOrder] = useState(null);
   const [refundForm, setRefundForm] = useState({ amount: '', reason: '' });
 
@@ -198,21 +186,11 @@ export default function AdminDashboard() {
   const [showPrintGrid, setShowPrintGrid] = useState(false);
   const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(false);
   const [pdfRange, setPdfRange] = useState({ start: 1, end: 10 });
-
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [selectedQrShop, setSelectedQrShop] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
-
-  const [batchForm, setBatchForm] = useState({
-    prefix: 'pt-',
-    addCount: 10,
-    start: 1,
-    end: 10,
-    pad: 3,
-    city: 'Pune',
-    plan_tier: 'starter',
-  });
+  const [batchForm, setBatchForm] = useState({ prefix: 'pt-', addCount: 10, start: 1, end: 10, pad: 3, city: 'Pune', plan_tier: 'starter' });
 
   const nextStartNumber = useMemo(() => {
     const prefix = normalizePrefix(batchForm.prefix);
@@ -233,14 +211,7 @@ export default function AdminDashboard() {
     }
     const start = maxNum + 1;
     const count = Math.max(1, Math.min(250, Number(nextCount) || 1));
-    const end = start + count - 1;
-    setBatchForm((prev) => ({
-      ...prev,
-      prefix: nextPrefix,
-      addCount: count,
-      start,
-      end,
-    }));
+    setBatchForm((prev) => ({ ...prev, prefix: nextPrefix, addCount: count, start, end: start + count - 1 }));
   };
 
   const loadQrScans = async (zeroOnly = qrZeroOnly) => {
@@ -264,33 +235,17 @@ export default function AdminDashboard() {
       if (customRange.start) params.set('start', customRange.start);
       if (customRange.end) params.set('end', customRange.end);
     }
-
-    const [
-      summaryRes,
-      ordersRes,
-      expensesRes,
-      costsRes,
-      prodRes,
-      invRes,
-      dailyRes,
-      payoutsRes,
-    ] = await Promise.all([
-      api
-        .get(resolvePath(`/admin/finance/summary/?${params.toString()}`), { headers })
-        .catch(() => ({ data: null })),
-      api.get(resolvePath('/admin/orders/'), { headers }).catch(() => ({ data: [] })),
-      api.get(resolvePath('/admin/expenses/'), { headers }).catch(() => ({ data: [] })),
-      api.get(resolvePath('/admin/batch-costs/'), { headers }).catch(() => ({ data: [] })),
-      api.get(resolvePath('/admin/products/'), { headers }).catch(() => ({ data: [] })),
-      api.get(resolvePath('/admin/inventory/'), { headers }).catch(() => ({ data: [] })),
-      api
-        .get(resolvePath(`/admin/salesmen/daily/?date=${encodeURIComponent(dateOverride)}`), {
-          headers,
-        })
-        .catch(() => ({ data: { salesmen: [] } })),
-      api.get(resolvePath('/admin/payouts/'), { headers }).catch(() => ({ data: [] })),
-    ]);
-
+    const [summaryRes, ordersRes, expensesRes, costsRes, prodRes, invRes, dailyRes, payoutsRes] =
+      await Promise.all([
+        api.get(resolvePath(`/admin/finance/summary/?${params.toString()}`), { headers }).catch(() => ({ data: null })),
+        api.get(resolvePath('/admin/orders/'), { headers }).catch(() => ({ data: [] })),
+        api.get(resolvePath('/admin/expenses/'), { headers }).catch(() => ({ data: [] })),
+        api.get(resolvePath('/admin/batch-costs/'), { headers }).catch(() => ({ data: [] })),
+        api.get(resolvePath('/admin/products/'), { headers }).catch(() => ({ data: [] })),
+        api.get(resolvePath('/admin/inventory/'), { headers }).catch(() => ({ data: [] })),
+        api.get(resolvePath(`/admin/salesmen/daily/?date=${encodeURIComponent(dateOverride)}`), { headers }).catch(() => ({ data: { salesmen: [] } })),
+        api.get(resolvePath('/admin/payouts/'), { headers }).catch(() => ({ data: [] })),
+      ]);
     if (summaryRes.data) setFinanceSummary(summaryRes.data);
     setOrders(Array.isArray(ordersRes.data) ? ordersRes.data : []);
     setExpenses(Array.isArray(expensesRes.data) ? expensesRes.data : []);
@@ -317,7 +272,6 @@ export default function AdminDashboard() {
           api.get(resolvePath('/admin/audit-logs/'), { headers }).catch(() => ({ data: [] })),
           api.get(resolvePath('/admin/roles/'), { headers }).catch(() => ({ data: [] })),
         ]);
-
       if (meRes.data) setMe(meRes.data);
       const shopList = Array.isArray(shopsRes.data) ? shopsRes.data : [];
       const pendingList = Array.isArray(pendingRes.data) ? pendingRes.data : [];
@@ -326,25 +280,16 @@ export default function AdminDashboard() {
       if (shopList.length > 0 && !orderForm.shop_id) {
         setOrderForm((prev) => ({ ...prev, shop_id: String(shopList[0].id) }));
       }
-
       const nextInputs = {};
-      shopList.forEach((s) => {
-        nextInputs[s.id] = s.card_code || '';
-      });
-      pendingList.forEach((s) => {
-        nextInputs[s.id] = s.card_code || '';
-      });
+      shopList.forEach((s) => { nextInputs[s.id] = s.card_code || ''; });
+      pendingList.forEach((s) => { nextInputs[s.id] = s.card_code || ''; });
       setSlotInputs(nextInputs);
 
       const slotList = Array.isArray(slotsRes.data) ? slotsRes.data : [];
       setSlots(slotList);
-
       const empList = Array.isArray(empRes.data) ? empRes.data : [];
       setEmployees(empList);
-      if (empList.length > 0 && !payoutSalesmanId) {
-        setPayoutSalesmanId(String(empList[0].user || empList[0].id));
-      }
-
+      if (empList.length > 0 && !payoutSalesmanId) setPayoutSalesmanId(String(empList[0].user || empList[0].id));
       setRoles(Array.isArray(rolesRes.data) ? rolesRes.data : []);
       setRequests(Array.isArray(reqRes.data) ? reqRes.data : []);
       setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
@@ -398,11 +343,7 @@ export default function AdminDashboard() {
 
   const handleToggleRoleActive = async (assignment) => {
     try {
-      await api.patch(
-        resolvePath(`/admin/roles/${assignment.id}/`),
-        { is_active: !assignment.is_active },
-        { headers: getAuthHeaders() }
-      );
+      await api.patch(resolvePath(`/admin/roles/${assignment.id}/`), { is_active: !assignment.is_active }, { headers: getAuthHeaders() });
       setStatusMsg(`Updated ${assignment.username} access.`);
       await loadAll();
     } catch (err) {
@@ -412,9 +353,7 @@ export default function AdminDashboard() {
 
   const handleRevokeRole = async (assignmentId) => {
     try {
-      await api.delete(resolvePath(`/admin/roles/${assignmentId}/`), {
-        headers: getAuthHeaders(),
-      });
+      await api.delete(resolvePath(`/admin/roles/${assignmentId}/`), { headers: getAuthHeaders() });
       setStatusMsg('Role revoked.');
       await loadAll();
     } catch (err) {
@@ -425,9 +364,7 @@ export default function AdminDashboard() {
   const handleSaveProduct = async (e) => {
     e.preventDefault();
     try {
-      await api.post(resolvePath('/admin/products/'), productForm, {
-        headers: getAuthHeaders(),
-      });
+      await api.post(resolvePath('/admin/products/'), productForm, { headers: getAuthHeaders() });
       setStatusMsg('Product saved.');
       await loadFinance();
     } catch (err) {
@@ -438,7 +375,13 @@ export default function AdminDashboard() {
   const handleDownloadCsv = async (exportType) => {
     setErrorMsg('');
     try {
-      const res = await api.get(resolvePath(`/admin/exports/${exportType}/`), {
+      const params = new URLSearchParams();
+      if (financePeriod === 'custom') {
+        if (customRange.start) params.set('start', customRange.start);
+        if (customRange.end) params.set('end', customRange.end);
+      }
+      const q = params.toString() ? `?${params.toString()}` : '';
+      const res = await api.get(resolvePath(`/admin/exports/${exportType}/${q}`), {
         headers: getAuthHeaders(),
         responseType: 'blob',
       });
@@ -460,10 +403,7 @@ export default function AdminDashboard() {
   const replaceShopInState = (updatedShop) => {
     setShops((prev) => prev.map((item) => (item.id === updatedShop.id ? updatedShop : item)));
     setPendingShops((prev) => prev.filter((item) => item.id !== updatedShop.id));
-    setSlotInputs((prev) => ({
-      ...prev,
-      [updatedShop.id]: updatedShop.card_code || prev[updatedShop.id] || '',
-    }));
+    setSlotInputs((prev) => ({ ...prev, [updatedShop.id]: updatedShop.card_code || prev[updatedShop.id] || '' }));
   };
 
   const handleReassignSlot = async (shopId) => {
@@ -473,11 +413,7 @@ export default function AdminDashboard() {
     setErrorMsg('');
     setStatusMsg('');
     try {
-      const res = await api.post(
-        resolvePath(`/admin/shops/${shopId}/approve/`),
-        { card_code: code },
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/shops/${shopId}/approve/`), { card_code: code }, { headers: getAuthHeaders() });
       replaceShopInState(res.data);
       setStatusMsg(`Slot ${code} assigned to ${res.data.name || 'shop'}.`);
       await loadAll();
@@ -491,11 +427,7 @@ export default function AdminDashboard() {
   const handleSwitchPlan = async (shopId) => {
     setBusyId(shopId);
     try {
-      const res = await api.post(
-        resolvePath(`/admin/shops/${shopId}/switch-plan/`),
-        {},
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/shops/${shopId}/switch-plan/`), {}, { headers: getAuthHeaders() });
       replaceShopInState(res.data);
       setStatusMsg(`Plan updated to ${res.data.plan_tier}.`);
     } catch (err) {
@@ -508,11 +440,7 @@ export default function AdminDashboard() {
   const handleToggleLock = async (shopId) => {
     setBusyId(shopId);
     try {
-      const res = await api.post(
-        resolvePath(`/admin/shops/${shopId}/toggle-review-lock/`),
-        {},
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/shops/${shopId}/toggle-review-lock/`), {}, { headers: getAuthHeaders() });
       replaceShopInState(res.data);
       setStatusMsg(res.data.review_url_locked ? 'Review URL locked.' : 'Review URL unlocked.');
     } catch (err) {
@@ -525,11 +453,7 @@ export default function AdminDashboard() {
   const handleToggleShopActive = async (shopId) => {
     setBusyId(shopId);
     try {
-      const res = await api.post(
-        resolvePath(`/admin/shops/${shopId}/toggle-active/`),
-        {},
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/shops/${shopId}/toggle-active/`), {}, { headers: getAuthHeaders() });
       replaceShopInState(res.data);
       setStatusMsg(`Shop status set to ${res.data.status}.`);
     } catch (err) {
@@ -543,9 +467,7 @@ export default function AdminDashboard() {
     if (!window.confirm(`Delete "${shop.name}" aur uska owner account?`)) return;
     setBusyId(shop.id);
     try {
-      await api.delete(resolvePath(`/admin/shops/${shop.id}/?delete_owner=true`), {
-        headers: getAuthHeaders(),
-      });
+      await api.delete(resolvePath(`/admin/shops/${shop.id}/?delete_owner=true`), { headers: getAuthHeaders() });
       if (selectedQrShop?.id === shop.id) setSelectedQrShop(null);
       setStatusMsg(`"${shop.name}" deleted.`);
       await loadAll();
@@ -559,11 +481,7 @@ export default function AdminDashboard() {
   const handleEmployeeAction = async (profileId, actionName) => {
     setBusyId(`emp-${profileId}`);
     try {
-      const res = await api.post(
-        resolvePath(`/admin/employees/${profileId}/${actionName}/`),
-        {},
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/employees/${profileId}/${actionName}/`), {}, { headers: getAuthHeaders() });
       setEmployees((prev) => prev.map((e) => (e.id === profileId ? res.data : e)));
       setStatusMsg(`Employee ${res.data.username}: ${res.data.approval_status}.`);
     } catch (err) {
@@ -576,11 +494,7 @@ export default function AdminDashboard() {
   const handleRequestDecision = async (reqId, decision) => {
     setBusyId(`req-${reqId}`);
     try {
-      const res = await api.post(
-        resolvePath(`/admin/requests/${reqId}/${decision}/`),
-        {},
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/requests/${reqId}/${decision}/`), {}, { headers: getAuthHeaders() });
       setRequests((prev) => prev.map((r) => (r.id === reqId ? res.data : r)));
       setStatusMsg(`Request #${reqId} ${res.data.status}.`);
       await loadAll();
@@ -595,20 +509,16 @@ export default function AdminDashboard() {
     e.preventDefault();
     setErrorMsg('');
     try {
-      await api.post(
-        resolvePath('/admin/orders/'),
-        {
-          shop_id: Number(orderForm.shop_id),
-          plan_code: orderForm.plan_code,
-          gross_amount: orderForm.gross_amount,
-          discount_amount: orderForm.discount_amount || '0',
-          initial_paid_amount: orderForm.initial_paid_amount || '0',
-          payment_method: orderForm.payment_method,
-          reference_no: orderForm.reference_no.trim(),
-          due_date: orderForm.due_date || null,
-        },
-        { headers: getAuthHeaders() }
-      );
+      await api.post(resolvePath('/admin/orders/'), {
+        shop_id: Number(orderForm.shop_id),
+        plan_code: orderForm.plan_code,
+        gross_amount: orderForm.gross_amount,
+        discount_amount: orderForm.discount_amount || '0',
+        initial_paid_amount: orderForm.initial_paid_amount || '0',
+        payment_method: orderForm.payment_method,
+        reference_no: orderForm.reference_no.trim(),
+        due_date: orderForm.due_date || null,
+      }, { headers: getAuthHeaders() });
       setStatusMsg('Sales order created.');
       setOrderForm((prev) => ({ ...prev, reference_no: '', initial_paid_amount: '0' }));
       await loadFinance();
@@ -622,11 +532,7 @@ export default function AdminDashboard() {
     if (!paymentDrawerOrder) return;
     setErrorMsg('');
     try {
-      const res = await api.post(
-        resolvePath(`/admin/orders/${paymentDrawerOrder.id}/payments/`),
-        paymentForm,
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/orders/${paymentDrawerOrder.id}/payments/`), paymentForm, { headers: getAuthHeaders() });
       setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
       setPaymentDrawerOrder(null);
       setStatusMsg(`Payment recorded on Order #${res.data.id}.`);
@@ -641,11 +547,7 @@ export default function AdminDashboard() {
     if (!refundDrawerOrder) return;
     setErrorMsg('');
     try {
-      const res = await api.post(
-        resolvePath(`/admin/orders/${refundDrawerOrder.id}/refund/`),
-        refundForm,
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/orders/${refundDrawerOrder.id}/refund/`), refundForm, { headers: getAuthHeaders() });
       setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
       setRefundDrawerOrder(null);
       setRefundForm({ amount: '', reason: '' });
@@ -659,11 +561,7 @@ export default function AdminDashboard() {
   const handleToggleOrderHold = async (orderId) => {
     setErrorMsg('');
     try {
-      const res = await api.post(
-        resolvePath(`/admin/orders/${orderId}/toggle-hold/`),
-        {},
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/orders/${orderId}/toggle-hold/`), {}, { headers: getAuthHeaders() });
       setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
       setStatusMsg(res.data.payment_hold ? 'Order & shop put on hold.' : 'Order hold released.');
       await loadAll();
@@ -689,16 +587,12 @@ export default function AdminDashboard() {
     e.preventDefault();
     setErrorMsg('');
     try {
-      await api.post(
-        resolvePath('/admin/batch-costs/'),
-        {
-          ...batchCostForm,
-          prefix: normalizePrefix(batchCostForm.prefix),
-          start_num: Number(batchCostForm.start_num) || 1,
-          end_num: Number(batchCostForm.end_num) || 1,
-        },
-        { headers: getAuthHeaders() }
-      );
+      await api.post(resolvePath('/admin/batch-costs/'), {
+        ...batchCostForm,
+        prefix: normalizePrefix(batchCostForm.prefix),
+        start_num: Number(batchCostForm.start_num) || 1,
+        end_num: Number(batchCostForm.end_num) || 1,
+      }, { headers: getAuthHeaders() });
       setStatusMsg('Batch COGS recorded.');
       await loadFinance();
     } catch (err) {
@@ -721,11 +615,7 @@ export default function AdminDashboard() {
   const handleAdjustInventory = async (itemId, delta) => {
     setErrorMsg('');
     try {
-      const res = await api.post(
-        resolvePath(`/admin/inventory/${itemId}/adjust/`),
-        { delta },
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/inventory/${itemId}/adjust/`), { delta }, { headers: getAuthHeaders() });
       setInventory((prev) => prev.map((it) => (it.id === res.data.id ? res.data : it)));
       setStatusMsg(`Stock updated: ${res.data.sku} (${res.data.qty_on_hand} ${res.data.unit}).`);
     } catch (err) {
@@ -738,11 +628,7 @@ export default function AdminDashboard() {
     if (!payoutSalesmanId) return;
     setErrorMsg('');
     try {
-      await api.post(
-        resolvePath('/admin/payouts/'),
-        { salesman_id: Number(payoutSalesmanId), period_start: dailyDate, period_end: dailyDate },
-        { headers: getAuthHeaders() }
-      );
+      await api.post(resolvePath('/admin/payouts/'), { salesman_id: Number(payoutSalesmanId), period_start: dailyDate, period_end: dailyDate }, { headers: getAuthHeaders() });
       setStatusMsg('Payout ledger entry generated.');
       await loadFinance();
     } catch (err) {
@@ -755,11 +641,7 @@ export default function AdminDashboard() {
     if (!settleDrawerPayout) return;
     setErrorMsg('');
     try {
-      const res = await api.post(
-        resolvePath(`/admin/payouts/${settleDrawerPayout.id}/settle/`),
-        settleForm,
-        { headers: getAuthHeaders() }
-      );
+      const res = await api.post(resolvePath(`/admin/payouts/${settleDrawerPayout.id}/settle/`), settleForm, { headers: getAuthHeaders() });
       setPayouts((prev) => prev.map((p) => (p.id === res.data.id ? res.data : p)));
       setSettleDrawerPayout(null);
       setSettleForm({ amount: '', payment_method: 'UPI', utr_ref: '', notes: '' });
@@ -775,55 +657,19 @@ export default function AdminDashboard() {
     setBatchBusy(true);
     setErrorMsg('');
     setStatusMsg('');
-
     const prefix = normalizePrefix(batchForm.prefix);
     const start = Number(batchForm.start) || nextStartNumber;
     const count = Math.max(1, Math.min(250, Number(batchForm.addCount) || 1));
     const end = Number(batchForm.end) || start + count - 1;
-    const payload = {
-      prefix,
-      start,
-      end,
-      pad: Number(batchForm.pad) || 3,
-      city: batchForm.city.trim() || 'Pune',
-      plan_tier: batchForm.plan_tier,
-    };
-
-    const postBatch = () =>
-      api.post(resolvePath('/admin/slots/batch/'), payload, {
-        headers: getAuthHeaders(),
-        timeout: 60000,
-      });
-
     try {
-      let res;
-      try {
-        res = await postBatch();
-      } catch (firstErr) {
-        const firstCode = firstErr?.response?.status;
-        if (!firstErr?.response || firstCode === 502 || firstCode === 503 || firstCode === 504) {
-          await new Promise((r) => setTimeout(r, 2500));
-          res = await postBatch();
-        } else {
-          throw firstErr;
-        }
-      }
+      const res = await api.post(resolvePath('/admin/slots/batch/'), {
+        prefix, start, end, pad: Number(batchForm.pad) || 3, city: batchForm.city.trim() || 'Pune', plan_tier: batchForm.plan_tier,
+      }, { headers: getAuthHeaders(), timeout: 60000 });
       setPdfRange({ start, end });
-      setStatusMsg(
-        `Batch ready: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
-      );
+      setStatusMsg(`Batch ready: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`);
       await loadAll();
     } catch (err) {
-      const code = err?.response?.status;
-      if (code === 401) {
-        localStorage.clear();
-        sessionStorage.clear();
-        navigate('/login', { replace: true });
-        return;
-      }
-      setErrorMsg(
-        err?.response?.data?.detail || `Batch slots create nahi ho paye (HTTP ${code || 'network'}).`
-      );
+      setErrorMsg(err?.response?.data?.detail || 'Batch slots create nahi ho paye.');
     } finally {
       setBatchBusy(false);
     }
@@ -846,8 +692,7 @@ export default function AdminDashboard() {
     navigate('/login', { replace: true });
   };
 
-  const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
 
   const rangedSlots = useMemo(() => {
@@ -855,62 +700,39 @@ export default function AdminDashboard() {
     const minN = Math.min(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
     const maxN = Math.max(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
     return slots.filter((slot) => {
-      if (
-        onlyUnclaimedPrint &&
-        (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))
-      ) {
-        return false;
-      }
+      if (onlyUnclaimedPrint && (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))) return false;
       const num = parseSlotNumber(slot.code, prefix);
       return num !== null && num >= minN && num <= maxN;
     });
   }, [slots, batchForm.prefix, pdfRange.start, pdfRange.end, onlyUnclaimedPrint]);
 
   const handleExportRangePdf = () => {
-    if (rangedSlots.length === 0) {
-      return setErrorMsg(`Range ${pdfRange.start}-${pdfRange.end} mein koi slot nahi mila.`);
-    }
+    if (rangedSlots.length === 0) return setErrorMsg(`Range ${pdfRange.start}-${pdfRange.end} mein koi slot nahi mila.`);
     const prefix = normalizePrefix(batchForm.prefix);
     const pad = Number(batchForm.pad) || 3;
     const title = `Parms SmartTap QRs (${prefix}${String(pdfRange.start).padStart(pad, '0')} to ${prefix}${String(pdfRange.end).padStart(pad, '0')})`;
-    const cardsHtml = rangedSlots
-      .map((slot) => {
-        const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
-        const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
-        const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
-        const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
-        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
-      })
-      .join('');
+    const cardsHtml = rangedSlots.map((slot) => {
+      const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
+      const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
+      const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
+      const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
+      return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
+    }).join('');
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return setErrorMsg('Popup block hua hai.');
-    win.document.write(
-      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
-    );
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`);
     win.document.close();
   };
 
   const filteredOrders = useMemo(
-    () =>
-      orders.filter(
-        (o) =>
-          (financeFilter === 'ALL' || o.payment_status === financeFilter) &&
-          (agingBucket === 'ALL' || o.aging_bucket === agingBucket)
-      ),
+    () => orders.filter((o) => (financeFilter === 'ALL' || o.payment_status === financeFilter) && (agingBucket === 'ALL' || o.aging_bucket === agingBucket)),
     [orders, financeFilter, agingBucket]
   );
   const lowStockCount = useMemo(() => inventory.filter((i) => i.is_low_stock).length, [inventory]);
   const pendingEmployeesCount = employees.filter((e) => e.approval_status === 'pending').length;
   const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
   const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
-  const maxSeriesVal = useMemo(
-    () =>
-      Math.max(
-        ...(financeSummary.series || []).map((d) => Math.max(d.revenue || 0, d.expense || 0)),
-        1
-      ),
-    [financeSummary.series]
-  );
+  const maxSeriesVal = useMemo(() => Math.max(...(financeSummary.series || []).map((d) => Math.max(d.revenue || 0, d.expense || 0)), 1), [financeSummary.series]);
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6 print:bg-white print:text-black print:p-2">
@@ -920,44 +742,16 @@ export default function AdminDashboard() {
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
               <ShieldCheck className="h-4 w-4" /> Parms Group Admin · {me?.admin_role || 'ADMIN'}
             </div>
-            <h1 className="text-2xl font-extrabold text-white leading-tight">
-              Parms Admin — Directory & Lock Controls
-            </h1>
+            <h1 className="text-2xl font-extrabold text-white leading-tight">Parms Admin — Directory & Lock Controls</h1>
             <p className="text-xs text-slate-400 mt-1">
-              Shops: {shops.length} · Pending: {pendingShops.length} · Slots: {slots.length} (x2 QRs ={' '}
-              {slots.length * 2}) · Zero-Scan: {qrScans.zero_scan_slots_count} · Low Stock: {lowStockCount}
+              Shops: {shops.length} · Pending: {pendingShops.length} · Slots: {slots.length} (x2 QRs = {slots.length * 2}) · Zero-Scan: {qrScans.zero_scan_slots_count} · Low Stock: {lowStockCount}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowPrintGrid((p) => !p)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-slate-200"
-            >
-              <QrCode className="h-4 w-4 text-emerald-300" /> {showPrintGrid ? 'Hide Grid' : 'QR Grid'}
-            </button>
-            <button
-              type="button"
-              onClick={handleExportRangePdf}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200"
-            >
-              <FileDown className="h-4 w-4 text-emerald-300" /> Range PDF
-            </button>
-            <button
-              type="button"
-              onClick={loadAll}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-white"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200"
-            >
-              <LogOut className="h-4 w-4" /> Logout
-            </button>
+            <button type="button" onClick={() => setShowPrintGrid((p) => !p)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-slate-200"><QrCode className="h-4 w-4 text-emerald-300" /> {showPrintGrid ? 'Hide Grid' : 'QR Grid'}</button>
+            <button type="button" onClick={handleExportRangePdf} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200"><FileDown className="h-4 w-4 text-emerald-300" /> Range PDF</button>
+            <button type="button" onClick={loadAll} disabled={loading} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs font-semibold text-white"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
+            <button type="button" onClick={handleLogout} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200"><LogOut className="h-4 w-4" /> Logout</button>
           </div>
         </header>
 
@@ -974,99 +768,34 @@ export default function AdminDashboard() {
             { id: 'approvals', label: `Req (${pendingRequestsCount})` },
             { id: 'audit', label: 'Audit' },
           ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`rounded-xl py-2 font-semibold transition ${
-                activeTab === tab.id
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-300 hover:bg-slate-800/70'
-              }`}
-            >
-              {tab.label}
-            </button>
+            <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`rounded-xl py-2 font-semibold transition ${activeTab === tab.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800/70'}`}>{tab.label}</button>
           ))}
         </div>
 
-        {errorMsg && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-200">
-            {errorMsg}
-          </div>
-        )}
-        {statusMsg && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200">
-            {statusMsg}
-          </div>
-        )}
+        {errorMsg && <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-200">{errorMsg}</div>}
+        {statusMsg && <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200">{statusMsg}</div>}
 
         {activeTab === 'qr-scans' && (
           <div className="space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !qrZeroOnly;
-                  setQrZeroOnly(next);
-                  loadQrScans(next);
-                }}
-                className={`rounded-xl px-3 py-1.5 font-semibold ${
-                  qrZeroOnly ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-[#0E1726]'
-                }`}
-              >
-                Zero-Scan Slots ({qrScans.zero_scan_slots_count})
-              </button>
-              {canExportCsv && (
-                <button
-                  type="button"
-                  onClick={() => handleDownloadCsv('qr-scans')}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-emerald-200"
-                >
-                  <Download className="h-3.5 w-3.5" /> Export QR Scans CSV
-                </button>
-              )}
+              <button type="button" onClick={() => { const next = !qrZeroOnly; setQrZeroOnly(next); loadQrScans(next); }} className={`rounded-xl px-3 py-1.5 font-semibold ${qrZeroOnly ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-[#0E1726]'}`}>Zero-Scan Slots ({qrScans.zero_scan_slots_count})</button>
+              {canExportCsv && <button type="button" onClick={() => handleDownloadCsv('qr-scans')} className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-1.5 text-emerald-200"><Download className="h-3.5 w-3.5" /> Export QR Scans CSV</button>}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-                <div className="text-slate-400">Scans Today</div>
-                <div className="text-xl font-extrabold text-emerald-300 tabular-nums">{qrScans.scans_today}</div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-                <div className="text-slate-400">Scans This Week</div>
-                <div className="text-xl font-extrabold text-white tabular-nums">{qrScans.scans_week}</div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-                <div className="text-slate-400">Scans This Month</div>
-                <div className="text-xl font-extrabold text-white tabular-nums">{qrScans.scans_month}</div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-                <div className="text-slate-400">Active Slots</div>
-                <div className="text-xl font-extrabold text-emerald-400 tabular-nums">{qrScans.active_slots_count}</div>
-              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-slate-400">Scans Today</div><div className="text-xl font-extrabold text-emerald-300 tabular-nums">{qrScans.scans_today}</div></div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-slate-400">Scans This Week</div><div className="text-xl font-extrabold text-white tabular-nums">{qrScans.scans_week}</div></div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-slate-400">Scans This Month</div><div className="text-xl font-extrabold text-white tabular-nums">{qrScans.scans_month}</div></div>
+              <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3"><div className="text-slate-400">Active Slots</div><div className="text-xl font-extrabold text-emerald-400 tabular-nums">{qrScans.active_slots_count}</div></div>
             </div>
             {qrZeroOnly ? (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2">
                 <h2 className="font-bold text-amber-300">Zero-Scan Slots</h2>
-                {(qrScans.zero_scan_slots || []).map((z) => (
-                  <div key={z.code} className="rounded-lg bg-[#070D17] px-3 py-2 flex justify-between">
-                    <strong className="uppercase">{z.code}</strong>
-                    <span className="text-slate-400">{z.shop_name}</span>
-                  </div>
-                ))}
+                {(qrScans.zero_scan_slots || []).map((z) => <div key={z.code} className="rounded-lg bg-[#070D17] px-3 py-2 flex justify-between"><strong className="uppercase">{z.code}</strong><span className="text-slate-400">{z.shop_name}</span></div>)}
               </div>
             ) : (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2">
                 <h2 className="font-bold text-white">Top Shops by QR Scans</h2>
-                {(qrScans.top_shops || []).map((row) => (
-                  <div key={`${row.shop_id}-${row.slot_code}`} className="rounded-lg bg-[#070D17] px-3 py-2 flex justify-between">
-                    <div>
-                      <strong className="text-white">{row.shop_name}</strong> ({row.slot_code})
-                    </div>
-                    <div className="text-emerald-300 tabular-nums">
-                      Total: {row.total_scans} · Review: {row.review_scans} · Social: {row.social_scans}
-                    </div>
-                  </div>
-                ))}
+                {(qrScans.top_shops || []).map((row) => <div key={`${row.shop_id}-${row.slot_code}`} className="rounded-lg bg-[#070D17] px-3 py-2 flex justify-between"><div><strong className="text-white">{row.shop_name}</strong> ({row.slot_code})</div><div className="text-emerald-300 tabular-nums">Total: {row.total_scans} · Review: {row.review_scans} · Social: {row.social_scans}</div></div>)}
               </div>
             )}
           </div>
@@ -1076,78 +805,32 @@ export default function AdminDashboard() {
           <>
             <form onSubmit={handleCreateBatch} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Layers className="h-4 w-4 text-emerald-400" /> Batch Generate Dummy Slots
-                </h2>
-                <span className="text-[11px] text-slate-400">
-                  {normalizePrefix(batchForm.prefix)}
-                  {String(batchForm.start).padStart(Number(batchForm.pad) || 3, '0')} →{' '}
-                  {normalizePrefix(batchForm.prefix)}
-                  {String(batchForm.end).padStart(Number(batchForm.pad) || 3, '0')}
-                </span>
+                <h2 className="flex items-center gap-2 text-sm font-bold text-white"><Layers className="h-4 w-4 text-emerald-400" /> Batch Generate Dummy Slots</h2>
+                <span className="text-[11px] text-slate-400">{normalizePrefix(batchForm.prefix)}{String(batchForm.start).padStart(Number(batchForm.pad) || 3, '0')} → {normalizePrefix(batchForm.prefix)}{String(batchForm.end).padStart(Number(batchForm.pad) || 3, '0')}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <label className="space-y-1 text-xs">
-                  <span className="text-slate-400">Prefix</span>
-                  <input type="text" value={batchForm.prefix} onChange={(e) => syncNextRangeFromCount(e.target.value, batchForm.addCount)} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-                </label>
-                <label className="space-y-1 text-xs">
-                  <span className="text-slate-400">Add Count</span>
-                  <input type="number" min={1} max={250} value={batchForm.addCount} onChange={(e) => syncNextRangeFromCount(batchForm.prefix, e.target.value)} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-                </label>
-                <label className="space-y-1 text-xs">
-                  <span className="text-slate-400">Start</span>
-                  <input type="number" min={1} value={batchForm.start} onChange={(e) => setBatchForm({ ...batchForm, start: Number(e.target.value) || 1 })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-                </label>
-                <label className="space-y-1 text-xs">
-                  <span className="text-slate-400">End</span>
-                  <input type="number" min={1} value={batchForm.end} onChange={(e) => setBatchForm({ ...batchForm, end: Number(e.target.value) || 1 })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-                </label>
+                <label className="space-y-1 text-xs"><span className="text-slate-400">Prefix</span><input type="text" value={batchForm.prefix} onChange={(e) => syncNextRangeFromCount(e.target.value, batchForm.addCount)} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
+                <label className="space-y-1 text-xs"><span className="text-slate-400">Add Count</span><input type="number" min={1} max={250} value={batchForm.addCount} onChange={(e) => syncNextRangeFromCount(batchForm.prefix, e.target.value)} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
+                <label className="space-y-1 text-xs"><span className="text-slate-400">Start</span><input type="number" min={1} value={batchForm.start} onChange={(e) => setBatchForm({ ...batchForm, start: Number(e.target.value) || 1 })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
+                <label className="space-y-1 text-xs"><span className="text-slate-400">End</span><input type="number" min={1} value={batchForm.end} onChange={(e) => setBatchForm({ ...batchForm, end: Number(e.target.value) || 1 })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 border-t border-slate-800/80">
-                <label className="space-y-1 text-xs">
-                  <span className="text-slate-400">PDF Start</span>
-                  <input type="number" min={1} value={pdfRange.start} onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-                </label>
-                <label className="space-y-1 text-xs">
-                  <span className="text-slate-400">PDF End</span>
-                  <input type="number" min={1} value={pdfRange.end} onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-                </label>
-                <label className="space-y-1 text-xs">
-                  <span className="text-slate-400">City</span>
-                  <input type="text" value={batchForm.city} onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-                </label>
-                <div className="flex items-end">
-                  <button type="button" onClick={handleExportRangePdf} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2 text-xs font-semibold text-emerald-200">
-                    <Printer className="h-3.5 w-3.5" /> PDF ({rangedSlots.length})
-                  </button>
-                </div>
+                <label className="space-y-1 text-xs"><span className="text-slate-400">PDF Start</span><input type="number" min={1} value={pdfRange.start} onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
+                <label className="space-y-1 text-xs"><span className="text-slate-400">PDF End</span><input type="number" min={1} value={pdfRange.end} onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
+                <label className="space-y-1 text-xs"><span className="text-slate-400">City</span><input type="text" value={batchForm.city} onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
+                <div className="flex items-end"><button type="button" onClick={handleExportRangePdf} className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2 text-xs font-semibold text-emerald-200"><Printer className="h-3.5 w-3.5" /> PDF ({rangedSlots.length})</button></div>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs text-slate-300">
-                <input type="checkbox" checked={onlyUnclaimedPrint} onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-400" />
-                PDF/grid mein sirf unclaimed/dummy slots dikhao
-              </label>
-              <button type="submit" disabled={batchBusy} className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60">
-                {batchBusy ? 'Generating Batch...' : `Generate ${batchForm.addCount} Slots Batch (2 QRs/Slot)`}
-              </button>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={onlyUnclaimedPrint} onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-400" />PDF/grid mein sirf unclaimed/dummy slots dikhao</label>
+              <button type="submit" disabled={batchBusy} className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60">{batchBusy ? 'Generating Batch...' : `Generate ${batchForm.addCount} Slots Batch (2 QRs/Slot)`}</button>
             </form>
 
             {pendingShops.length > 0 && (
               <div className="rounded-2xl border border-amber-500/40 bg-[#0E1726] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-amber-300">Pending / Unassigned Owners ({pendingShops.length})</h2>
-                  <span className="text-[11px] text-slate-400">Slot assign karte hi /app live hoga</span>
-                </div>
+                <div className="flex items-center justify-between"><h2 className="text-sm font-bold text-amber-300">Pending / Unassigned Owners ({pendingShops.length})</h2><span className="text-[11px] text-slate-400">Slot assign karte hi /app live hoga</span></div>
                 <div className="space-y-2.5">
                   {pendingShops.map((shop) => (
                     <div key={shop.id} className="rounded-xl border border-slate-800 bg-[#070D17] p-3 flex flex-wrap items-center justify-between gap-2.5">
-                      <div className="text-xs space-y-0.5">
-                        <div className="font-bold text-white">
-                          {shop.name || 'Unnamed Shop'}{' '}
-                          <span className="text-[11px] font-normal text-slate-400">({shop.username || '—'} · {shop.city || 'Pune'})</span>
-                        </div>
-                        <div className="text-slate-400">{shop.account_email || 'No email'} · Status: {shop.status || 'pending'}</div>
-                      </div>
+                      <div className="text-xs space-y-0.5"><div className="font-bold text-white">{shop.name || 'Unnamed Shop'} <span className="text-[11px] font-normal text-slate-400">({shop.username || '—'} · {shop.city || 'Pune'})</span></div><div className="text-slate-400">{shop.account_email || 'No email'} · Status: {shop.status || 'pending'}</div></div>
                       <div className="flex items-center gap-2">
                         <input type="text" value={slotInputs[shop.id] ?? ''} onChange={(e) => setSlotInputs((prev) => ({ ...prev, [shop.id]: e.target.value }))} placeholder="pt-151" className="w-24 rounded-xl border border-slate-700 bg-[#0E1726] px-2.5 py-1.5 text-xs text-white" />
                         <button type="button" disabled={busyId === shop.id} onClick={() => handleReassignSlot(shop.id)} className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950">Assign Slot</button>
@@ -1160,19 +843,8 @@ export default function AdminDashboard() {
 
             {selectedQrShop && (
               <div className="rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-white">QR Kit — {selectedQrShop.name} ({selectedQrShop.card_code})</h3>
-                    <p className="text-xs text-slate-400">Owner: {selectedQrShop.username || '—'} · {selectedQrShop.account_email || 'No email set'}</p>
-                  </div>
-                  <button type="button" onClick={() => setSelectedQrShop(null)} className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300">Close</button>
-                </div>
-                <DualQRCard
-                  shopName={selectedQrShop.name || 'Parms Merchant'}
-                  slotCode={(selectedQrShop.card_code || 'pt-001').toLowerCase()}
-                  hubUrl={selectedQrShop.public_hub_url || `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`}
-                  reviewUrl={selectedQrShop.review_redirect_url || `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`}
-                />
+                <div className="flex items-center justify-between"><div><h3 className="text-sm font-bold text-white">QR Kit — {selectedQrShop.name} ({selectedQrShop.card_code})</h3><p className="text-xs text-slate-400">Owner: {selectedQrShop.username || '—'} · {selectedQrShop.account_email || 'No email set'}</p></div><button type="button" onClick={() => setSelectedQrShop(null)} className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300">Close</button></div>
+                <DualQRCard shopName={selectedQrShop.name || 'Parms Merchant'} slotCode={(selectedQrShop.card_code || 'pt-001').toLowerCase()} hubUrl={selectedQrShop.public_hub_url || `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`} reviewUrl={selectedQrShop.review_redirect_url || `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`} />
               </div>
             )}
 
@@ -1188,41 +860,20 @@ export default function AdminDashboard() {
                   const isBusy = busyId === shop.id;
                   return (
                     <div key={shop.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-lg font-bold text-white mr-1">{shop.name || 'Unnamed Shop'}</h2>
-                        <span className="rounded-md bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">{shop.status || 'pending'}</span>
-                        <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200">Hub: {hubViews}</span>
-                        <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-[#F2D16B]">Reviews: {reviewClicks}</span>
-                      </div>
-                      <p className="text-xs text-slate-400">
-                        {shop.business_category || 'other'} · {shop.city || 'Pune'} · Plan: {shop.plan_tier || 'starter'} · Slot:{' '}
-                        <span className="text-slate-200 font-medium">{shop.card_code || 'unassigned'}</span>
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-bold text-white mr-1">{shop.name || 'Unnamed Shop'}</h2><span className="rounded-md bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">{shop.status || 'pending'}</span><span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200">Hub: {hubViews}</span><span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-[#F2D16B]">Reviews: {reviewClicks}</span></div>
+                      <p className="text-xs text-slate-400">{shop.business_category || 'other'} · {shop.city || 'Pune'} · Plan: {shop.plan_tier || 'starter'} · Slot: <span className="text-slate-200 font-medium">{shop.card_code || 'unassigned'}</span></p>
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-[#070D17] px-3 py-2 text-xs">
-                        <div className="text-slate-300 break-all">
-                          <span className="text-slate-500">User:</span> <span className="font-semibold text-white">{shop.username || '—'}</span>
-                          <span className="mx-2 text-slate-600">·</span>
-                          <span className="text-slate-500">Email:</span>{' '}
-                          {shop.account_email ? <span className="font-medium text-emerald-300">{shop.account_email}</span> : <span className="font-medium text-amber-300">No email set</span>}
-                        </div>
-                        {shop.account_email && (
-                          <button type="button" onClick={() => handleCopyEmail(shop.account_email, shop.id)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] px-2 py-1 text-[11px] text-slate-200">
-                            {copiedId === shop.id ? <><Check className="h-3 w-3 text-emerald-400" /> Copied</> : <><Copy className="h-3 w-3" /> Copy</>}
-                          </button>
-                        )}
+                        <div className="text-slate-300 break-all"><span className="text-slate-500">User:</span> <span className="font-semibold text-white">{shop.username || '—'}</span><span className="mx-2 text-slate-600">·</span><span className="text-slate-500">Email:</span> {shop.account_email ? <span className="font-medium text-emerald-300">{shop.account_email}</span> : <span className="font-medium text-amber-300">No email set</span>}</div>
+                        {shop.account_email && <button type="button" onClick={() => handleCopyEmail(shop.account_email, shop.id)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] px-2 py-1 text-[11px] text-slate-200">{copiedId === shop.id ? <><Check className="h-3 w-3 text-emerald-400" /> Copied</> : <><Copy className="h-3 w-3" /> Copy</>}</button>}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <input type="text" value={slotInputs[shop.id] ?? ''} onChange={(e) => setSlotInputs((prev) => ({ ...prev, [shop.id]: e.target.value }))} placeholder="pt-001" className="w-28 rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white" />
                         <button type="button" disabled={isBusy} onClick={() => handleReassignSlot(shop.id)} className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950">Re-assign Slot</button>
                         <button type="button" disabled={isBusy} onClick={() => handleSwitchPlan(shop.id)} className="rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white">Switch Plan</button>
-                        <button type="button" disabled={isBusy} onClick={() => handleToggleLock(shop.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white">
-                          {shop.review_url_locked ? <><Unlock className="h-3.5 w-3.5 text-amber-300" /> Unlock Review URL</> : <><Lock className="h-3.5 w-3.5 text-slate-300" /> Lock Review URL</>}
-                        </button>
+                        <button type="button" disabled={isBusy} onClick={() => handleToggleLock(shop.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white">{shop.review_url_locked ? <><Unlock className="h-3.5 w-3.5 text-amber-300" /> Unlock Review URL</> : <><Lock className="h-3.5 w-3.5 text-slate-300" /> Lock Review URL</>}</button>
                         <button type="button" onClick={() => setSelectedQrShop(shop)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#121E30] px-3 py-2 text-xs font-semibold text-white"><QrCode className="h-3.5 w-3.5 text-emerald-300" /> Get QRs</button>
                         <button type="button" disabled={isBusy} onClick={() => handleToggleShopActive(shop.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-200"><Power className="h-3.5 w-3.5" />{shop.status === 'active' ? 'Suspend' : 'Activate'}</button>
-                        {canDeleteShops && (
-                          <button type="button" disabled={isBusy} onClick={() => handleDeleteShop(shop)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
-                        )}
+                        {canDeleteShops && <button type="button" disabled={isBusy} onClick={() => handleDeleteShop(shop)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-200"><Trash2 className="h-3.5 w-3.5" /> Delete</button>}
                       </div>
                     </div>
                   );
@@ -1525,75 +1176,45 @@ export default function AdminDashboard() {
               </div>
               <button type="submit" className="rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950">Save Batch COGS</button>
             </form>
-            {expenses.map((exp) => (
-              <div key={exp.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 text-xs flex justify-between">
-                <div>{exp.category} · {exp.city} · {exp.expense_date}</div>
-                <div className="text-amber-300 font-bold">{formatInr(exp.amount)}</div>
-              </div>
-            ))}
-            {batchCosts.map((bc) => (
-              <div key={`bc-${bc.id}`} className="rounded-xl border border-slate-800 bg-[#070D17] px-4 py-3 text-xs flex justify-between">
-                <div>{bc.prefix}{bc.start_num}–{bc.end_num}</div>
-                <div className="text-emerald-300 font-bold">{formatInr(bc.total_cost)}</div>
-              </div>
-            ))}
+            {expenses.map((exp) => <div key={exp.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 text-xs flex justify-between"><div>{exp.category} · {exp.city} · {exp.expense_date}</div><div className="text-amber-300 font-bold">{formatInr(exp.amount)}</div></div>)}
+            {batchCosts.map((bc) => <div key={`bc-${bc.id}`} className="rounded-xl border border-slate-800 bg-[#070D17] px-4 py-3 text-xs flex justify-between"><div>{bc.prefix}{bc.start_num}–{bc.end_num}</div><div className="text-emerald-300 font-bold">{formatInr(bc.total_cost)}</div></div>)}
           </div>
         )}
 
         {activeTab === 'approvals' && (
           <div className="space-y-3">
-            {requests.length === 0 ? (
-              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">Koi change request nahi hai.</div>
-            ) : (
-              requests.map((req) => (
-                <div key={req.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <span className="font-bold text-white">#{req.id} · {req.request_type}</span>
-                    <span className="text-emerald-300">{req.status}</span>
-                  </div>
-                  <div className="text-slate-300 break-all">{req.requested_value}</div>
-                  {req.status === 'pending' && (
-                    <div className="flex gap-2">
-                      <button type="button" disabled={busyId === `req-${req.id}`} onClick={() => handleRequestDecision(req.id, 'approve')} className="rounded-xl bg-emerald-500 px-3.5 py-1.5 font-bold text-slate-950">Approve</button>
-                      <button type="button" disabled={busyId === `req-${req.id}`} onClick={() => handleRequestDecision(req.id, 'reject')} className="rounded-xl border border-rose-500/40 px-3.5 py-1.5 text-rose-200">Reject</button>
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
+            {requests.length === 0 ? <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">Koi change request nahi hai.</div> : requests.map((req) => (
+              <div key={req.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
+                <div className="flex justify-between"><span className="font-bold text-white">#{req.id} · {req.request_type}</span><span className="text-emerald-300">{req.status}</span></div>
+                <div className="text-slate-300 break-all">{req.requested_value}</div>
+                {req.status === 'pending' && <div className="flex gap-2"><button type="button" disabled={busyId === `req-${req.id}`} onClick={() => handleRequestDecision(req.id, 'approve')} className="rounded-xl bg-emerald-500 px-3.5 py-1.5 font-bold text-slate-950">Approve</button><button type="button" disabled={busyId === `req-${req.id}`} onClick={() => handleRequestDecision(req.id, 'reject')} className="rounded-xl border border-rose-500/40 px-3.5 py-1.5 text-rose-200">Reject</button></div>}
+              </div>
+            ))}
           </div>
         )}
 
         {activeTab === 'employees' && (
           <div className="space-y-3">
-            {employees.length === 0 ? (
-              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">Koi sales employee registered nahi hai.</div>
-            ) : (
-              employees.map((emp) => (
-                <div key={emp.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div><UserCheck className="inline h-4 w-4 text-emerald-400 mr-1" /><strong className="text-white">{emp.username}</strong> · {emp.approval_status} · {emp.city}</div>
-                  <div className="flex gap-2">
-                    {emp.approval_status !== 'approved' && <button type="button" onClick={() => handleEmployeeAction(emp.id, 'approve')} className="rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950">Approve</button>}
-                    {emp.approval_status !== 'suspended' && <button type="button" onClick={() => handleEmployeeAction(emp.id, 'suspend')} className="rounded-xl border border-amber-500/40 px-3 py-1.5 text-amber-200">Suspend</button>}
-                  </div>
+            {employees.length === 0 ? <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">Koi sales employee registered nahi hai.</div> : employees.map((emp) => (
+              <div key={emp.id} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div><UserCheck className="inline h-4 w-4 text-emerald-400 mr-1" /><strong className="text-white">{emp.username}</strong> · {emp.approval_status} · {emp.city}</div>
+                <div className="flex gap-2">
+                  {emp.approval_status !== 'approved' && <button type="button" onClick={() => handleEmployeeAction(emp.id, 'approve')} className="rounded-xl bg-emerald-500 px-3 py-1.5 font-bold text-slate-950">Approve</button>}
+                  {emp.approval_status !== 'suspended' && <button type="button" onClick={() => handleEmployeeAction(emp.id, 'suspend')} className="rounded-xl border border-amber-500/40 px-3 py-1.5 text-amber-200">Suspend</button>}
                 </div>
-              ))
-            )}
+              </div>
+            ))}
           </div>
         )}
 
         {activeTab === 'audit' && (
           <div className="space-y-2 text-xs">
-            {auditLogs.length === 0 ? (
-              <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-slate-400">Audit logs abhi khali hain.</div>
-            ) : (
-              auditLogs.map((log) => (
-                <div key={log.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 flex justify-between gap-2">
-                  <div><ClipboardList className="inline h-4 w-4 text-emerald-400 mr-1.5" /><strong className="text-white">{log.actor_username}</strong> <span className="text-emerald-300">{log.action}</span> ({log.target_type}:{log.target_id})</div>
-                  <span className="text-slate-500">{new Date(log.created_at).toLocaleString('en-IN')}</span>
-                </div>
-              ))
-            )}
+            {auditLogs.length === 0 ? <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-slate-400">Audit logs abhi khali hain.</div> : auditLogs.map((log) => (
+              <div key={log.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-3 flex justify-between gap-2">
+                <div><ClipboardList className="inline h-4 w-4 text-emerald-400 mr-1.5" /><strong className="text-white">{log.actor_username}</strong> <span className="text-emerald-300">{log.action}</span> ({log.target_type}:{log.target_id})</div>
+                <span className="text-slate-500">{new Date(log.created_at).toLocaleString('en-IN')}</span>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -1652,14 +1273,8 @@ export default function AdminDashboard() {
                     <span className="text-[11px] text-slate-600 truncate max-w-[65%]">{slot.is_claimed ? slot.shop_name : 'Unclaimed Stand'}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 text-center">
-                    <div className="rounded-lg border border-slate-200 p-2">
-                      <img src={hubQrImg} alt="Social QR" className="mx-auto h-24 w-24 object-contain" />
-                      <div className="mt-1 text-[10px] font-bold text-slate-800">Social / Hub QR</div>
-                    </div>
-                    <div className="rounded-lg border border-slate-200 p-2">
-                      <img src={reviewQrImg} alt="Google Review QR" className="mx-auto h-24 w-24 object-contain" />
-                      <div className="mt-1 text-[10px] font-bold text-amber-800">Google Review QR</div>
-                    </div>
+                    <div className="rounded-lg border p-2"><img src={hubQrImg} alt="Social QR" className="mx-auto h-24 w-24 object-contain" /><div className="mt-1 text-[10px] font-bold">Social / Hub QR</div></div>
+                    <div className="rounded-lg border p-2"><img src={reviewQrImg} alt="Google Review QR" className="mx-auto h-24 w-24 object-contain" /><div className="mt-1 text-[10px] font-bold">Google Review QR</div></div>
                   </div>
                 </div>
               );
