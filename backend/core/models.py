@@ -83,6 +83,34 @@ class TapEvent(models.Model):
         return f"{self.shop.name} - {self.event_type}"
 
 
+class QRScanEvent(models.Model):
+    class QRKind(models.TextChoices):
+        REVIEW = 'REVIEW', 'Review QR'
+        SOCIAL = 'SOCIAL', 'Social / Hub QR'
+        KIT = 'KIT', 'Print Kit'
+
+    slot_code = models.CharField(max_length=32, db_index=True)
+    shop = models.ForeignKey(
+        'core.Shop', null=True, blank=True, on_delete=models.SET_NULL, related_name='qr_scans'
+    )
+    qr_kind = models.CharField(max_length=16, choices=QRKind.choices, default=QRKind.REVIEW)
+    scanned_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    is_bot = models.BooleanField(default=False)
+    is_unique_window = models.BooleanField(default=True)
+    ip_hash = models.CharField(max_length=64, blank=True)
+    user_agent_hash = models.CharField(max_length=64, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['shop', 'scanned_at']),
+            models.Index(fields=['slot_code', 'qr_kind', 'scanned_at']),
+        ]
+        ordering = ['-scanned_at']
+
+    def __str__(self):
+        return f"{self.slot_code} ({self.qr_kind})"
+
+
 class PasswordResetOTP(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -286,7 +314,7 @@ class ProductItem(models.Model):
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.STAND)
     default_price_inr = models.DecimalField(max_digits=10, decimal_places=2)
     default_unit_cost_inr = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    commission_type = models.CharField(max_length=16, default='FLAT')  # FLAT | PCT
+    commission_type = models.CharField(max_length=16, default='FLAT')
     commission_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     is_active = models.BooleanField(default=True)
 
@@ -387,6 +415,24 @@ class SalesOrder(models.Model):
     @property
     def balance_due(self):
         return max(self.net_amount - self.paid_amount, 0)
+
+    @property
+    def age_days(self) -> int:
+        ref_date = self.due_date or self.created_at.date()
+        return max(0, (timezone.localdate() - ref_date).days)
+
+    @property
+    def aging_bucket(self) -> str:
+        if self.payment_status == self.PaymentStatus.PAID:
+            return 'PAID'
+        days = self.age_days
+        if days <= 7:
+            return '0-7d'
+        if days <= 15:
+            return '8-15d'
+        if days <= 30:
+            return '16-30d'
+        return '30+d'
 
     def __str__(self):
         return f"Order #{self.id} - {self.shop.name} ({self.payment_status})"

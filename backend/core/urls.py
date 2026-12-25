@@ -36,10 +36,13 @@ urlpatterns = [
     path('admin/shops/<int:shop_id>/', views.admin_delete_shop, name='admin_delete_shop'),
     path('admin/employees/', views.admin_employee_list, name='admin_employee_list'),
     path('admin/employees/<int:profile_id>/<str:action_name>/', views.admin_employee_action, name='admin_employee_action'),
+    path('admin/roles/', views.admin_roles_view, name='admin_roles'),
+    path('admin/roles/<int:assignment_id>/', views.admin_role_detail_view, name='admin_role_detail'),
     path('admin/requests/', views.admin_request_list, name='admin_request_list'),
     path('admin/requests/<int:req_id>/<str:decision>/', views.admin_request_review, name='admin_request_review'),
     path('admin/audit-logs/', views.admin_audit_logs, name='admin_audit_logs'),
-    # Finance, Orders, Refunds, Inventory & Payouts
+    path('admin/qr-scans/', views.admin_qr_scans_view, name='admin_qr_scans'),
+    path('admin/products/', views.admin_products_view, name='admin_products'),
     path('admin/plans/', views.admin_plans_view, name='admin_plans'),
     path('admin/orders/', views.admin_orders_view, name='admin_orders'),
     path('admin/orders/<int:order_id>/payments/', views.admin_record_payment_view, name='admin_record_payment'),
@@ -53,6 +56,5 @@ urlpatterns = [
     path('admin/payouts/', views.admin_payouts_view, name='admin_payouts'),
     path('admin/payouts/<int:payout_id>/settle/', views.admin_settle_payout_view, name='admin_settle_payout'),
     path('admin/finance/summary/', views.admin_finance_summary_view, name='admin_finance_summary'),
-    # Phase 5 CSV Exports
     path('admin/exports/<str:export_type>/', views.admin_export_csv_view, name='admin_export_csv'),
 ]

@@ -44,6 +44,7 @@ from .models import (
     PaymentTransaction,
     ProductItem,
     ProductPlan,
+    QRScanEvent,
     RefundRecord,
     SalesOrder,
     SalesmanPayout,
@@ -63,6 +64,7 @@ from .serializers import (
     OwnerRegisterSerializer,
     ProductItemSerializer,
     ProductPlanSerializer,
+    RefundRecordSerializer,
     SalesOrderSerializer,
     SalesmanPayoutSerializer,
     ShopSerializer,
@@ -80,6 +82,7 @@ OTP_TTL_MINUTES = 10
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
 GENERIC_OTP_MESSAGE = 'If this email is registered, an OTP has been sent.'
+BOT_TOKENS = ('bot', 'crawler', 'spider', 'headless', 'preview', 'slurp', 'curl', 'python-requests')
 
 
 def _is_super_admin(user) -> bool:
@@ -145,6 +148,35 @@ def record_audit(actor, action, target_type, target_id='', details=None):
     )
 
 
+def _record_qr_scan(request, slot_code: str, shop, qr_kind: str):
+    ua = (request.META.get('HTTP_USER_AGENT') or '').lower()
+    is_bot = any(tok in ua for tok in BOT_TOKENS)
+    ip = _get_client_ip(request)
+    ip_hash = hashlib.sha256(ip.encode('utf-8')).hexdigest()[:32]
+    ua_hash = hashlib.sha256(ua.encode('utf-8')).hexdigest()[:32]
+    dedupe_key = f'qr_dedupe:{slot_code.lower()}:{qr_kind}:{ip_hash}'
+    is_unique_window = True
+    try:
+        if cache.get(dedupe_key):
+            is_unique_window = False
+        else:
+            cache.set(dedupe_key, 1, timeout=30)
+    except Exception:
+        is_unique_window = True
+    try:
+        QRScanEvent.objects.create(
+            slot_code=slot_code.lower(),
+            shop=shop,
+            qr_kind=qr_kind,
+            is_bot=is_bot,
+            is_unique_window=is_unique_window,
+            ip_hash=ip_hash,
+            user_agent_hash=ua_hash,
+        )
+    except Exception:
+        logger.exception('QRScanEvent log failed')
+
+
 def _ist_period_bounds(period: str, start_str: str = '', end_str: str = ''):
     now_ist = timezone.now().astimezone(IST)
     today_ist = now_ist.date()
@@ -153,14 +185,14 @@ def _ist_period_bounds(period: str, start_str: str = '', end_str: str = ''):
     if period == 'today':
         start_d, end_d = today_ist, today_ist
     elif period == 'week':
-        start_d = today_ist - timedelta(days=today_ist.weekday())  # Monday IST
+        start_d = today_ist - timedelta(days=today_ist.weekday())
         end_d = today_ist
     elif period == 'all':
         start_d, end_d = None, None
     elif period == 'custom':
         start_d = parse_date(start_str) if start_str else None
         end_d = parse_date(end_str) if end_str else today_ist
-    else:  # month
+    else:
         start_d = today_ist.replace(day=1)
         end_d = today_ist
 
@@ -423,7 +455,11 @@ def _recalc_order_status(order: SalesOrder):
     elif order.paid_amount > 0:
         order.payment_status = SalesOrder.PaymentStatus.PARTIAL
     else:
-        order.payment_status = SalesOrder.PaymentStatus.REFUNDED if order.refunded_amount > 0 else SalesOrder.PaymentStatus.UNPAID
+        order.payment_status = (
+            SalesOrder.PaymentStatus.REFUNDED
+            if order.refunded_amount > 0
+            else SalesOrder.PaymentStatus.UNPAID
+        )
 
 
 @api_view(['GET', 'HEAD'])
@@ -669,6 +705,7 @@ def public_hub(request, code):
     if _is_dummy_slot_shop(shop, owner):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
     TapEvent.objects.create(shop=shop, event_type='hub_view')
+    _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.SOCIAL)
     return Response({
         'card_code': slot.code,
         'name': shop.name,
@@ -743,8 +780,10 @@ def public_review_redirect(request, code):
     shop = _get_slot_shop(slot)
     owner = _get_shop_owner(shop) if shop else None
     if _is_dummy_slot_shop(shop, owner):
+        _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.KIT)
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
     TapEvent.objects.create(shop=shop, event_type='review_click')
+    _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
     if shop.google_review_url:
         return redirect(shop.google_review_url)
     return redirect(f'{_frontend_base_url()}/s/{slot.code}')
@@ -1316,7 +1355,79 @@ def admin_audit_logs(request):
     return Response(AuditLogSerializer(logs, many=True).data)
 
 
-# --- Phase 2 Product Catalog & IST Finance ---
+# --- QR Scan Analytics ---
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_qr_scans_view(request):
+    city = (request.query_params.get('city') or '').strip()
+    include_bots = str(request.query_params.get('include_bots') or 'false').lower() == 'true'
+    only_zero = str(request.query_params.get('zero_only') or 'false').lower() == 'true'
+
+    now_ist = timezone.now().astimezone(IST)
+    today_ist = now_ist.date()
+    today_start = datetime.combine(today_ist, time.min, tzinfo=IST)
+    week_start = datetime.combine(today_ist - timedelta(days=today_ist.weekday()), time.min, tzinfo=IST)
+    month_start = datetime.combine(today_ist.replace(day=1), time.min, tzinfo=IST)
+
+    qs = QRScanEvent.objects.select_related('shop')
+    if not include_bots:
+        qs = qs.filter(is_bot=False)
+    if city:
+        qs = qs.filter(shop__city__iexact=city)
+
+    scans_today = qs.filter(scanned_at__gte=today_start).count()
+    scans_week = qs.filter(scanned_at__gte=week_start).count()
+    scans_month = qs.filter(scanned_at__gte=month_start).count()
+
+    shop_counts = {}
+    scanned_codes = set()
+    for ev in qs.order_by('-scanned_at')[:2000]:
+        scanned_codes.add((ev.slot_code or '').lower())
+        sid = ev.shop_id or 0
+        if sid not in shop_counts:
+            shop_counts[sid] = {
+                'shop_id': sid,
+                'shop_name': ev.shop.name if ev.shop else f'Slot {ev.slot_code}',
+                'slot_code': ev.slot_code,
+                'city': ev.shop.city if ev.shop else '',
+                'review_scans': 0,
+                'social_scans': 0,
+                'kit_scans': 0,
+                'total_scans': 0,
+            }
+        row = shop_counts[sid]
+        row['total_scans'] += 1
+        if ev.qr_kind == QRScanEvent.QRKind.REVIEW:
+            row['review_scans'] += 1
+        elif ev.qr_kind == QRScanEvent.QRKind.SOCIAL:
+            row['social_scans'] += 1
+        else:
+            row['kit_scans'] += 1
+
+    top_shops = sorted(shop_counts.values(), key=lambda x: x['total_scans'], reverse=True)[:30]
+    all_slots = list(CardSlot.objects.select_related('shop').order_by('code'))
+    zero_slots = []
+    for slot in all_slots:
+        if slot.code.lower() not in scanned_codes:
+            slot_shop = _get_slot_shop(slot)
+            zero_slots.append({
+                'code': slot.code,
+                'shop_name': slot_shop.name if slot_shop else 'Unclaimed Stand',
+            })
+
+    return Response({
+        'scans_today': scans_today,
+        'scans_week': scans_week,
+        'scans_month': scans_month,
+        'active_slots_count': len(scanned_codes),
+        'zero_scan_slots_count': len(zero_slots),
+        'top_shops': [] if only_zero else top_shops,
+        'zero_scan_slots': zero_slots[:150],
+    })
+
+
+# --- Product Catalog & IST Finance ---
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
@@ -1392,14 +1503,20 @@ def admin_plans_view(request):
 @permission_classes([IsAdminUser])
 def admin_orders_view(request):
     if request.method == 'GET':
-        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related('transactions', 'refunds', 'items__product')
+        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related(
+            'transactions', 'refunds', 'items__product'
+        )
         pay_status = (request.query_params.get('payment_status') or '').strip().upper()
+        bucket = (request.query_params.get('bucket') or '').strip()
         city = (request.query_params.get('city') or '').strip()
         if pay_status and pay_status != 'ALL':
             qs = qs.filter(payment_status=pay_status)
         if city:
             qs = qs.filter(shop__city__iexact=city)
-        return Response(SalesOrderSerializer(qs[:200], many=True).data)
+        orders = list(qs[:200])
+        if bucket and bucket != 'ALL':
+            orders = [o for o in orders if o.aging_bucket == bucket]
+        return Response(SalesOrderSerializer(orders, many=True).data)
 
     data = request.data
     shop = get_object_or_404(Shop, id=data.get('shop_id'))
@@ -1670,7 +1787,12 @@ def admin_salesmen_daily_view(request):
         entry['collected_cash'] += o.paid_amount or Decimal('0')
         entry['earned_commission'] += o.commission_earned or Decimal('0')
     rows = [
-        {**v, 'gross_sales': str(v['gross_sales']), 'collected_cash': str(v['collected_cash']), 'earned_commission': str(v['earned_commission'])}
+        {
+            **v,
+            'gross_sales': str(v['gross_sales']),
+            'collected_cash': str(v['collected_cash']),
+            'earned_commission': str(v['earned_commission']),
+        }
         for v in grouped.values()
     ]
     return Response({'date': target_date.isoformat(), 'salesmen': rows})
@@ -1718,7 +1840,11 @@ def admin_settle_payout_view(request, payout_id):
                 payout.utr_ref = utr_ref
             payout.paid_at = timezone.now()
             payout.settled_by = request.user
-            payout.status = SalesmanPayout.Status.PAID if payout.paid_amount >= payout.earned_commission else SalesmanPayout.Status.APPROVED
+            payout.status = (
+                SalesmanPayout.Status.PAID
+                if payout.paid_amount >= payout.earned_commission
+                else SalesmanPayout.Status.APPROVED
+            )
             payout.save()
             record_audit(request.user, 'payout_settled', 'salesman_payout', payout.id, {'amount': str(amount), 'utr': utr_ref or ''})
     except IntegrityError:
@@ -1789,7 +1915,6 @@ def admin_finance_summary_view(request):
     net_profit = revenue_base - refunded_amount - total_expenses - settled_payouts
     margin_pct = float((net_profit / revenue_base) * 100) if revenue_base > 0 else 0.0
 
-    # Product-wise breakdown from OrderLineItem
     product_map = {}
     for o in orders_qs:
         for li in o.items.all():
@@ -1819,7 +1944,6 @@ def admin_finance_summary_view(request):
         for v in product_map.values()
     ]
 
-    # Period comparison strip (IST)
     today_ist = timezone.now().astimezone(IST).date()
     week_start = datetime.combine(today_ist - timedelta(days=today_ist.weekday()), time.min, tzinfo=IST)
     month_start = datetime.combine(today_ist.replace(day=1), time.min, tzinfo=IST)
@@ -1878,9 +2002,9 @@ def admin_export_csv_view(request, export_type):
     writer = csv.writer(buf)
 
     if export_type == 'orders':
-        writer.writerow(['order_id', 'shop', 'city', 'slot_code', 'plan', 'gross', 'paid', 'refunded', 'status', 'hold'])
+        writer.writerow(['order_id', 'shop', 'city', 'slot_code', 'plan', 'gross', 'paid', 'refunded', 'status', 'aging_bucket', 'hold'])
         for o in SalesOrder.objects.select_related('shop', 'plan').order_by('-created_at')[:2000]:
-            writer.writerow([o.id, o.shop.name, o.shop.city, o.slot_code, o.plan.code, o.gross_amount, o.paid_amount, o.refunded_amount, o.payment_status, o.payment_hold])
+            writer.writerow([o.id, o.shop.name, o.shop.city, o.slot_code, o.plan.code, o.gross_amount, o.paid_amount, o.refunded_amount, o.payment_status, o.aging_bucket, o.payment_hold])
     elif export_type == 'expenses':
         writer.writerow(['id', 'category', 'city', 'amount', 'expense_date', 'vendor', 'notes'])
         for e in Expense.objects.order_by('-expense_date')[:2000]:
@@ -1893,6 +2017,10 @@ def admin_export_csv_view(request, export_type):
         writer.writerow(['prefix', 'start_num', 'end_num', 'city', 'total_cogs'])
         for b in SlotBatchCost.objects.order_by('-created_at')[:1000]:
             writer.writerow([b.prefix, b.start_num, b.end_num, b.city, b.total_cost])
+    elif export_type == 'qr-scans':
+        writer.writerow(['id', 'slot_code', 'shop', 'qr_kind', 'is_bot', 'is_unique_window', 'scanned_at'])
+        for ev in QRScanEvent.objects.select_related('shop').order_by('-scanned_at')[:2000]:
+            writer.writerow([ev.id, ev.slot_code, ev.shop.name if ev.shop else '', ev.qr_kind, ev.is_bot, ev.is_unique_window, ev.scanned_at.isoformat()])
     else:
         return Response({'detail': 'Invalid export type.'}, status=status.HTTP_400_BAD_REQUEST)
 

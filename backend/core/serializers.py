@@ -12,6 +12,7 @@ from .models import (
     PaymentTransaction,
     ProductItem,
     ProductPlan,
+    QRScanEvent,
     RefundRecord,
     SalesOrder,
     SalesmanPayout,
@@ -123,6 +124,25 @@ class OrderLineItemSerializer(serializers.ModelSerializer):
             'discount_inr',
             'line_revenue',
             'line_cogs',
+        ]
+
+
+class QRScanEventSerializer(serializers.ModelSerializer):
+    shop_name = serializers.CharField(source='shop.name', read_only=True, default='')
+    shop_city = serializers.CharField(source='shop.city', read_only=True, default='')
+
+    class Meta:
+        model = QRScanEvent
+        fields = [
+            'id',
+            'slot_code',
+            'shop',
+            'shop_name',
+            'shop_city',
+            'qr_kind',
+            'scanned_at',
+            'is_bot',
+            'is_unique_window',
         ]
 
 
@@ -266,6 +286,8 @@ class SalesOrderSerializer(serializers.ModelSerializer):
     plan_name = serializers.CharField(source='plan.name', read_only=True)
     net_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     balance_due = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    age_days = serializers.IntegerField(read_only=True)
+    aging_bucket = serializers.CharField(read_only=True)
     transactions = PaymentTransactionSerializer(many=True, read_only=True)
     refunds = RefundRecordSerializer(many=True, read_only=True)
     items = OrderLineItemSerializer(many=True, read_only=True)
@@ -289,6 +311,8 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             'paid_amount',
             'refunded_amount',
             'balance_due',
+            'age_days',
+            'aging_bucket',
             'commission_earned',
             'payment_status',
             'payment_hold',
