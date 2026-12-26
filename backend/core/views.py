@@ -247,8 +247,8 @@ def _ist_period_bounds(period: str, start_str: str = '', end_str: str = ''):
         start_d = today_ist.replace(day=1)
         end_d = today_ist
 
-    start_dt = datetime.combine(start_d, time.min, tzinfo=IST) if start_d else None
-    end_dt = datetime.combine(end_d, time.max, tzinfo=IST) if end_d else None
+    start_dt = timezone.make_aware(datetime.combine(start_d, time.min), IST) if start_d else None
+    end_dt = timezone.make_aware(datetime.combine(end_d, time.max), IST) if end_d else None
     return period, start_d, end_d, start_dt, end_dt
 
 
@@ -1085,7 +1085,11 @@ def admin_dashboard_summary_view(request):
 
     slots_qs = CardSlot.objects.select_related('shop', 'shop__owner')
     total_slots = slots_qs.count()
-    claimed_codes = {s.card_slot.code.lower() for s in claimed_shops if s.card_slot}
+    claimed_codes = {
+        s.card_slot.code.lower()
+        for s in claimed_shops
+        if getattr(s, 'card_slot', None) and getattr(s.card_slot, 'code', None)
+    }
     reserved_slots = slots_qs.filter(is_assigned=True).count()
     unclaimed_slots = max(0, total_slots - len(claimed_codes))
 
@@ -1096,42 +1100,53 @@ def admin_dashboard_summary_view(request):
 
     try:
         payouts_due = sum(
-            max(Decimal('0'), (p.earned_commission or Decimal('0')) - (p.paid_amount or Decimal('0')))
-            for p in SalesmanPayout.objects.exclude(status=SalesmanPayout.Status.PAID)
+            (
+                max(Decimal('0'), (p.earned_commission or Decimal('0')) - (p.paid_amount or Decimal('0')))
+                for p in SalesmanPayout.objects.exclude(status=SalesmanPayout.Status.PAID)
+            ),
+            Decimal('0'),
         )
     except Exception:
         payouts_due = Decimal('0')
 
-    starter_count = sum(1 for s in claimed_shops if s.plan_tier == 'starter')
-    growth_count = sum(1 for s in claimed_shops if s.plan_tier == 'growth')
+    starter_count = sum(1 for s in claimed_shops if getattr(s, 'plan_tier', None) == 'starter')
+    growth_count = sum(1 for s in claimed_shops if getattr(s, 'plan_tier', None) == 'growth')
 
     today_ist = timezone.now().astimezone(IST).date()
     days_window = 1 if period_param == 'today' else (30 if period_param == '30d' else 7)
     taps_series = []
     for offset in range(days_window - 1, -1, -1):
         day = today_ist - timedelta(days=offset)
-        day_start = datetime.combine(day, time.min, tzinfo=IST)
-        day_end = datetime.combine(day, time.max, tzinfo=IST)
-        ev_qs = QRScanEvent.objects.filter(is_bot=False, scanned_at__range=(day_start, day_end))
-        if city:
-            ev_qs = ev_qs.filter(shop__city__iexact=city)
+        day_start = timezone.make_aware(datetime.combine(day, time.min), IST)
+        day_end = timezone.make_aware(datetime.combine(day, time.max), IST)
+        try:
+            ev_qs = QRScanEvent.objects.filter(is_bot=False, scanned_at__range=(day_start, day_end))
+            if city:
+                ev_qs = ev_qs.filter(shop__city__iexact=city)
+            total_taps = ev_qs.count()
+            review_clicks = ev_qs.filter(qr_kind=QRScanEvent.QRKind.REVIEW).count()
+        except Exception:
+            total_taps = 0
+            review_clicks = 0
         taps_series.append({
             'date': day.isoformat(),
             'label': day.strftime('%d %b'),
-            'total_taps': ev_qs.count(),
-            'review_clicks': ev_qs.filter(qr_kind=QRScanEvent.QRKind.REVIEW).count(),
+            'total_taps': total_taps,
+            'review_clicks': review_clicks,
         })
 
-    logs = [
-        {
-            'id': log.id,
-            'actor': log.actor.username if log.actor else 'system',
-            'action': log.action,
-            'target': f'{log.target_type}:{log.target_id}',
-            'created_at': log.created_at.isoformat(),
-        }
-        for log in AuditLog.objects.select_related('actor').order_by('-created_at')[:8]
-    ]
+    logs = []
+    try:
+        for log in AuditLog.objects.select_related('actor').order_by('-created_at')[:8]:
+            logs.append({
+                'id': log.id,
+                'actor': log.actor.username if log.actor else 'system',
+                'action': log.action,
+                'target': f'{log.target_type}:{log.target_id}',
+                'created_at': log.created_at.isoformat() if log.created_at else None,
+            })
+    except Exception:
+        logger.exception('admin_dashboard_summary_view audit log fallback')
 
     return Response({
         'period': period_param,
@@ -1143,7 +1158,7 @@ def admin_dashboard_summary_view(request):
             'total_slots': total_slots,
             'dual_qrs': total_slots * 2,
             'low_stock_items': low_stock_items,
-            'payouts_due_inr': str(payouts_due.quantize(Decimal('0.01'))),
+            'payouts_due_inr': str(Decimal(payouts_due).quantize(Decimal('0.01'))),
         },
         'plan_distribution': {'starter': starter_count, 'growth': growth_count},
         'slot_distribution': {
@@ -1493,9 +1508,9 @@ def admin_qr_scans_view(request):
     only_zero = str(request.query_params.get('zero_only') or 'false').lower() == 'true'
     now_ist = timezone.now().astimezone(IST)
     today_ist = now_ist.date()
-    today_start = datetime.combine(today_ist, time.min, tzinfo=IST)
-    week_start = datetime.combine(today_ist - timedelta(days=today_ist.weekday()), time.min, tzinfo=IST)
-    month_start = datetime.combine(today_ist.replace(day=1), time.min, tzinfo=IST)
+    today_start = timezone.make_aware(datetime.combine(today_ist, time.min), IST)
+    week_start = timezone.make_aware(datetime.combine(today_ist - timedelta(days=today_ist.weekday()), time.min), IST)
+    month_start = timezone.make_aware(datetime.combine(today_ist.replace(day=1), time.min), IST)
 
     qs = QRScanEvent.objects.select_related('shop')
     if not include_bots:
