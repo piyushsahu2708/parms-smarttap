@@ -803,22 +803,51 @@ def public_hub(request, code):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
     TapEvent.objects.create(shop=shop, event_type='hub_view')
     _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.SOCIAL)
+
+    google_review_url = shop.google_review_url or ''
+    website_url = getattr(shop, 'website_url', '') or ''
+    whatsapp_number = shop.whatsapp_number or ''
+    upi_link = getattr(shop, 'upi_link', '') or ''
+    instagram_url = getattr(shop, 'instagram_url', '') or ''
+    linkedin_url = getattr(shop, 'linkedin_url', '') or ''
+    youtube_url = getattr(shop, 'youtube_url', '') or ''
+    facebook_url = getattr(shop, 'facebook_url', '') or ''
+    x_url = getattr(shop, 'x_url', '') or getattr(shop, 'twitter_url', '') or ''
     maps_value = getattr(shop, 'maps_url', '') or ''
+
+    hub_links = [
+        {'key': 'google_review', 'label': 'Google Review', 'url': google_review_url, 'priority': 1},
+        {'key': 'website', 'label': 'Website', 'url': website_url, 'priority': 2},
+        {'key': 'whatsapp', 'label': 'WhatsApp', 'url': whatsapp_number, 'priority': 3},
+        {'key': 'upi', 'label': 'UPI Payment', 'url': upi_link, 'priority': 4},
+        {'key': 'instagram', 'label': 'Instagram', 'url': instagram_url, 'priority': 5},
+        {'key': 'linkedin', 'label': 'LinkedIn', 'url': linkedin_url, 'priority': 6},
+        {'key': 'youtube', 'label': 'YouTube', 'url': youtube_url, 'priority': 7},
+        {'key': 'facebook', 'label': 'Facebook', 'url': facebook_url, 'priority': 8},
+        {'key': 'x', 'label': 'X (Twitter)', 'url': x_url, 'priority': 9},
+        {'key': 'maps', 'label': 'Google Maps', 'url': maps_value, 'priority': 10},
+    ]
+
     return Response({
         'card_code': slot.code,
         'name': shop.name,
         'city': shop.city,
         'category': shop.business_category,
         'business_category': shop.business_category,
-        'google_review_url': shop.google_review_url or '',
-        'whatsapp_number': shop.whatsapp_number or '',
-        'instagram_url': getattr(shop, 'instagram_url', '') or '',
-        'facebook_url': getattr(shop, 'facebook_url', '') or '',
+        'google_review_url': google_review_url,
+        'website_url': website_url,
+        'whatsapp_number': whatsapp_number,
+        'upi_link': upi_link,
+        'instagram_url': instagram_url,
+        'linkedin_url': linkedin_url,
+        'youtube_url': youtube_url,
+        'facebook_url': facebook_url,
+        'x_url': x_url,
         'maps_url': maps_value,
         'google_maps_url': maps_value,
-        'upi_link': getattr(shop, 'upi_link', '') or '',
         'offer_banner': getattr(shop, 'offer_banner', '') or '',
         'show_parms_branding': getattr(shop, 'show_parms_branding', True),
+        'links': [item for item in hub_links if item['url']],
         'status': shop.status,
         'claimable': False,
     })
@@ -929,11 +958,13 @@ def owner_shop_view(request):
         request.user.email = new_email
         request.user.save(update_fields=['email'])
 
+    shop_fields = _shop_field_names()
     allowed_fields = {
         'name', 'phone', 'city', 'business_category', 'whatsapp_number',
-        'instagram_url', 'facebook_url', 'maps_url', 'upi_link', 'offer_banner', 'show_parms_branding',
+        'website_url', 'instagram_url', 'linkedin_url', 'youtube_url',
+        'facebook_url', 'x_url', 'maps_url', 'upi_link', 'offer_banner', 'show_parms_branding',
     }
-    payload = {k: v for k, v in request.data.items() if k in allowed_fields}
+    payload = {k: v for k, v in request.data.items() if k in allowed_fields and k in shop_fields}
     serializer = ShopSerializer(shop, data=payload, partial=True)
     serializer.is_valid(raise_exception=True)
     serializer.save()
@@ -1001,8 +1032,12 @@ def employee_onboard_shop(request):
     category = (request.data.get('business_category') or 'other').strip()
     google_review_url = (request.data.get('google_review_url') or '').strip()
     whatsapp_number = (request.data.get('whatsapp_number') or '').strip()
+    website_url = (request.data.get('website_url') or '').strip()
     instagram_url = (request.data.get('instagram_url') or '').strip()
+    linkedin_url = (request.data.get('linkedin_url') or '').strip()
+    youtube_url = (request.data.get('youtube_url') or '').strip()
     facebook_url = (request.data.get('facebook_url') or '').strip()
+    x_url = (request.data.get('x_url') or request.data.get('twitter_url') or '').strip()
     maps_url = (request.data.get('maps_url') or '').strip()
     upi_link = (request.data.get('upi_link') or '').strip()
 
@@ -1034,6 +1069,15 @@ def employee_onboard_shop(request):
         shop.facebook_url = facebook_url
         shop.maps_url = maps_url
         shop.upi_link = upi_link
+        shop_fields = _shop_field_names()
+        for field_name, val in (
+            ('website_url', website_url),
+            ('linkedin_url', linkedin_url),
+            ('youtube_url', youtube_url),
+            ('x_url', x_url),
+        ):
+            if field_name in shop_fields:
+                setattr(shop, field_name, val)
         shop.status = 'active'
         shop.review_url_locked = True
         shop.save()

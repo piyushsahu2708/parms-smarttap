@@ -59,26 +59,31 @@ class Migration(migrations.Migration):
                 ('is_active', models.BooleanField(default=True)),
             ],
         ),
-        migrations.CreateModel(
-            name='AdminRoleAssignment',
-            fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('role', models.CharField(choices=[('SUPER_ADMIN', 'Owner / Super Admin'), ('CO_ADMIN', 'Business Partner / Co-Admin'), ('FINANCE_ADMIN', 'Finance Admin'), ('SALES_STAFF', 'Sales Staff')], default='SALES_STAFF', max_length=20)),
-                ('is_active', models.BooleanField(default=True)),
-                ('role_version', models.PositiveIntegerField(default=1)),
-                ('can_view_finance', models.BooleanField(default=False)),
-                ('can_settle_payouts', models.BooleanField(default=False)),
-                ('can_manage_expenses', models.BooleanField(default=False)),
-                ('can_issue_refunds', models.BooleanField(default=False)),
-                ('can_delete_shops', models.BooleanField(default=False)),
-                ('can_export_csv', models.BooleanField(default=False)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('assigned_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='role_assignments', to=settings.AUTH_USER_MODEL)),
-                ('user', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='admin_role', to=settings.AUTH_USER_MODEL)),
+        migrations.SeparateDatabaseAndState(
+            database_operations=[],
+            state_operations=[
+                migrations.CreateModel(
+                    name='AdminRoleAssignment',
+                    fields=[
+                        ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                        ('role', models.CharField(choices=[('SUPER_ADMIN', 'Owner / Super Admin'), ('CO_ADMIN', 'Business Partner / Co-Admin'), ('FINANCE_ADMIN', 'Finance Admin'), ('SALES_STAFF', 'Sales Staff')], default='SALES_STAFF', max_length=20)),
+                        ('is_active', models.BooleanField(default=True)),
+                        ('role_version', models.PositiveIntegerField(default=1)),
+                        ('can_view_finance', models.BooleanField(default=False)),
+                        ('can_settle_payouts', models.BooleanField(default=False)),
+                        ('can_manage_expenses', models.BooleanField(default=False)),
+                        ('can_issue_refunds', models.BooleanField(default=False)),
+                        ('can_delete_shops', models.BooleanField(default=False)),
+                        ('can_export_csv', models.BooleanField(default=False)),
+                        ('updated_at', models.DateTimeField(auto_now=True)),
+                        ('assigned_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='role_assignments', to=settings.AUTH_USER_MODEL)),
+                        ('user', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='admin_role', to=settings.AUTH_USER_MODEL)),
+                    ],
+                    options={
+                        'ordering': ['id'],
+                    },
+                ),
             ],
-            options={
-                'ordering': ['id'],
-            },
         ),
         migrations.CreateModel(
             name='SalesmanPayout',
