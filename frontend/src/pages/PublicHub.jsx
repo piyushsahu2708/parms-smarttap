@@ -11,7 +11,6 @@ import {
   Globe,
   Home,
   Link2,
-  Linkedin,
   Lock,
   LogOut,
   MapPin,
@@ -22,13 +21,14 @@ import {
   Save,
   Send,
   Settings,
+  Share2,
   ShieldCheck,
   Sparkles,
   Star,
   TrendingUp,
+  Video,
   Wallet,
   X,
-  Youtube,
   Zap,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -213,7 +213,7 @@ export default function OwnerDashboard() {
   const reviewLocked = shop?.review_url_locked !== false;
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : '[https://parms-smarttap.vercel.app](https://parms-smarttap.vercel.app)';
+    typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '');
   const publicHubUrl = hasAssignedSlot
     ? shop?.public_hub_url || `${origin}/s/${rawSlotCode}`
@@ -222,7 +222,7 @@ export default function OwnerDashboard() {
     ? shop?.review_redirect_url || `${apiBase}/hub/${rawSlotCode}/review/`
     : '';
   const hubQrImageUrl = hasAssignedSlot
-    ? `[https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=12&data=$](https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=12&data=$){encodeURIComponent(
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=12&data=${encodeURIComponent(
         publicHubUrl
       )}`
     : '';
@@ -679,7 +679,6 @@ export default function OwnerDashboard() {
                 </p>
               </div>
 
-              {/* 1. Google Review URL */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-medium text-[#F2D16B]">
@@ -702,7 +701,7 @@ export default function OwnerDashboard() {
                   type="url"
                   value={form.google_review_url}
                   readOnly={reviewLocked}
-                  placeholder="[https://g.page/r/](https://g.page/r/)..."
+                  placeholder="https://g.page/r/..."
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17]/80 px-3 py-2.5 text-sm text-slate-300 focus:outline-none"
                 />
                 <p className="text-[11px] text-slate-400">
@@ -710,7 +709,6 @@ export default function OwnerDashboard() {
                 </p>
               </div>
 
-              {/* 2. Website URL */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-cyan-300">
                   <Globe className="h-3.5 w-3.5" /> 2. Website URL
@@ -719,12 +717,11 @@ export default function OwnerDashboard() {
                   type="url"
                   value={form.website_url}
                   onChange={handleField('website_url')}
-                  placeholder="[https://yourbusiness.com](https://yourbusiness.com)"
+                  placeholder="https://yourbusiness.com"
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </label>
 
-              {/* 3. WhatsApp */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
                   <MessageCircle className="h-3.5 w-3.5" /> 3. WhatsApp Business Number
@@ -738,7 +735,6 @@ export default function OwnerDashboard() {
                 />
               </label>
 
-              {/* 4. UPI */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-sky-400">
                   <Wallet className="h-3.5 w-3.5" /> 4. UPI Payment Link
@@ -752,7 +748,6 @@ export default function OwnerDashboard() {
                 />
               </label>
 
-              {/* 5. Instagram */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-pink-400">
                   <Camera className="h-3.5 w-3.5" /> 5. Instagram Profile
@@ -761,40 +756,37 @@ export default function OwnerDashboard() {
                   type="url"
                   value={form.instagram_url}
                   onChange={handleField('instagram_url')}
-                  placeholder="[https://instagram.com/yourshop](https://instagram.com/yourshop)"
+                  placeholder="https://instagram.com/yourshop"
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </label>
 
-              {/* 6. LinkedIn */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-blue-400">
-                  <Linkedin className="h-3.5 w-3.5" /> 6. LinkedIn Profile
+                  <Share2 className="h-3.5 w-3.5" /> 6. LinkedIn Profile
                 </span>
                 <input
                   type="url"
                   value={form.linkedin_url}
                   onChange={handleField('linkedin_url')}
-                  placeholder="[https://linkedin.com/company/yourshop](https://linkedin.com/company/yourshop)"
+                  placeholder="https://linkedin.com/company/yourshop"
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </label>
 
-              {/* 7. YouTube */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-red-400">
-                  <Youtube className="h-3.5 w-3.5" /> 7. YouTube Channel
+                  <Video className="h-3.5 w-3.5" /> 7. YouTube Channel
                 </span>
                 <input
                   type="url"
                   value={form.youtube_url}
                   onChange={handleField('youtube_url')}
-                  placeholder="[https://youtube.com/@yourshop](https://youtube.com/@yourshop)"
+                  placeholder="https://youtube.com/@yourshop"
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </label>
 
-              {/* 8. Facebook */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-indigo-300">
                   <Globe className="h-3.5 w-3.5" /> 8. Facebook Page
@@ -803,12 +795,11 @@ export default function OwnerDashboard() {
                   type="url"
                   value={form.facebook_url}
                   onChange={handleField('facebook_url')}
-                  placeholder="[https://facebook.com/yourshop](https://facebook.com/yourshop)"
+                  placeholder="https://facebook.com/yourshop"
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </label>
 
-              {/* 9. X (Twitter) */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
                   <ExternalLink className="h-3.5 w-3.5" /> 9. X (Twitter) Profile
@@ -817,12 +808,11 @@ export default function OwnerDashboard() {
                   type="url"
                   value={form.x_url}
                   onChange={handleField('x_url')}
-                  placeholder="[https://x.com/yourshop](https://x.com/yourshop)"
+                  placeholder="https://x.com/yourshop"
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </label>
 
-              {/* 10. Google Maps */}
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-rose-400">
                   <MapPin className="h-3.5 w-3.5" /> 10. Google Maps Location
@@ -831,7 +821,7 @@ export default function OwnerDashboard() {
                   type="url"
                   value={form.maps_url}
                   onChange={handleField('maps_url')}
-                  placeholder="[https://maps.app.goo.gl/](https://maps.app.goo.gl/)..."
+                  placeholder="https://maps.app.goo.gl/..."
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </label>
@@ -1060,7 +1050,7 @@ export default function OwnerDashboard() {
               required
               value={reviewReqUrl}
               onChange={(e) => setReviewReqUrl(e.target.value)}
-              placeholder="[https://g.page/r/](https://g.page/r/)..."
+              placeholder="https://g.page/r/..."
               className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
             <textarea
