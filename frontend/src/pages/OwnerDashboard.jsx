@@ -8,8 +8,10 @@ import {
   Crown,
   Download,
   ExternalLink,
+  Globe,
   Home,
   Link2,
+  Linkedin,
   Lock,
   LogOut,
   MapPin,
@@ -26,6 +28,7 @@ import {
   TrendingUp,
   Wallet,
   X,
+  Youtube,
   Zap,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -83,11 +86,15 @@ export default function OwnerDashboard() {
     plan_tier: 'starter',
     offer_banner: '',
     google_review_url: '',
+    website_url: '',
     whatsapp_number: '',
-    instagram_url: '',
-    facebook_url: '',
-    maps_url: '',
     upi_link: '',
+    instagram_url: '',
+    linkedin_url: '',
+    youtube_url: '',
+    facebook_url: '',
+    x_url: '',
+    maps_url: '',
     show_parms_branding: true,
   });
 
@@ -102,11 +109,15 @@ export default function OwnerDashboard() {
       plan_tier: data?.plan_tier || 'starter',
       offer_banner: data?.offer_banner || '',
       google_review_url: data?.google_review_url || '',
+      website_url: data?.website_url || '',
       whatsapp_number: data?.whatsapp_number || '',
-      instagram_url: data?.instagram_url || '',
-      facebook_url: data?.facebook_url || '',
-      maps_url: data?.maps_url || data?.google_maps_url || '',
       upi_link: data?.upi_link || '',
+      instagram_url: data?.instagram_url || '',
+      linkedin_url: data?.linkedin_url || '',
+      youtube_url: data?.youtube_url || '',
+      facebook_url: data?.facebook_url || '',
+      x_url: data?.x_url || data?.twitter_url || '',
+      maps_url: data?.maps_url || data?.google_maps_url || '',
       show_parms_branding: data?.show_parms_branding !== false,
     });
   };
@@ -203,7 +214,7 @@ export default function OwnerDashboard() {
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
-  const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
+  const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '');
   const publicHubUrl = hasAssignedSlot
     ? shop?.public_hub_url || `${origin}/s/${rawSlotCode}`
     : '';
@@ -471,7 +482,7 @@ export default function OwnerDashboard() {
             <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-emerald-300 flex items-center gap-1.5">
-                  <TrendingUp className="h-4 w-4" /> Live Activity & Stand Status
+                  <TrendingUp className="h-4 w-4" /> Live Activity &amp; Stand Status
                 </h2>
                 <span className="text-[11px] text-slate-400">{conversionRate}% CTR</span>
               </div>
@@ -480,7 +491,7 @@ export default function OwnerDashboard() {
                 <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3">
                   <div className="text-[11px] text-slate-400">Hub Taps</div>
                   <div className="mt-1 text-2xl font-extrabold text-white">{hubViews}</div>
-                  <div className="mt-1 text-[11px] text-emerald-400">Live NFC & QR</div>
+                  <div className="mt-1 text-[11px] text-emerald-400">Live NFC &amp; QR</div>
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3">
                   <div className="text-[11px] text-slate-400">Google Reviews</div>
@@ -594,7 +605,7 @@ export default function OwnerDashboard() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h2 className="flex items-center gap-2 text-base font-bold text-white">
-                        <Nfc className="h-4 w-4 text-teal-300" /> QR Code & NFC Write Prep
+                        <Nfc className="h-4 w-4 text-teal-300" /> QR Code &amp; NFC Write Prep
                       </h2>
                       <p className="text-xs text-slate-400 mt-0.5">
                         {form.name || 'Shop'} · Slot {rawSlotCode}
@@ -663,13 +674,15 @@ export default function OwnerDashboard() {
             >
               <div>
                 <h1 className="text-lg font-bold text-white">Instant Link Management</h1>
-                <p className="text-xs text-slate-400">Updates live on your stand immediately.</p>
+                <p className="text-xs text-slate-400">
+                  Updates live on your stand immediately (priority order).
+                </p>
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-medium text-[#F2D16B]">
-                    <Star className="h-3.5 w-3.5" /> Google Review URL
+                    <Star className="h-3.5 w-3.5" /> 1. Google Review URL
                   </span>
                   <button
                     type="button"
@@ -697,8 +710,21 @@ export default function OwnerDashboard() {
               </div>
 
               <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-cyan-300">
+                  <Globe className="h-3.5 w-3.5" /> 2. Website URL
+                </span>
+                <input
+                  type="url"
+                  value={form.website_url}
+                  onChange={handleField('website_url')}
+                  placeholder="https://yourbusiness.com"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                  <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Business Number
+                  <MessageCircle className="h-3.5 w-3.5" /> 3. WhatsApp Business Number
                 </span>
                 <input
                   type="text"
@@ -710,8 +736,21 @@ export default function OwnerDashboard() {
               </label>
 
               <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-sky-400">
+                  <Wallet className="h-3.5 w-3.5" /> 4. UPI Payment Link
+                </span>
+                <input
+                  type="text"
+                  value={form.upi_link}
+                  onChange={handleField('upi_link')}
+                  placeholder="upi://pay?pa=shop@okaxis&pn=Shop"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-pink-400">
-                  <Camera className="h-3.5 w-3.5" /> Instagram Profile
+                  <Camera className="h-3.5 w-3.5" /> 5. Instagram Profile
                 </span>
                 <input
                   type="url"
@@ -723,27 +762,66 @@ export default function OwnerDashboard() {
               </label>
 
               <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-blue-400">
+                  <Linkedin className="h-3.5 w-3.5" /> 6. LinkedIn Profile
+                </span>
+                <input
+                  type="url"
+                  value={form.linkedin_url}
+                  onChange={handleField('linkedin_url')}
+                  placeholder="https://linkedin.com/company/yourshop"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-red-400">
+                  <Youtube className="h-3.5 w-3.5" /> 7. YouTube Channel
+                </span>
+                <input
+                  type="url"
+                  value={form.youtube_url}
+                  onChange={handleField('youtube_url')}
+                  placeholder="https://youtube.com/@yourshop"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-indigo-300">
+                  <Globe className="h-3.5 w-3.5" /> 8. Facebook Page
+                </span>
+                <input
+                  type="url"
+                  value={form.facebook_url}
+                  onChange={handleField('facebook_url')}
+                  placeholder="https://facebook.com/yourshop"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                  <ExternalLink className="h-3.5 w-3.5" /> 9. X (Twitter) Profile
+                </span>
+                <input
+                  type="url"
+                  value={form.x_url}
+                  onChange={handleField('x_url')}
+                  placeholder="https://x.com/yourshop"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-rose-400">
-                  <MapPin className="h-3.5 w-3.5" /> Google Maps Location
+                  <MapPin className="h-3.5 w-3.5" /> 10. Google Maps Location
                 </span>
                 <input
                   type="url"
                   value={form.maps_url}
                   onChange={handleField('maps_url')}
                   placeholder="https://maps.app.goo.gl/..."
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-sky-400">
-                  <Wallet className="h-3.5 w-3.5" /> UPI Payment Link
-                </span>
-                <input
-                  type="text"
-                  value={form.upi_link}
-                  onChange={handleField('upi_link')}
-                  placeholder="upi://pay?pa=shop@okaxis&pn=Shop"
                   className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                 />
               </label>
@@ -786,8 +864,8 @@ export default function OwnerDashboard() {
           <div className="space-y-4">
             <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-4">
               <div>
-                <h1 className="text-lg font-bold text-white">Insights & Engagement</h1>
-                <p className="text-xs text-slate-400">Real-time hub taps & review redirects</p>
+                <h1 className="text-lg font-bold text-white">Insights &amp; Engagement</h1>
+                <p className="text-xs text-slate-400">Real-time hub taps &amp; review redirects</p>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
@@ -839,7 +917,7 @@ export default function OwnerDashboard() {
             onSubmit={handleSave}
             className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3.5"
           >
-            <h1 className="text-lg font-bold text-white">Shop & Plan Settings</h1>
+            <h1 className="text-lg font-bold text-white">Shop &amp; Plan Settings</h1>
 
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1">

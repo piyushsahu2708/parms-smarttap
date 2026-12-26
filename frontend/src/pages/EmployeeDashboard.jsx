@@ -18,6 +18,27 @@ function formatInr(val) {
   return `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 }
 
+const INITIAL_ONBOARD_FORM = {
+  card_code: '',
+  shop_name: '',
+  owner_username: '',
+  owner_email: '',
+  owner_password: '',
+  phone: '',
+  city: 'Pune',
+  business_category: 'other',
+  google_review_url: '',
+  website_url: '',
+  whatsapp_number: '',
+  upi_link: '',
+  instagram_url: '',
+  linkedin_url: '',
+  youtube_url: '',
+  facebook_url: '',
+  x_url: '',
+  maps_url: '',
+};
+
 export default function EmployeeDashboard() {
   const navigate = useNavigate();
   const [slots, setSlots] = useState([]);
@@ -27,22 +48,7 @@ export default function EmployeeDashboard() {
   const [errMsg, setErrMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const [form, setForm] = useState({
-    card_code: '',
-    shop_name: '',
-    owner_username: '',
-    owner_email: '',
-    owner_password: '',
-    phone: '',
-    city: 'Pune',
-    business_category: 'other',
-    google_review_url: '',
-    whatsapp_number: '',
-    instagram_url: '',
-    facebook_url: '',
-    maps_url: '',
-    upi_link: '',
-  });
+  const [form, setForm] = useState(INITIAL_ONBOARD_FORM);
   const [quotaReq, setQuotaReq] = useState({ quantity: 25, city: 'Pune', reason: '' });
 
   const loadData = async () => {
@@ -78,22 +84,7 @@ export default function EmployeeDashboard() {
     try {
       const res = await api.post(resolvePath('/employee/onboard/'), form, { headers: getAuthHeaders() });
       setMsg(`Shop "${res.data.name}" onboarded on slot ${res.data.card_code} (2 QRs active).`);
-      setForm({
-        card_code: '',
-        shop_name: '',
-        owner_username: '',
-        owner_email: '',
-        owner_password: '',
-        phone: '',
-        city: 'Pune',
-        business_category: 'other',
-        google_review_url: '',
-        whatsapp_number: '',
-        instagram_url: '',
-        facebook_url: '',
-        maps_url: '',
-        upi_link: '',
-      });
+      setForm(INITIAL_ONBOARD_FORM);
       await loadData();
     } catch (err) {
       setErrMsg(err?.response?.data?.detail || 'Onboarding failed.');
@@ -174,7 +165,7 @@ export default function EmployeeDashboard() {
 
         <form onSubmit={handleOnboard} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
           <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
-            <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot & Initial Links
+            <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot &amp; Initial Links
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <select
@@ -225,33 +216,105 @@ export default function EmployeeDashboard() {
             />
             <input
               type="text"
-              placeholder="WhatsApp number"
-              value={form.whatsapp_number}
-              onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })}
+              placeholder="Phone"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
             <input
-              type="url"
-              placeholder="Instagram URL"
-              value={form.instagram_url}
-              onChange={(e) => setForm({ ...form, instagram_url: e.target.value })}
+              type="text"
+              placeholder="City"
+              value={form.city}
+              onChange={(e) => setForm({ ...form, city: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
             <input
-              type="url"
-              placeholder="Google Maps URL"
-              value={form.maps_url}
-              onChange={(e) => setForm({ ...form, maps_url: e.target.value })}
+              type="text"
+              placeholder="Business category"
+              value={form.business_category}
+              onChange={(e) => setForm({ ...form, business_category: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
           </div>
-          <input
-            type="url"
-            placeholder="Google Review URL (https://...)"
-            value={form.google_review_url}
-            onChange={(e) => setForm({ ...form, google_review_url: e.target.value })}
-            className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
-          />
+
+          <div className="space-y-2 pt-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Hub Links (Priority Order)
+            </p>
+            <input
+              type="url"
+              placeholder="1. Google Review URL (https://...)"
+              value={form.google_review_url}
+              onChange={(e) => setForm({ ...form, google_review_url: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="url"
+                placeholder="2. Website URL (https://...)"
+                value={form.website_url}
+                onChange={(e) => setForm({ ...form, website_url: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                placeholder="3. WhatsApp number"
+                value={form.whatsapp_number}
+                onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                placeholder="4. UPI Payment Link (upi://pay?...)"
+                value={form.upi_link}
+                onChange={(e) => setForm({ ...form, upi_link: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="url"
+                placeholder="5. Instagram URL"
+                value={form.instagram_url}
+                onChange={(e) => setForm({ ...form, instagram_url: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="url"
+                placeholder="6. LinkedIn URL"
+                value={form.linkedin_url}
+                onChange={(e) => setForm({ ...form, linkedin_url: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="url"
+                placeholder="7. YouTube URL"
+                value={form.youtube_url}
+                onChange={(e) => setForm({ ...form, youtube_url: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="url"
+                placeholder="8. Facebook URL"
+                value={form.facebook_url}
+                onChange={(e) => setForm({ ...form, facebook_url: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="url"
+                placeholder="9. X (Twitter) URL"
+                value={form.x_url}
+                onChange={(e) => setForm({ ...form, x_url: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <input
+              type="url"
+              placeholder="10. Google Maps URL"
+              value={form.maps_url}
+              onChange={(e) => setForm({ ...form, maps_url: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+            />
+          </div>
+
           <button
             disabled={busy}
             className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 disabled:opacity-60"
