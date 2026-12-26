@@ -46,12 +46,11 @@ function normalizeHttpUrl(url) {
 function extractInstaHandle(rawVal) {
   const raw = String(rawVal || '').trim();
   if (!raw) return '';
-  const cleaned = raw
+  return raw
     .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
     .replace(/^@/, '')
     .split(/[/?#]/)[0]
     .trim();
-  return cleaned;
 }
 
 function normalizeWhatsAppUrl(number, shopName) {
@@ -61,10 +60,26 @@ function normalizeWhatsAppUrl(number, shopName) {
   return `https://wa.me/${digits}?text=${text}`;
 }
 
+function parseUpiFromLink(upiLink) {
+  const raw = String(upiLink || '').trim();
+  if (!/^upi:\/\//i.test(raw)) return '';
+  try {
+    const query = raw.split('?')[1] || '';
+    const params = new URLSearchParams(query);
+    return (params.get('pa') || '').trim();
+  } catch {
+    return '';
+  }
+}
+
 function buildUpiUrl({ upiLink, upiId, payeeName, amount }) {
   const direct = String(upiLink || '').trim();
   if (/^upi:\/\//i.test(direct)) {
     if (!amount || Number(amount) <= 0) return direct;
+    const hasAm = /[?&]am=/i.test(direct);
+    if (hasAm) {
+      return direct.replace(/([?&]am=)[^&]*/i, `$1${encodeURIComponent(String(Number(amount)))}`);
+    }
     const sep = direct.includes('?') ? '&' : '?';
     return `${direct}${sep}am=${encodeURIComponent(String(Number(amount)))}&cu=INR`;
   }
@@ -165,7 +180,7 @@ export default function PublicHub() {
       else if (!shop) setLoading(true);
       setError('');
 
-      const endpoint = resolveApiPath(`/hub/${encodeURIComponent(slug)}/`);
+      const endpoint = `${resolveApiPath(`/hub/${encodeURIComponent(slug)}/`)}?t=${Date.now()}`;
       let lastErr = null;
 
       for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -251,37 +266,30 @@ export default function PublicHub() {
     rawMapsUrl ||
     `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${shopName} ${city}`)}`;
 
+  const rawInstaUrl = normalizeHttpUrl(shop?.instagram_url || shop?.instagram);
   const instaHandle = extractInstaHandle(shop?.instagram_url || shop?.instagram);
-  const instaHref = instaHandle
-    ? `https://www.instagram.com/${encodeURIComponent(instaHandle)}/`
-    : 'https://www.instagram.com/';
+  const instaHref =
+    rawInstaUrl ||
+    (instaHandle
+      ? `https://www.instagram.com/${encodeURIComponent(instaHandle)}/`
+      : 'https://www.instagram.com/');
 
-  const isIos =
-    typeof navigator !== 'undefined' &&
-    /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-
-  const openExternalSmart = (e, webUrl, appSchemeUrl, missingMsg) => {
+  const openDirectLink = (e, url, fallbackMsg) => {
     e.preventDefault();
     setLinkNotice('');
-    if (!webUrl) {
-      if (missingMsg) setLinkNotice(missingMsg);
+    if (!url) {
+      if (fallbackMsg) setLinkNotice(fallbackMsg);
       return;
     }
-    if (isIos && appSchemeUrl) {
-      const timer = window.setTimeout(() => {
-        window.location.assign(webUrl);
-      }, 650);
-      const onVis = () => {
-        if (document.hidden) window.clearTimeout(timer);
-      };
-      document.addEventListener('visibilitychange', onVis, { once: true });
-      window.location.assign(appSchemeUrl);
-      return;
-    }
-    window.location.assign(webUrl);
+    window.location.assign(url);
   };
 
-  const upiId = shop?.upi_id || shop?.upi || 'parmsgroup@upi';
+  const upiId =
+    shop?.upi_id ||
+    shop?.upi ||
+    parseUpiFromLink(shop?.upi_link) ||
+    'parmsgroup@upi';
+
   const upiHref = buildUpiUrl({
     upiLink: shop?.upi_link,
     upiId,
@@ -641,15 +649,7 @@ export default function PublicHub() {
           {/* Google Maps */}
           <a
             href={mapsHref}
-            onClick={(e) =>
-              openExternalSmart(
-                e,
-                mapsHref,
-                rawMapsUrl
-                  ? `comgooglemaps://?url=${encodeURIComponent(rawMapsUrl)}`
-                  : `comgooglemaps://?q=${encodeURIComponent(`${shopName} ${city}`)}`
-              )
-            }
+            onClick={(e) => openDirectLink(e, mapsHref, 'Google Maps link not configured.')}
             className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-[#E5C158]"
           >
             <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -669,13 +669,7 @@ export default function PublicHub() {
           {/* Instagram */}
           <a
             href={instaHref}
-            onClick={(e) =>
-              openExternalSmart(
-                e,
-                instaHref,
-                instaHandle ? `instagram://user?username=${encodeURIComponent(instaHandle)}` : ''
-              )
-            }
+            onClick={(e) => openDirectLink(e, instaHref, 'Instagram link not configured.')}
             className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-pink-400/70"
           >
             <div className="flex min-w-0 flex-1 items-center gap-3">
