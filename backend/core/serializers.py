@@ -1,4 +1,4 @@
-from django.contrib.auth import get_user_model
+from django.contrib.auth import authenticate, get_user_model
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
@@ -456,45 +456,86 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
         token['approval_status'] = profile.approval_status
         return token
 
-    def validate(self, attrs):
-        identifier = (attrs.get(self.username_field) or '').strip()
-        password = attrs.get('password') or ''
-        matched_user = None
+    def _resolve_user(self, identifier: str, password: str):
+        clean_id = (identifier or '').strip()
+        if not clean_id:
+            return None
 
-        if '@' in identifier:
-            candidates = list(User.objects.filter(email__iexact=identifier).order_by('id'))
-            if candidates:
-                matched_user = next(
-                    (u for u in candidates if u.is_active and u.check_password(password)),
-                    None,
-                )
-                if matched_user is None:
-                    fallback = candidates[0]
-                    profile = get_or_build_profile(fallback)
-                    if profile.role == 'employee' and profile.approval_status != 'approved':
-                        raise serializers.ValidationError(
-                            {'detail': 'Your employee account is pending approval by Parms Admin.'}
-                        )
-                    if any(not u.is_active and u.check_password(password) for u in candidates):
-                        raise serializers.ValidationError(
-                            {'detail': 'Account is inactive or awaiting approval.'}
-                        )
-                    matched_user = fallback
-        else:
-            matched_user = User.objects.filter(username__iexact=identifier).first()
-            if matched_user:
-                profile = get_or_build_profile(matched_user)
+        if '@' in clean_id:
+            normalized_email = clean_id.lower()
+            candidates = list(
+                User.objects.filter(email__iexact=normalized_email).order_by('-is_active', 'id')
+            )
+            if not candidates:
+                return None
+
+            active_match = next(
+                (u for u in candidates if u.is_active and u.check_password(password)),
+                None,
+            )
+            if active_match is not None:
+                return active_match
+
+            inactive_match = next(
+                (u for u in candidates if not u.is_active and u.check_password(password)),
+                None,
+            )
+            if inactive_match is not None:
+                profile = get_or_build_profile(inactive_match)
                 if profile.role == 'employee' and profile.approval_status != 'approved':
                     raise serializers.ValidationError(
                         {'detail': 'Your employee account is pending approval by Parms Admin.'}
                     )
-                if not matched_user.is_active:
-                    raise serializers.ValidationError(
-                        {'detail': 'Account is inactive or awaiting approval.'}
-                    )
+                raise serializers.ValidationError(
+                    {'detail': 'Account is inactive or awaiting approval.'}
+                )
 
-        if matched_user:
-            attrs[self.username_field] = matched_user.get_username()
+            return candidates[0]
+
+        matched_user = User.objects.filter(username__iexact=clean_id).first()
+        if matched_user is not None:
+            profile = get_or_build_profile(matched_user)
+            if profile.role == 'employee' and profile.approval_status != 'approved':
+                raise serializers.ValidationError(
+                    {'detail': 'Your employee account is pending approval by Parms Admin.'}
+                )
+            if not matched_user.is_active:
+                raise serializers.ValidationError(
+                    {'detail': 'Account is inactive or awaiting approval.'}
+                )
+        return matched_user
+
+    def validate(self, attrs):
+        identifier = (attrs.get(self.username_field) or '').strip()
+        password = attrs.get('password') or ''
+        resolved_user = self._resolve_user(identifier, password)
+
+        if resolved_user is not None:
+            attrs[self.username_field] = resolved_user.get_username()
+        else:
+            attrs[self.username_field] = identifier
+
+        # Ensure case-insensitive username auth works even if a custom backend is strict
+        if resolved_user is not None and resolved_user.is_active:
+            auth_user = authenticate(
+                request=self.context.get('request'),
+                username=resolved_user.get_username(),
+                password=password,
+            )
+            if auth_user is None and resolved_user.check_password(password):
+                refresh = self.get_token(resolved_user)
+                self.user = resolved_user
+                profile = get_or_build_profile(resolved_user)
+                assignment = ensure_admin_role(resolved_user)
+                return {
+                    'refresh': str(refresh),
+                    'access': str(refresh.access_token),
+                    'role': profile.role,
+                    'admin_role': assignment.role if assignment else '',
+                    'role_version': assignment.role_version if assignment else 1,
+                    'approval_status': profile.approval_status,
+                    'username': resolved_user.username,
+                }
 
         data = super().validate(attrs)
         profile = get_or_build_profile(self.user)
