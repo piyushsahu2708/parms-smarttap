@@ -137,12 +137,30 @@ export default function Login() {
             required
             className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white"
           />
-          <button disabled={loading} className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16]">
+          <button disabled={loading} className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] disabled:opacity-60">
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
           <p className="text-center text-xs text-slate-400">
             <Link to="/forgot-password" className="text-[#D4A72C] underline">Forgot password?</Link>
           </p>
+
+          <div className="border-t border-slate-800 pt-4 space-y-2">
+            <p className="text-center text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              Create New Account
+            </p>
+            <Link
+              to="/register/owner"
+              className="flex w-full items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+            >
+              Business Owner Account
+            </Link>
+            <Link
+              to="/register/employee"
+              className="flex w-full items-center justify-center rounded-xl border border-[#0F4C9C]/50 bg-[#040b16] py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-800/70 transition"
+            >
+              Employee Account
+            </Link>
+          </div>
         </form>
       )}
     </div>
