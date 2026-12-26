@@ -214,7 +214,7 @@ export default function OwnerDashboard() {
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : '[https://parms-smarttap.vercel.app](https://parms-smarttap.vercel.app)';
-  const apiBase = (api?.defaults?.baseURL || '[http://127.0.0.1:8000/api').replace(/](http://127.0.0.1:8000/api').replace(/)\/$/, '');
+  const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '');
   const publicHubUrl = hasAssignedSlot
     ? shop?.public_hub_url || `${origin}/s/${rawSlotCode}`
     : '';

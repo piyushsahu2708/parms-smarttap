@@ -11,7 +11,6 @@ import {
   Globe,
   Home,
   Link2,
-  Linkedin,
   Lock,
   LogOut,
   MapPin,
@@ -22,13 +21,14 @@ import {
   Save,
   Send,
   Settings,
+  Share2,
   ShieldCheck,
   Sparkles,
   Star,
   TrendingUp,
+  Video,
   Wallet,
   X,
-  Youtube,
   Zap,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -763,7 +763,7 @@ export default function OwnerDashboard() {
 
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-blue-400">
-                  <Linkedin className="h-3.5 w-3.5" /> 6. LinkedIn Profile
+                  <Share2 className="h-3.5 w-3.5" /> 6. LinkedIn Profile
                 </span>
                 <input
                   type="url"
@@ -776,7 +776,7 @@ export default function OwnerDashboard() {
 
               <label className="block space-y-1">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-red-400">
-                  <Youtube className="h-3.5 w-3.5" /> 7. YouTube Channel
+                  <Video className="h-3.5 w-3.5" /> 7. YouTube Channel
                 </span>
                 <input
                   type="url"
