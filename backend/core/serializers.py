@@ -458,23 +458,43 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs):
         identifier = (attrs.get(self.username_field) or '').strip()
-        user = None
-        if '@' in identifier:
-            user = User.objects.filter(email__iexact=identifier).first()
-        else:
-            user = User.objects.filter(username__iexact=identifier).first()
+        password = attrs.get('password') or ''
+        matched_user = None
 
-        if user:
-            profile = get_or_build_profile(user)
-            if profile.role == 'employee' and profile.approval_status != 'approved':
-                raise serializers.ValidationError(
-                    {'detail': 'Your employee account is pending approval by Parms Admin.'}
+        if '@' in identifier:
+            candidates = list(User.objects.filter(email__iexact=identifier).order_by('id'))
+            if candidates:
+                matched_user = next(
+                    (u for u in candidates if u.is_active and u.check_password(password)),
+                    None,
                 )
-            if not user.is_active:
-                raise serializers.ValidationError(
-                    {'detail': 'Account is inactive or awaiting approval.'}
-                )
-            attrs[self.username_field] = user.username
+                if matched_user is None:
+                    fallback = candidates[0]
+                    profile = get_or_build_profile(fallback)
+                    if profile.role == 'employee' and profile.approval_status != 'approved':
+                        raise serializers.ValidationError(
+                            {'detail': 'Your employee account is pending approval by Parms Admin.'}
+                        )
+                    if any(not u.is_active and u.check_password(password) for u in candidates):
+                        raise serializers.ValidationError(
+                            {'detail': 'Account is inactive or awaiting approval.'}
+                        )
+                    matched_user = fallback
+        else:
+            matched_user = User.objects.filter(username__iexact=identifier).first()
+            if matched_user:
+                profile = get_or_build_profile(matched_user)
+                if profile.role == 'employee' and profile.approval_status != 'approved':
+                    raise serializers.ValidationError(
+                        {'detail': 'Your employee account is pending approval by Parms Admin.'}
+                    )
+                if not matched_user.is_active:
+                    raise serializers.ValidationError(
+                        {'detail': 'Account is inactive or awaiting approval.'}
+                    )
+
+        if matched_user:
+            attrs[self.username_field] = matched_user.get_username()
 
         data = super().validate(attrs)
         profile = get_or_build_profile(self.user)
