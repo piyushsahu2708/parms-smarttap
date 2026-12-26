@@ -25,6 +25,7 @@ urlpatterns = [
     path('employee/shops/', views.employee_shops_view, name='employee_shops'),
     path('employee/payouts/', views.employee_payouts_view, name='employee_payouts'),
     path('employee/requests/slots/', views.employee_request_slots_view, name='employee_request_slots'),
+    path('admin/dashboard/summary/', views.admin_dashboard_summary_view, name='admin_dashboard_summary'),
     path('admin/shops/', views.admin_shop_list, name='admin_shop_list'),
     path('admin/shops/pending/', views.admin_pending_shops, name='admin_pending_shops'),
     path('admin/slots/', views.admin_slot_list, name='admin_slot_list'),
@@ -57,5 +58,4 @@ urlpatterns = [
     path('admin/payouts/<int:payout_id>/settle/', views.admin_settle_payout_view, name='admin_settle_payout'),
     path('admin/finance/summary/', views.admin_finance_summary_view, name='admin_finance_summary'),
     path('admin/exports/<str:export_type>/', views.admin_export_csv_view, name='admin_export_csv'),
-    path('admin/dashboard/summary/', views.admin_dashboard_summary_view, name='admin_dashboard_summary'),
 ]

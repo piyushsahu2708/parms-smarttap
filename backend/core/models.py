@@ -5,7 +5,7 @@ from django.utils import timezone
 
 
 class CardSlot(models.Model):
-    code = models.CharField(max_length=20, unique=True)  # e.g., pt-001, pt-002
+    code = models.CharField(max_length=20, unique=True)
     is_assigned = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 

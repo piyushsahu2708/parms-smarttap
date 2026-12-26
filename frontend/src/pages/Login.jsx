@@ -14,10 +14,8 @@ export default function Login() {
   const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-
   const [checkingSession, setCheckingSession] = useState(() =>
     Boolean(localStorage.getItem('parms_access_token'))
   );
@@ -51,32 +49,23 @@ export default function Login() {
           navigate('/admin', { replace: true });
           return;
         }
-
         if (role === 'employee') {
           if (approval_status !== 'approved') {
             clearSession();
             setCheckingSession(false);
-            setError('Your employee account is pending approval by Parms Admin.');
+            setError('Your employee account is pending approval.');
             return;
           }
           localStorage.setItem('parms_role', 'employee');
           navigate('/employee', { replace: true });
           return;
         }
-
         localStorage.setItem('parms_role', 'owner');
         navigate('/app', { replace: true });
       } catch (err) {
-        const status = err?.response?.status;
-        if (status === 401) {
-          clearSession();
-          setCheckingSession(false);
-          setError('Session expired. Please sign in again.');
-          return;
-        }
         clearSession();
         setCheckingSession(false);
-        setError(err?.response?.data?.detail || `Session verification failed (HTTP ${status || 'network'}).`);
+        setError(err?.response?.data?.detail || 'Session verification failed.');
       }
     },
     [clearSession, navigate]
@@ -96,31 +85,22 @@ export default function Login() {
     setError('');
     setLoading(true);
     authHandledRef.current = false;
-
     try {
       const res = await api.post(resolveAuthPath('/token/'), {
         username: identifier.trim(),
         password,
       });
       const accessToken = res?.data?.access;
-      const refreshToken = res?.data?.refresh;
       if (!accessToken) {
-        setError('Login succeeded, but access token was missing.');
+        setError('Access token missing.');
         return;
       }
       localStorage.setItem('parms_access_token', accessToken);
-      if (refreshToken) localStorage.setItem('parms_refresh_token', refreshToken);
-      localStorage.removeItem('parms_role');
+      if (res?.data?.refresh) localStorage.setItem('parms_refresh_token', res.data.refresh);
       localStorage.removeItem('parms_role_version');
-      sessionStorage.removeItem('parms_admin_verified_token');
       await finishRouting(accessToken);
     } catch (err) {
-      const status = err?.response?.status;
-      const detail = err?.response?.data?.detail || err?.response?.data?.non_field_errors?.[0];
-      if (status === 404) setError('Auth endpoint not found (/api/token/).');
-      else if (status === 401 || status === 400) setError(detail || 'Invalid username/email or password.');
-      else if (!err?.response) setError('Cannot reach backend server. Check VITE_API_URL and CORS.');
-      else setError(detail || `Login failed (HTTP ${status}).`);
+      setError(err?.response?.data?.detail || 'Invalid username/email or password.');
     } finally {
       setLoading(false);
     }
@@ -130,33 +110,39 @@ export default function Login() {
     <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
       <SplashBurst oncePerSession={true} onDone={handleSplashDone} />
       {checkingSession ? (
-        <div className="flex flex-col items-center gap-3 text-center">
+        <div className="flex flex-col items-center gap-3">
           <ParmsLogoMark className="h-14 w-14 opacity-90" />
           <span className="text-xs tracking-[0.2em] text-[#D4A72C]">OPENING DASHBOARD...</span>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6 shadow-2xl">
-          <div className="mb-2 flex flex-col items-center">
+        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6">
+          <div className="flex flex-col items-center">
             <ParmsLogoMark className="h-16 w-16" />
-            <span className="mt-2 text-[10px] font-semibold tracking-[0.22em] text-[#D4A72C]">PARMS GROUP COMPANY</span>
-            <h1 className="mt-1 text-xl font-bold text-white">Parms SmartTap Login</h1>
+            <h1 className="mt-2 text-xl font-bold text-white">Parms SmartTap Login</h1>
           </div>
           {error && <p className="text-sm text-rose-400 text-center">{error}</p>}
-          <input type="text" placeholder="Username or email" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white" />
-          <div className="relative">
-            <input type={showPassword ? 'text' : 'password'} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] py-2.5 pl-3 pr-10 text-sm text-white" />
-            <button type="button" onClick={() => setShowPassword((p) => !p)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400">{showPassword ? 'Hide' : 'Show'}</button>
-          </div>
-          <div className="flex justify-end">
-            <Link to="/forgot-password" className="text-xs font-medium text-[#D4A72C] hover:underline">Forgot password?</Link>
-          </div>
-          <button disabled={loading} className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] disabled:opacity-60">
+          <input
+            type="text"
+            placeholder="Username or email"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            required
+            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white"
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white"
+          />
+          <button disabled={loading} className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16]">
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
-          <div className="space-y-1.5 text-center text-xs text-slate-400">
-            <p>New shop? <Link to="/register/owner" className="text-[#D4A72C] underline">Create Business Owner Account</Link></p>
-            <p>Field sales team? <Link to="/register/employee" className="text-emerald-300 underline">Create Employee Account</Link></p>
-          </div>
+          <p className="text-center text-xs text-slate-400">
+            <Link to="/forgot-password" className="text-[#D4A72C] underline">Forgot password?</Link>
+          </p>
         </form>
       )}
     </div>
