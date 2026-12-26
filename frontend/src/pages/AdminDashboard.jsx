@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Menu,
   Package,
   Power,
   Printer,
@@ -82,7 +83,7 @@ function extractApiError(err, fallback) {
   return `${fallback}: ${err?.message || 'Network error'}`;
 }
 
-function DonutChart({ segments, size = 96 }) {
+function DonutChart({ segments, size = 88 }) {
   const total = Math.max(1, segments.reduce((s, x) => s + (Number(x.value) || 0), 0));
   const r = 34;
   const circ = 2 * Math.PI * r;
@@ -118,6 +119,8 @@ function DonutChart({ segments, size = 96 }) {
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [activeNav, setActiveNav] = useState('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const [shops, setShops] = useState([]);
   const [pendingShops, setPendingShops] = useState([]);
   const [slots, setSlots] = useState([]);
@@ -617,222 +620,572 @@ export default function AdminDashboard() {
   );
   const recentLogs = summary?.recent_logs || auditLogs.slice(0, 6);
 
-  return (
-    <div className="min-h-screen bg-[#070D17] text-slate-100 flex">
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
-        <div className="space-y-5">
-          <div className="flex items-center gap-2.5 px-1">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 font-extrabold text-emerald-300">P</div>
-            <div>
-              <div className="text-sm font-extrabold tracking-wide text-white">PARMS GROUP</div>
+  const renderSidebarContent = (onSelectNav) => (
+    <>
+      <div className="space-y-5">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 font-extrabold text-emerald-300">
+              P
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold tracking-wide text-white truncate">PARMS GROUP</div>
               <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> ADMIN PORTAL · LIVE
               </div>
             </div>
           </div>
-          <nav className="space-y-1 text-xs">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeNav === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    clearBanners();
-                    setActiveNav(item.id);
-                  }}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 font-semibold transition ${
-                    active ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35' : 'text-slate-300 hover:bg-slate-800/60'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5"><Icon className="h-4 w-4" />{item.label}</span>
-                  {typeof item.count === 'number' && <span className="rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 tabular-nums">{item.count}</span>}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-        <div className="border-t border-slate-800 pt-3 space-y-2 text-xs">
-          <div className="flex items-center gap-2 px-2 text-slate-300">
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            <span className="truncate">{me?.username || 'Admin'} · v{me?.role_version ?? 1}</span>
-          </div>
-          <button type="button" onClick={handleLogout} className="flex w-full items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2 font-semibold text-rose-200">
-            <LogOut className="h-4 w-4" /> Logout
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden rounded-lg border border-slate-700 p-1.5 text-slate-300"
+            aria-label="Close navigation"
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
+
+        <nav className="space-y-1 text-xs">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  clearBanners();
+                  setActiveNav(item.id);
+                  onSelectNav?.();
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 font-semibold transition ${
+                  active
+                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                    : 'text-slate-300 hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0 truncate">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {typeof item.count === 'number' && (
+                  <span className="ml-2 shrink-0 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 tabular-nums">
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="border-t border-slate-800 pt-3 space-y-2 text-xs">
+        <div className="flex items-center gap-2 px-2 text-slate-300">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span className="truncate">
+            {me?.username || 'Admin'} · v{me?.role_version ?? 1}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="flex w-full items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2 font-semibold text-rose-200"
+        >
+          <LogOut className="h-4 w-4" /> Logout
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#070D17] text-slate-100 flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
+        {renderSidebarContent()}
       </aside>
 
-      <div className="flex-1 min-w-0 p-4 lg:p-6 space-y-5">
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-xl lg:text-2xl font-extrabold text-white">Parms Admin — Directory & Lock Controls</h1>
-            <p className="text-xs text-slate-400 mt-0.5">Role v{me?.role_version ?? 1} · {me?.admin_role || 'ADMIN'} · Pune Operations</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {canExportCsv && ['orders', 'expenses', 'payouts', 'batch-profit', 'qr-scans'].map((t) => (
-              <button key={t} type="button" onClick={() => handleDownloadCsv(t)} className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#0E1726] px-2.5 py-2 text-emerald-200">
-                <Download className="h-3.5 w-3.5" /> {t}
+      {/* Mobile Slide-Over Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/70"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex w-72 max-w-[82vw] flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
+            {renderSidebarContent(() => setMobileMenuOpen(false))}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 p-3 sm:p-4 lg:p-6 space-y-4 sm:space-y-5">
+        <header className="flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden mt-0.5 shrink-0 rounded-xl border border-slate-700 bg-[#0E1726] p-2 text-slate-100"
+                aria-label="Open menu"
+              >
+                <Menu className="h-4 w-4" />
               </button>
-            ))}
-            <button type="button" onClick={() => setShowPrintGrid((p) => !p)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-slate-200"><QrCode className="h-4 w-4 text-emerald-300" /> QR Grid</button>
-            <button type="button" onClick={handleExportRangePdf} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 font-semibold text-emerald-200"><FileDown className="h-4 w-4" /> Range PDF ({rangedSlots.length})</button>
-            <button type="button" onClick={() => loadAll(analyticsPeriod)} disabled={loading} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-white"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-xl lg:text-2xl font-extrabold text-white leading-tight break-words">
+                  Parms Admin — Directory &amp; Lock Controls
+                </h1>
+                <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 truncate">
+                  Role v{me?.role_version ?? 1} · {me?.admin_role || 'ADMIN'} · Pune Operations
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Action Toolbar: horizontal scroll on mobile, clean wrap on sm+ */}
+          <div className="-mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto pb-1">
+            <div className="flex w-max sm:w-auto sm:flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
+              {canExportCsv &&
+                ['orders', 'expenses', 'payouts', 'batch-profit', 'qr-scans'].map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => handleDownloadCsv(t)}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#0E1726] px-2.5 py-2 text-emerald-200 hover:border-emerald-500/50"
+                  >
+                    <Download className="h-3.5 w-3.5" /> {t}
+                  </button>
+                ))}
+              <button
+                type="button"
+                onClick={() => setShowPrintGrid((p) => !p)}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-slate-200"
+              >
+                <QrCode className="h-4 w-4 text-emerald-300" /> QR Grid
+              </button>
+              <button
+                type="button"
+                onClick={handleExportRangePdf}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 font-semibold text-emerald-200"
+              >
+                <FileDown className="h-4 w-4" /> Range PDF ({rangedSlots.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => loadAll(analyticsPeriod)}
+                disabled={loading}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-white disabled:opacity-60"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+              </button>
+            </div>
           </div>
         </header>
 
-        {errorMsg && <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-200">{errorMsg}</div>}
-        {statusMsg && <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200">{statusMsg}</div>}
+        {errorMsg && (
+          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-200 break-words">
+            {errorMsg}
+          </div>
+        )}
+        {statusMsg && (
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200 break-words">
+            {statusMsg}
+          </div>
+        )}
 
-        <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-          <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
+        {/* KPI Cards */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-[11px] text-slate-400">Total Active Shops</div>
-            <div className="mt-1 text-2xl font-extrabold text-white tabular-nums">{kpis.active_shops} Shops</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+              {kpis.active_shops} Shops
+            </div>
             <div className="mt-1 text-[11px] text-emerald-400">Pune Directory Live</div>
           </div>
-          <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
+          <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-[11px] text-slate-400">Total Slots Allocated</div>
-            <div className="mt-1 text-2xl font-extrabold text-white tabular-nums">{kpis.total_slots}</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+              {kpis.total_slots}
+            </div>
             <div className="mt-1 text-[11px] text-slate-400">{kpis.dual_qrs} Dual QRs</div>
           </div>
-          <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
+          <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-[11px] text-slate-400">Low Stock Alerts</div>
-            <div className="mt-1 text-2xl font-extrabold text-white tabular-nums">{kpis.low_stock_items} Items</div>
-            <div className="mt-1 text-[11px] text-amber-300">{kpis.low_stock_items > 0 ? 'Reorder Needed' : 'All Stock Healthy'}</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+              {kpis.low_stock_items} Items
+            </div>
+            <div className="mt-1 text-[11px] text-amber-300">
+              {kpis.low_stock_items > 0 ? 'Reorder Needed' : 'All Stock Healthy'}
+            </div>
           </div>
-          <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
+          <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-[11px] text-slate-400">Total Payouts Due</div>
-            <div className="mt-1 text-2xl font-extrabold text-white tabular-nums">{formatInr(kpis.payouts_due_inr)}</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+              {formatInr(kpis.payouts_due_inr)}
+            </div>
             <div className="mt-1 text-[11px] text-slate-400">Commission Ledger</div>
           </div>
         </section>
 
         {activeNav === 'dashboard' && (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            <form onSubmit={handleCreateBatch} className="xl:col-span-5 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-sm font-bold text-white"><Layers className="h-4 w-4 text-emerald-400" /> Batch Generate Dummy Slots</h2>
-                <span className="rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[11px] text-amber-300 tabular-nums">{normalizePrefix(batchForm.prefix)}{batchForm.start} → {normalizePrefix(batchForm.prefix)}{batchForm.end}</span>
+            <form
+              onSubmit={handleCreateBatch}
+              className="min-w-0 xl:col-span-5 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Layers className="h-4 w-4 text-emerald-400 shrink-0" /> Batch Generate Dummy Slots
+                </h2>
+                <span className="rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[11px] text-amber-300 tabular-nums">
+                  {normalizePrefix(batchForm.prefix)}
+                  {batchForm.start} → {normalizePrefix(batchForm.prefix)}
+                  {batchForm.end}
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <label className="space-y-1"><span className="text-slate-400">Prefix</span><input type="text" value={batchForm.prefix} onChange={(e) => syncNextRangeFromCount(e.target.value, batchForm.addCount)} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
-                <label className="space-y-1"><span className="text-slate-400">Add Count</span><input type="number" min={1} max={250} value={batchForm.addCount} onChange={(e) => syncNextRangeFromCount(batchForm.prefix, e.target.value)} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
-                <label className="space-y-1"><span className="text-slate-400">Start</span><input type="number" min={1} value={batchForm.start} onChange={(e) => { const start = Math.max(1, Number(e.target.value) || 1); setBatchForm((p) => ({ ...p, start, end: Math.max(start, start + (Number(p.addCount) || 1) - 1) })); }} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
-                <label className="space-y-1"><span className="text-slate-400">End</span><input type="number" min={1} value={batchForm.end} onChange={(e) => setBatchForm((p) => ({ ...p, end: Math.max(p.start, Number(e.target.value) || p.start) }))} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
-                <label className="space-y-1"><span className="text-slate-400">City</span><input type="text" value={batchForm.city} onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
-                <label className="space-y-1"><span className="text-slate-400">Unit COGS ₹</span><input type="number" step="0.01" value={batchForm.unit_cogs_inr} onChange={(e) => setBatchForm({ ...batchForm, unit_cogs_inr: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" /></label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">Prefix</span>
+                  <input
+                    type="text"
+                    value={batchForm.prefix}
+                    onChange={(e) => syncNextRangeFromCount(e.target.value, batchForm.addCount)}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">Add Count</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={250}
+                    value={batchForm.addCount}
+                    onChange={(e) => syncNextRangeFromCount(batchForm.prefix, e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">Start</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={batchForm.start}
+                    onChange={(e) => {
+                      const start = Math.max(1, Number(e.target.value) || 1);
+                      setBatchForm((p) => ({
+                        ...p,
+                        start,
+                        end: Math.max(start, start + (Number(p.addCount) || 1) - 1),
+                      }));
+                    }}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">End</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={batchForm.end}
+                    onChange={(e) =>
+                      setBatchForm((p) => ({
+                        ...p,
+                        end: Math.max(p.start, Number(e.target.value) || p.start),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">City</span>
+                  <input
+                    type="text"
+                    value={batchForm.city}
+                    onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">Unit COGS ₹</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={batchForm.unit_cogs_inr}
+                    onChange={(e) => setBatchForm({ ...batchForm, unit_cogs_inr: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs text-slate-300">
-                <input type="checkbox" checked={onlyUnclaimedPrint} onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-400" />
-                PDF/grid mein sirf unclaimed/dummy slots dikhao ({rangedSlots.length})
+              <label className="flex items-start gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={onlyUnclaimedPrint}
+                  onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-emerald-400"
+                />
+                <span>PDF/grid mein sirf unclaimed/dummy slots dikhao ({rangedSlots.length})</span>
               </label>
-              <button type="submit" disabled={batchBusy} className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60">
-                {batchBusy ? 'Generating Batch...' : `Generate ${batchForm.addCount} Slots Batch (${batchForm.qrs_per_slot} QRs/Slot)`}
+              <button
+                type="submit"
+                disabled={batchBusy}
+                className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {batchBusy
+                  ? 'Generating Batch...'
+                  : `Generate ${batchForm.addCount} Slots Batch (${batchForm.qrs_per_slot} QRs/Slot)`}
               </button>
             </form>
 
-            <section className="xl:col-span-7 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="flex items-center gap-2 text-sm font-bold text-white"><Activity className="h-4 w-4 text-emerald-400" /> Live Activity & Tap Analytics</h2>
-                  <p className="text-[11px] text-slate-400">
-                    Asia/Kolkata · Bot-filtered{peakPoint ? ` · Peak: ${peakPoint.label} (${peakPoint.total_taps} taps)` : ''}
+            <section className="min-w-0 xl:col-span-7 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <Activity className="h-4 w-4 text-emerald-400 shrink-0" /> Live Activity &amp; Tap Analytics
+                  </h2>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Asia/Kolkata · Bot-filtered
+                    {peakPoint ? ` · Peak: ${peakPoint.label} (${peakPoint.total_taps} taps)` : ''}
                   </p>
                 </div>
-                <div className="flex items-center gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
                   <span className="text-emerald-400">● Total Taps</span>
                   <span className="text-amber-400">● Review Clicks</span>
                   <div className="flex rounded-lg border border-slate-700 bg-[#070D17] p-0.5">
                     {['today', '7d', '30d'].map((p) => (
-                      <button key={p} type="button" onClick={() => handlePeriodChange(p)} className={`rounded-md px-2 py-0.5 font-semibold uppercase ${analyticsPeriod === p ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'}`}>
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => handlePeriodChange(p)}
+                        className={`rounded-md px-2 py-0.5 font-semibold uppercase ${
+                          analyticsPeriod === p ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
+                        }`}
+                      >
                         {p}
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-800/80 bg-[#070D17] p-2.5">
-                <svg viewBox={`0 0 ${dualLineGeometry.width} ${dualLineGeometry.height}`} className="w-full h-44">
+              <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-[#070D17] p-2.5">
+                <svg
+                  viewBox={`0 0 ${dualLineGeometry.width} ${dualLineGeometry.height}`}
+                  className="w-full min-w-[360px] h-40 sm:h-44"
+                >
                   {[0.25, 0.5, 0.75, 1].map((frac) => {
                     const y = dualLineGeometry.height - 18 - frac * (dualLineGeometry.height - 36);
-                    return <line key={frac} x1="24" y1={y} x2={dualLineGeometry.width - 24} y2={y} stroke="#1e293b" strokeDasharray="3 3" />;
+                    return (
+                      <line
+                        key={frac}
+                        x1="24"
+                        y1={y}
+                        x2={dualLineGeometry.width - 24}
+                        y2={y}
+                        stroke="#1e293b"
+                        strokeDasharray="3 3"
+                      />
+                    );
                   })}
-                  {dualLineGeometry.tapLine && <path d={dualLineGeometry.tapLine} fill="none" stroke="#10b981" strokeWidth="2.5" />}
-                  {dualLineGeometry.revLine && <path d={dualLineGeometry.revLine} fill="none" stroke="#f59e0b" strokeWidth="2.5" />}
+                  {dualLineGeometry.tapLine && (
+                    <path d={dualLineGeometry.tapLine} fill="none" stroke="#10b981" strokeWidth="2.5" />
+                  )}
+                  {dualLineGeometry.revLine && (
+                    <path d={dualLineGeometry.revLine} fill="none" stroke="#f59e0b" strokeWidth="2.5" />
+                  )}
                   {dualLineGeometry.pts.map((pt) => (
                     <g key={pt.date}>
                       <circle cx={pt.x} cy={pt.yTap} r="3.5" fill="#10b981" />
                       <circle cx={pt.x} cy={pt.yRev} r="3" fill="#f59e0b" />
-                      <text x={pt.x} y={dualLineGeometry.height - 2} textAnchor="middle" className="fill-slate-400 text-[10px]">{pt.label}</text>
+                      <text
+                        x={pt.x}
+                        y={dualLineGeometry.height - 2}
+                        textAnchor="middle"
+                        className="fill-slate-400 text-[10px]"
+                      >
+                        {pt.label}
+                      </text>
                     </g>
                   ))}
                 </svg>
               </div>
             </section>
 
-            <section className="xl:col-span-5 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
+            <section className="min-w-0 xl:col-span-5 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-white">Active Shop Inspector</h2>
                 {shops.length > 1 && (
-                  <select value={activeShop?.id || ''} onChange={(e) => setSelectedShopId(Number(e.target.value))} className="rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-[11px] text-white">
-                    {shops.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.card_code || '—'})</option>)}
+                  <select
+                    value={activeShop?.id || ''}
+                    onChange={(e) => setSelectedShopId(Number(e.target.value))}
+                    className="w-full sm:w-auto rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-[11px] text-white"
+                  >
+                    {shops.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.card_code || '—'})
+                      </option>
+                    ))}
                   </select>
                 )}
               </div>
               {activeShop ? (
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-extrabold text-white">{activeShop.name} <span className="text-emerald-300">({activeShop.card_code || '—'})</span></span>
-                    <div className="flex items-center gap-1.5">
-                      {heldShopIds.has(Number(activeShop.id)) && <span className="rounded bg-rose-950 border border-rose-500/40 px-2 py-0.5 text-[10px] font-bold text-rose-200">PAYMENT HOLD</span>}
-                      <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">{activeShop.status}</span>
+                    <span className="text-sm font-extrabold text-white break-words">
+                      {activeShop.name}{' '}
+                      <span className="text-emerald-300">({activeShop.card_code || '—'})</span>
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {heldShopIds.has(Number(activeShop.id)) && (
+                        <span className="rounded bg-rose-950 border border-rose-500/40 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+                          PAYMENT HOLD
+                        </span>
+                      )}
+                      <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        {activeShop.status}
+                      </span>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg bg-[#070D17] px-3 py-2">
-                    <span className="truncate">{activeShop.username} · {activeShop.account_email || 'No email'}</span>
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-[#070D17] px-3 py-2">
+                    <span className="truncate">
+                      {activeShop.username} · {activeShop.account_email || 'No email'}
+                    </span>
                     {activeShop.account_email && (
-                      <button type="button" onClick={() => handleCopyEmail(activeShop.account_email, activeShop.id)} className="inline-flex items-center gap-1 text-emerald-300">
-                        {copiedId === activeShop.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} Copy
+                      <button
+                        type="button"
+                        onClick={() => handleCopyEmail(activeShop.account_email, activeShop.id)}
+                        className="shrink-0 inline-flex items-center gap-1 text-emerald-300"
+                      >
+                        {copiedId === activeShop.id ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}{' '}
+                        Copy
                       </button>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <input type="text" value={slotInputs[activeShop.id] ?? ''} onChange={(e) => setSlotInputs((p) => ({ ...p, [activeShop.id]: e.target.value }))} className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-white" />
-                    <button type="button" disabled={busyId === activeShop.id} onClick={() => handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/approve/`, { card_code: slotInputs[activeShop.id] })} className="rounded-lg bg-emerald-500 px-2.5 py-1 font-bold text-slate-950">Re-assign Slot</button>
-                    <button type="button" disabled={busyId === activeShop.id} onClick={() => handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/switch-plan/`)} className="rounded-lg border border-slate-700 px-2.5 py-1">Switch Plan</button>
-                    <button type="button" disabled={busyId === activeShop.id} onClick={() => handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/toggle-review-lock/`)} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1">
-                      {activeShop.review_url_locked ? <Unlock className="h-3 w-3 text-amber-300" /> : <Lock className="h-3 w-3" />}
+                    <input
+                      type="text"
+                      value={slotInputs[activeShop.id] ?? ''}
+                      onChange={(e) =>
+                        setSlotInputs((p) => ({ ...p, [activeShop.id]: e.target.value }))
+                      }
+                      className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1.5 text-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyId === activeShop.id}
+                      onClick={() =>
+                        handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/approve/`, {
+                          card_code: slotInputs[activeShop.id],
+                        })
+                      }
+                      className="rounded-lg bg-emerald-500 px-2.5 py-1.5 font-bold text-slate-950"
+                    >
+                      Re-assign Slot
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === activeShop.id}
+                      onClick={() =>
+                        handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/switch-plan/`)
+                      }
+                      className="rounded-lg border border-slate-700 px-2.5 py-1.5"
+                    >
+                      Switch Plan
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === activeShop.id}
+                      onClick={() =>
+                        handleShopAction(
+                          activeShop.id,
+                          `/admin/shops/${activeShop.id}/toggle-review-lock/`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5"
+                    >
+                      {activeShop.review_url_locked ? (
+                        <Unlock className="h-3 w-3 text-amber-300" />
+                      ) : (
+                        <Lock className="h-3 w-3" />
+                      )}
                       {activeShop.review_url_locked ? 'Unlock Review URL' : 'Lock Review URL'}
                     </button>
-                    <button type="button" onClick={() => setSelectedQrShop(activeShop)} className="rounded-lg border border-slate-700 px-2.5 py-1">Get QRs</button>
-                    <button type="button" disabled={busyId === activeShop.id} onClick={() => handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/toggle-active/`)} className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 px-2.5 py-1 text-amber-200"><Power className="h-3 w-3" /> {activeShop.status === 'active' ? 'Suspend' : 'Activate'}</button>
-                    {canDeleteShops && <button type="button" disabled={busyId === activeShop.id} onClick={() => handleDeleteShop(activeShop)} className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2.5 py-1 text-rose-200"><Trash2 className="h-3 w-3" /> Delete</button>}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQrShop(activeShop)}
+                      className="rounded-lg border border-slate-700 px-2.5 py-1.5"
+                    >
+                      Get QRs
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === activeShop.id}
+                      onClick={() =>
+                        handleShopAction(
+                          activeShop.id,
+                          `/admin/shops/${activeShop.id}/toggle-active/`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 px-2.5 py-1.5 text-amber-200"
+                    >
+                      <Power className="h-3 w-3" />{' '}
+                      {activeShop.status === 'active' ? 'Suspend' : 'Activate'}
+                    </button>
+                    {canDeleteShops && (
+                      <button
+                        type="button"
+                        disabled={busyId === activeShop.id}
+                        onClick={() => handleDeleteShop(activeShop)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-rose-200"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    )}
                   </div>
                 </div>
-              ) : <p className="text-slate-400">No claimed shops yet.</p>}
+              ) : (
+                <p className="text-slate-400">No claimed shops yet.</p>
+              )}
             </section>
 
-            <section className="xl:col-span-4 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5 text-xs">
-              <h2 className="text-sm font-bold text-white">Plan & Slot Distribution</h2>
-              <div className="flex justify-around items-center pt-1">
-                <div className="flex flex-col items-center gap-1">
-                  <DonutChart segments={[{ label: 'Starter', value: planDist.starter, color: '#10b981' }, { label: 'Growth', value: planDist.growth, color: '#f59e0b' }]} />
-                  <span className="text-[11px] text-slate-300 tabular-nums">Starter {planDist.starter} · Growth {planDist.growth}</span>
+            <section className="min-w-0 xl:col-span-4 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5 text-xs">
+              <h2 className="text-sm font-bold text-white">Plan &amp; Slot Distribution</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="flex flex-col items-center gap-1 rounded-xl bg-[#070D17] p-3">
+                  <DonutChart
+                    segments={[
+                      { label: 'Starter', value: planDist.starter, color: '#10b981' },
+                      { label: 'Growth', value: planDist.growth, color: '#f59e0b' },
+                    ]}
+                  />
+                  <span className="text-[11px] text-slate-300 tabular-nums text-center">
+                    Starter {planDist.starter} · Growth {planDist.growth}
+                  </span>
                 </div>
-                <div className="flex flex-col items-center gap-1">
-                  <DonutChart segments={[{ label: 'Active', value: slotDist.active, color: '#10b981' }, { label: 'Reserved', value: slotDist.reserved, color: '#f59e0b' }, { label: 'Unclaimed', value: slotDist.unclaimed, color: '#475569' }]} />
-                  <span className="text-[11px] text-slate-300 tabular-nums">Active {slotDist.active} · Unclaimed {slotDist.unclaimed}</span>
+                <div className="flex flex-col items-center gap-1 rounded-xl bg-[#070D17] p-3">
+                  <DonutChart
+                    segments={[
+                      { label: 'Active', value: slotDist.active, color: '#10b981' },
+                      { label: 'Reserved', value: slotDist.reserved, color: '#f59e0b' },
+                      { label: 'Unclaimed', value: slotDist.unclaimed, color: '#475569' },
+                    ]}
+                  />
+                  <span className="text-[11px] text-slate-300 tabular-nums text-center">
+                    Active {slotDist.active} · Unclaimed {slotDist.unclaimed}
+                  </span>
                 </div>
               </div>
             </section>
 
-            <section className="xl:col-span-3 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
+            <section className="min-w-0 xl:col-span-3 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
               <h2 className="text-sm font-bold text-white">Recent Operational Logs</h2>
               {recentLogs.map((log) => (
                 <div key={log.id} className="rounded-lg bg-[#070D17] px-3 py-2">
                   <div className="font-semibold text-emerald-300 truncate">{log.action}</div>
-                  <div className="text-[10px] text-slate-400">{log.actor || log.actor_username}</div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {log.actor || log.actor_username}
+                  </div>
                 </div>
               ))}
             </section>
@@ -842,25 +1195,68 @@ export default function AdminDashboard() {
         {activeNav === 'shops' && (
           <div className="space-y-2.5 text-xs">
             {pendingShops.map((shop) => (
-              <div key={shop.id} className="rounded-xl border border-amber-500/40 bg-[#0E1726] p-3 flex flex-wrap items-center justify-between gap-2">
-                <span><strong className="text-amber-300">{shop.name}</strong> · Pending Slot</span>
-                <div className="flex gap-2">
-                  <input type="text" value={slotInputs[shop.id] ?? ''} onChange={(e) => setSlotInputs((p) => ({ ...p, [shop.id]: e.target.value }))} placeholder="pt-161" className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-white" />
-                  <button type="button" onClick={() => handleShopAction(shop.id, `/admin/shops/${shop.id}/approve/`, { card_code: slotInputs[shop.id] })} className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950">Assign</button>
+              <div
+                key={shop.id}
+                className="rounded-xl border border-amber-500/40 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <span className="min-w-0 break-words">
+                  <strong className="text-amber-300">{shop.name}</strong> · Pending Slot
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={slotInputs[shop.id] ?? ''}
+                    onChange={(e) => setSlotInputs((p) => ({ ...p, [shop.id]: e.target.value }))}
+                    placeholder="pt-161"
+                    className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleShopAction(shop.id, `/admin/shops/${shop.id}/approve/`, {
+                        card_code: slotInputs[shop.id],
+                      })
+                    }
+                    className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950"
+                  >
+                    Assign
+                  </button>
                 </div>
               </div>
             ))}
             {shops.map((s) => {
               const linkedOrder = orders.find((o) => Number(o.shop) === Number(s.id));
               return (
-                <div key={s.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-wrap justify-between items-center gap-2">
-                  <span>
+                <div
+                  key={s.id}
+                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2"
+                >
+                  <span className="min-w-0 break-words">
                     <strong>{s.name}</strong> · {s.card_code || '—'} · {s.status}
-                    {heldShopIds.has(Number(s.id)) && <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-200">HOLD</span>}
+                    {heldShopIds.has(Number(s.id)) && (
+                      <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-200">
+                        HOLD
+                      </span>
+                    )}
                   </span>
-                  <div className="flex items-center gap-3">
-                    <button type="button" onClick={() => handleToggleOrderHold(linkedOrder?.id)} className="text-amber-300 underline">Hold Sync</button>
-                    <button type="button" onClick={() => { setSelectedShopId(s.id); setSelectedQrShop(s); }} className="text-emerald-300 underline">Get QRs</button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleOrderHold(linkedOrder?.id)}
+                      className="text-amber-300 underline"
+                    >
+                      Hold Sync
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedShopId(s.id);
+                        setSelectedQrShop(s);
+                      }}
+                      className="text-emerald-300 underline"
+                    >
+                      Get QRs
+                    </button>
                   </div>
                 </div>
               );
@@ -869,27 +1265,71 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'staff' && isOwnerAccess && (
-          <form onSubmit={handleAssignRole} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs max-w-lg">
+          <form
+            onSubmit={handleAssignRole}
+            className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs max-w-lg"
+          >
             <h2 className="text-sm font-bold text-white">Assign Admin Role</h2>
-            <input type="text" required value={roleForm.username} onChange={(e) => setRoleForm({ ...roleForm, username: e.target.value })} placeholder="Username" className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-            <select value={roleForm.role} onChange={(e) => setRoleForm({ ...roleForm, role: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white">
+            <input
+              type="text"
+              required
+              value={roleForm.username}
+              onChange={(e) => setRoleForm({ ...roleForm, username: e.target.value })}
+              placeholder="Username"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <select
+              value={roleForm.role}
+              onChange={(e) => setRoleForm({ ...roleForm, role: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            >
               <option value="FINANCE_ADMIN">FINANCE_ADMIN</option>
               <option value="CO_ADMIN">CO_ADMIN</option>
               <option value="SUPER_ADMIN">SUPER_ADMIN</option>
               <option value="SALES_STAFF">SALES_STAFF</option>
             </select>
-            <button type="submit" className="rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950">Save Role</button>
-            {roles.map((r) => <div key={r.id} className="rounded bg-[#070D17] px-3 py-2">{r.username} · {r.role} · v{r.role_version || 1}</div>)}
+            <button
+              type="submit"
+              className="w-full sm:w-auto rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+            >
+              Save Role
+            </button>
+            <div className="space-y-1.5">
+              {roles.map((r) => (
+                <div key={r.id} className="rounded bg-[#070D17] px-3 py-2 break-all">
+                  {r.username} · {r.role} · v{r.role_version || 1}
+                </div>
+              ))}
+            </div>
           </form>
         )}
 
         {activeNav === 'payouts' && (
           <div className="space-y-2 text-xs">
             {payouts.map((p) => (
-              <div key={p.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex justify-between items-center">
-                <span>Payout #{p.id} · {p.salesman_username} · {p.status} · UTR: {p.utr_ref || '—'}</span>
+              <div
+                key={p.id}
+                className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2"
+              >
+                <span className="min-w-0 break-words">
+                  Payout #{p.id} · {p.salesman_username} · {p.status} · UTR: {p.utr_ref || '—'}
+                </span>
                 {p.status !== 'PAID' && canSettlePayouts && (
-                  <button type="button" onClick={() => { setSettleDrawerPayout(p); setSettleForm({ amount: String(Math.max(0, Number(p.earned_commission) - Number(p.paid_amount))), payment_method: 'UPI', utr_ref: '', notes: '' }); }} className="rounded-lg bg-emerald-500 px-3 py-1 font-bold text-slate-950">Settle</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettleDrawerPayout(p);
+                      setSettleForm({
+                        amount: String(Math.max(0, Number(p.earned_commission) - Number(p.paid_amount))),
+                        payment_method: 'UPI',
+                        utr_ref: '',
+                        notes: '',
+                      });
+                    }}
+                    className="w-fit shrink-0 rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950"
+                  >
+                    Settle
+                  </button>
                 )}
               </div>
             ))}
@@ -898,54 +1338,165 @@ export default function AdminDashboard() {
 
         {activeNav === 'inventory' && (
           <div className="space-y-4 text-xs">
-            <form onSubmit={handleSaveInventory} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <input type="text" value={inventoryForm.sku} onChange={(e) => setInventoryForm({ ...inventoryForm, sku: e.target.value })} className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white" required />
-              <input type="text" value={inventoryForm.name} onChange={(e) => setInventoryForm({ ...inventoryForm, name: e.target.value })} className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white" required />
-              <input type="number" value={inventoryForm.qty_on_hand} onChange={(e) => setInventoryForm({ ...inventoryForm, qty_on_hand: e.target.value })} className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-              <button type="submit" className="rounded-lg bg-emerald-500 font-bold text-slate-950">Save Stock</button>
+            <form
+              onSubmit={handleSaveInventory}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2"
+            >
+              <input
+                type="text"
+                value={inventoryForm.sku}
+                onChange={(e) => setInventoryForm({ ...inventoryForm, sku: e.target.value })}
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                required
+              />
+              <input
+                type="text"
+                value={inventoryForm.name}
+                onChange={(e) => setInventoryForm({ ...inventoryForm, name: e.target.value })}
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                required
+              />
+              <input
+                type="number"
+                value={inventoryForm.qty_on_hand}
+                onChange={(e) => setInventoryForm({ ...inventoryForm, qty_on_hand: e.target.value })}
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+              />
+              <button type="submit" className="rounded-lg bg-emerald-500 py-2 font-bold text-slate-950">
+                Save Stock
+              </button>
             </form>
             {inventory.map((it) => (
-              <div key={it.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex justify-between">
-                <span>{it.sku} · {it.qty_on_hand} {it.unit} {it.is_low_stock && <span className="ml-2 text-rose-300">LOW</span>}</span>
-                <div className="flex gap-1"><button type="button" onClick={() => handleAdjustInventory(it.id, -1)} className="border border-slate-700 px-2">-</button><button type="button" onClick={() => handleAdjustInventory(it.id, 10)} className="bg-emerald-500 text-slate-950 px-2 font-bold">+10</button></div>
+              <div
+                key={it.id}
+                className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-wrap justify-between items-center gap-2"
+              >
+                <span>
+                  {it.sku} · {it.qty_on_hand} {it.unit}
+                  {it.is_low_stock && <span className="ml-2 text-rose-300">LOW</span>}
+                </span>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustInventory(it.id, -1)}
+                    className="rounded border border-slate-700 px-2.5 py-1"
+                  >
+                    -
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustInventory(it.id, 10)}
+                    className="rounded bg-emerald-500 text-slate-950 px-2.5 py-1 font-bold"
+                  >
+                    +10
+                  </button>
+                </div>
               </div>
             ))}
-            <form onSubmit={handleCreateExpense} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap gap-2">
-              <input type="number" step="0.01" required value={expenseForm.amount} onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })} placeholder="Expense ₹" className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-              <button type="submit" className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950">Log Expense</button>
+            <form
+              onSubmit={handleCreateExpense}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-col sm:flex-row gap-2"
+            >
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={expenseForm.amount}
+                onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })}
+                placeholder="Expense ₹"
+                className="flex-1 rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+              />
+              <button type="submit" className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950">
+                Log Expense
+              </button>
             </form>
-            {expenses.slice(0, 5).map((e) => <div key={e.id} className="text-slate-400">{e.category} · {formatInr(e.amount)}</div>)}
+            {expenses.slice(0, 5).map((e) => (
+              <div key={e.id} className="text-slate-400">
+                {e.category} · {formatInr(e.amount)}
+              </div>
+            ))}
           </div>
         )}
 
         {activeNav === 'audit' && isOwnerAccess && (
           <div className="space-y-2 text-xs">
             {auditLogs.map((log) => (
-              <div key={log.id} className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-2.5 flex justify-between">
-                <span><strong>{log.actor_username}</strong> · {log.action} ({log.target_type}:{log.target_id})</span>
-                <span className="text-slate-500">{new Date(log.created_at).toLocaleString('en-IN')}</span>
+              <div
+                key={log.id}
+                className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-2.5 flex flex-col sm:flex-row sm:justify-between gap-1"
+              >
+                <span className="break-all">
+                  <strong>{log.actor_username}</strong> · {log.action} ({log.target_type}:{log.target_id})
+                </span>
+                <span className="text-slate-500 shrink-0">
+                  {new Date(log.created_at).toLocaleString('en-IN')}
+                </span>
               </div>
             ))}
           </div>
         )}
 
-        {activeNav === 'qr-grid' && <div className="grid grid-cols-3 gap-2 text-xs">{slots.slice(0, 24).map((sl) => <div key={sl.code} className="rounded bg-[#0E1726] p-2 uppercase">{sl.code}</div>)}</div>}
-        {activeNav === 'pdf-gen' && <div className="flex gap-2 text-xs"><input type="number" value={pdfRange.start} onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))} className="w-24 rounded bg-[#0E1726] px-2 py-1 text-white" /><input type="number" value={pdfRange.end} onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))} className="w-24 rounded bg-[#0E1726] px-2 py-1 text-white" /><button type="button" onClick={handleExportRangePdf} className="rounded bg-emerald-500 px-3 py-1 font-bold text-slate-950">Print</button></div>}
-        {activeNav === 'settings' && isOwnerAccess && <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-xs">Orders: {orders.length} · Staff: {employees.length} · Requests: {requests.length} · Timezone: Asia/Kolkata</div>}
+        {activeNav === 'qr-grid' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 text-xs">
+            {slots.slice(0, 24).map((sl) => (
+              <div key={sl.code} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 uppercase truncate">
+                {sl.code}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeNav === 'pdf-gen' && (
+          <div className="flex flex-wrap gap-2 text-xs">
+            <input
+              type="number"
+              value={pdfRange.start}
+              onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
+              className="w-24 rounded-lg border border-slate-700 bg-[#0E1726] px-2.5 py-2 text-white"
+            />
+            <input
+              type="number"
+              value={pdfRange.end}
+              onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
+              className="w-24 rounded-lg border border-slate-700 bg-[#0E1726] px-2.5 py-2 text-white"
+            />
+            <button
+              type="button"
+              onClick={handleExportRangePdf}
+              className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+            >
+              Print
+            </button>
+          </div>
+        )}
+
+        {activeNav === 'settings' && isOwnerAccess && (
+          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-xs break-words">
+            Orders: {orders.length} · Staff: {employees.length} · Requests: {requests.length} · Timezone: Asia/Kolkata
+          </div>
+        )}
       </div>
 
       {selectedQrShop && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-5 space-y-3">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 sm:p-5 space-y-3">
             <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-white">{selectedQrShop.name}</h3>
-              <button type="button" onClick={() => setSelectedQrShop(null)}><X className="h-4 w-4" /></button>
+              <h3 className="text-sm font-bold text-white truncate">{selectedQrShop.name}</h3>
+              <button type="button" onClick={() => setSelectedQrShop(null)}>
+                <X className="h-4 w-4" />
+              </button>
             </div>
             <DualQRCard
               shopName={selectedQrShop.name}
               slotCode={(selectedQrShop.card_code || 'pt-001').toLowerCase()}
-              hubUrl={selectedQrShop.public_hub_url || `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`}
-              reviewUrl={selectedQrShop.review_redirect_url || `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`}
+              hubUrl={
+                selectedQrShop.public_hub_url ||
+                `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`
+              }
+              reviewUrl={
+                selectedQrShop.review_redirect_url ||
+                `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`
+              }
             />
           </div>
         </div>
@@ -953,20 +1504,65 @@ export default function AdminDashboard() {
 
       {settleDrawerPayout && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <form onSubmit={handleSettlePayout} className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-5 text-xs">
-            <div className="flex justify-between"><h2 className="font-bold text-white">Settle Payout #{settleDrawerPayout.id}</h2><button type="button" onClick={() => setSettleDrawerPayout(null)}><X className="h-4 w-4" /></button></div>
-            <input type="number" step="0.01" required value={settleForm.amount} onChange={(e) => setSettleForm({ ...settleForm, amount: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-            <input type="text" required value={settleForm.utr_ref} onChange={(e) => setSettleForm({ ...settleForm, utr_ref: e.target.value })} placeholder="Unique UTR Ref" className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white" />
-            <button type="submit" className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950">Confirm Settlement</button>
+          <form
+            onSubmit={handleSettlePayout}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-5 text-xs"
+          >
+            <div className="flex justify-between">
+              <h2 className="font-bold text-white">Settle Payout #{settleDrawerPayout.id}</h2>
+              <button type="button" onClick={() => setSettleDrawerPayout(null)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              type="number"
+              step="0.01"
+              required
+              value={settleForm.amount}
+              onChange={(e) => setSettleForm({ ...settleForm, amount: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <input
+              type="text"
+              required
+              value={settleForm.utr_ref}
+              onChange={(e) => setSettleForm({ ...settleForm, utr_ref: e.target.value })}
+              placeholder="Unique UTR Ref"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950"
+            >
+              Confirm Settlement
+            </button>
           </form>
         </div>
       )}
 
       {showPrintGrid && (
-        <div className="fixed inset-0 z-40 overflow-auto bg-[#070D17]/95 p-6">
+        <div className="fixed inset-0 z-40 overflow-auto bg-[#070D17]/95 p-4 sm:p-6">
           <div className="mx-auto max-w-4xl space-y-3">
-            <div className="flex justify-between items-center"><span className="text-sm font-bold">Grid ({rangedSlots.length})</span><button type="button" onClick={() => setShowPrintGrid(false)} className="rounded border border-slate-700 px-3 py-1 text-xs">Close</button></div>
-            <div className="grid grid-cols-2 gap-3">{rangedSlots.map((sl) => <div key={sl.code} className="rounded bg-white p-3 text-black text-xs font-bold uppercase">{sl.code}</div>)}</div>
+            <div className="flex justify-between items-center">
+              <span className="text-sm font-bold">Grid ({rangedSlots.length})</span>
+              <button
+                type="button"
+                onClick={() => setShowPrintGrid(false)}
+                className="rounded border border-slate-700 px-3 py-1 text-xs"
+              >
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {rangedSlots.map((sl) => (
+                <div
+                  key={sl.code}
+                  className="rounded bg-white p-3 text-black text-xs font-bold uppercase truncate"
+                >
+                  {sl.code}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
