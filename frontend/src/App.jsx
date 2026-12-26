@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import api from './api';
+import InstallBanner from './components/InstallBanner';
 
 const PublicHub = lazy(() => import('./pages/PublicHub'));
 const Login = lazy(() => import('./pages/Login'));
@@ -226,6 +227,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
         </Suspense>
+        <InstallBanner />
       </BrowserRouter>
     </ErrorBoundary>
   );
