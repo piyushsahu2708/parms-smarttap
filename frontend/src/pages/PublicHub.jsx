@@ -43,6 +43,17 @@ function normalizeHttpUrl(url) {
   return `https://${raw}`;
 }
 
+function extractInstaHandle(rawVal) {
+  const raw = String(rawVal || '').trim();
+  if (!raw) return '';
+  const cleaned = raw
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
+    .replace(/^@/, '')
+    .split(/[/?#]/)[0]
+    .trim();
+  return cleaned;
+}
+
 function normalizeWhatsAppUrl(number, shopName) {
   const digits = String(number || '').replace(/\D/g, '');
   if (!digits) return '';
@@ -141,6 +152,7 @@ export default function PublicHub() {
   const [upiModalOpen, setUpiModalOpen] = useState(false);
   const [upiAmount, setUpiAmount] = useState('');
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [linkNotice, setLinkNotice] = useState('');
 
   const [optIn, setOptIn] = useState(true);
   const [mobile, setMobile] = useState('');
@@ -232,13 +244,42 @@ export default function PublicHub() {
     [shop?.whatsapp_number, shopName]
   );
 
+  const rawMapsUrl = normalizeHttpUrl(
+    shop?.maps_url || shop?.google_maps_url || shop?.location_url
+  );
   const mapsHref =
-    normalizeHttpUrl(shop?.maps_url || shop?.google_maps_url || shop?.location_url) ||
+    rawMapsUrl ||
     `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${shopName} ${city}`)}`;
 
-  const instaHref =
-    normalizeHttpUrl(shop?.instagram_url || shop?.instagram) ||
-    'https://www.instagram.com/';
+  const instaHandle = extractInstaHandle(shop?.instagram_url || shop?.instagram);
+  const instaHref = instaHandle
+    ? `https://www.instagram.com/${encodeURIComponent(instaHandle)}/`
+    : 'https://www.instagram.com/';
+
+  const isIos =
+    typeof navigator !== 'undefined' &&
+    /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+
+  const openExternalSmart = (e, webUrl, appSchemeUrl, missingMsg) => {
+    e.preventDefault();
+    setLinkNotice('');
+    if (!webUrl) {
+      if (missingMsg) setLinkNotice(missingMsg);
+      return;
+    }
+    if (isIos && appSchemeUrl) {
+      const timer = window.setTimeout(() => {
+        window.location.assign(webUrl);
+      }, 650);
+      const onVis = () => {
+        if (document.hidden) window.clearTimeout(timer);
+      };
+      document.addEventListener('visibilitychange', onVis, { once: true });
+      window.location.assign(appSchemeUrl);
+      return;
+    }
+    window.location.assign(webUrl);
+  };
 
   const upiId = shop?.upi_id || shop?.upi || 'parmsgroup@upi';
   const upiHref = buildUpiUrl({
@@ -256,6 +297,11 @@ export default function PublicHub() {
     } catch {
       // ignore clipboard errors
     }
+  };
+
+  const handleOpenUpi = () => {
+    handleCopyUpi();
+    window.location.assign(upiHref);
   };
 
   const handleClaimSubmit = async (e) => {
@@ -511,6 +557,12 @@ export default function PublicHub() {
             </div>
           )}
 
+          {linkNotice && (
+            <div className="rounded-2xl border border-amber-400/40 bg-amber-950/70 px-3.5 py-2.5 text-xs text-amber-100">
+              {linkNotice}
+            </div>
+          )}
+
           {claimedSuccess && (
             <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-950/70 px-3.5 py-2.5 text-xs text-emerald-100">
               <span>{claimedSuccess}</span>
@@ -542,8 +594,6 @@ export default function PublicHub() {
           <a
             href={isSuspended ? undefined : reviewHref}
             onClick={handleReviewClick}
-            target={isSuspended ? undefined : '_blank'}
-            rel={isSuspended ? undefined : 'noreferrer'}
             aria-disabled={isSuspended}
             className={`flex items-center justify-between gap-2.5 rounded-2xl border border-[#D4A72C]/50 bg-[#0D291D]/75 p-3.5 backdrop-blur-md transition ${
               isSuspended ? 'opacity-60 cursor-not-allowed' : 'hover:border-[#F2D16B]'
@@ -571,8 +621,6 @@ export default function PublicHub() {
           {whatsappHref && (
             <a
               href={whatsappHref}
-              target="_blank"
-              rel="noreferrer"
               className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-emerald-400/70"
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -593,8 +641,15 @@ export default function PublicHub() {
           {/* Google Maps */}
           <a
             href={mapsHref}
-            target="_blank"
-            rel="noreferrer"
+            onClick={(e) =>
+              openExternalSmart(
+                e,
+                mapsHref,
+                rawMapsUrl
+                  ? `comgooglemaps://?url=${encodeURIComponent(rawMapsUrl)}`
+                  : `comgooglemaps://?q=${encodeURIComponent(`${shopName} ${city}`)}`
+              )
+            }
             className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-[#E5C158]"
           >
             <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -604,7 +659,7 @@ export default function PublicHub() {
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-bold text-white">Open in Google Maps</div>
                 <div className="text-xs text-[#C7D6CC] truncate">
-                  {city}, Maharashtra · Directions &amp; Hours
+                  {rawMapsUrl ? 'Exact shop location' : `${city} · Directions & Hours`}
                 </div>
               </div>
             </div>
@@ -614,8 +669,13 @@ export default function PublicHub() {
           {/* Instagram */}
           <a
             href={instaHref}
-            target="_blank"
-            rel="noreferrer"
+            onClick={(e) =>
+              openExternalSmart(
+                e,
+                instaHref,
+                instaHandle ? `instagram://user?username=${encodeURIComponent(instaHandle)}` : ''
+              )
+            }
             className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-pink-400/70"
           >
             <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -625,7 +685,7 @@ export default function PublicHub() {
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-bold text-white">Follow on Instagram</div>
                 <div className="text-xs text-[#C7D6CC] truncate">
-                  Latest updates, reels &amp; daily specials
+                  {instaHandle ? `@${instaHandle}` : 'Latest updates, reels & specials'}
                 </div>
               </div>
             </div>
@@ -808,12 +868,13 @@ export default function PublicHub() {
               />
             </label>
 
-            <a
-              href={upiHref}
+            <button
+              type="button"
+              onClick={handleOpenUpi}
               className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-sm font-extrabold text-[#071B13]"
             >
-              Open UPI App
-            </a>
+              Copy UPI &amp; Open App
+            </button>
           </div>
         </div>
       )}
