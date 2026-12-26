@@ -5,6 +5,7 @@ import {
   Bell,
   Camera,
   Check,
+  Copy,
   ExternalLink,
   Gift,
   Lock,
@@ -35,11 +36,37 @@ function resolveApiPath(path) {
   return clean.startsWith('/api/') ? clean : `/api${clean}`;
 }
 
+function normalizeHttpUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `https://${raw}`;
+}
+
 function normalizeWhatsAppUrl(number, shopName) {
   const digits = String(number || '').replace(/\D/g, '');
   if (!digits) return '';
   const text = encodeURIComponent(`Hi ${shopName || 'Team'}, I scanned your Parms SmartTap hub.`);
   return `https://wa.me/${digits}?text=${text}`;
+}
+
+function buildUpiUrl({ upiLink, upiId, payeeName, amount }) {
+  const direct = String(upiLink || '').trim();
+  if (/^upi:\/\//i.test(direct)) {
+    if (!amount || Number(amount) <= 0) return direct;
+    const sep = direct.includes('?') ? '&' : '?';
+    return `${direct}${sep}am=${encodeURIComponent(String(Number(amount)))}&cu=INR`;
+  }
+  const cleanId = String(upiId || '').trim() || 'parmsgroup@upi';
+  const params = new URLSearchParams({
+    pa: cleanId,
+    pn: String(payeeName || 'Parms SmartTap Merchant').trim(),
+    cu: 'INR',
+  });
+  if (amount && Number(amount) > 0) {
+    params.set('am', String(Number(amount)));
+  }
+  return `upi://pay?${params.toString()}`;
 }
 
 function GoldFiligree({ className = '' }) {
@@ -111,6 +138,10 @@ export default function PublicHub() {
   const [spinAngle, setSpinAngle] = useState(0);
   const [wonReward, setWonReward] = useState('');
 
+  const [upiModalOpen, setUpiModalOpen] = useState(false);
+  const [upiAmount, setUpiAmount] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
+
   const [optIn, setOptIn] = useState(true);
   const [mobile, setMobile] = useState('');
   const [submittingLead, setSubmittingLead] = useState(false);
@@ -165,6 +196,12 @@ export default function PublicHub() {
     fetchHub(false);
   }, [fetchHub]);
 
+  const shopName = shop?.name || 'Omkar — Pune';
+  const category = shop?.business_category || shop?.category || 'Specialty & Services';
+  const city = shop?.city || 'Pune';
+  const offerBanner = shop?.offer_banner || '';
+  const showBranding = shop?.show_parms_branding !== false;
+
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '');
   const reviewHref =
     shop?.review_redirect_url ||
@@ -191,13 +228,35 @@ export default function PublicHub() {
   };
 
   const whatsappHref = useMemo(
-    () => normalizeWhatsAppUrl(shop?.whatsapp_number, shop?.name),
-    [shop?.whatsapp_number, shop?.name]
+    () => normalizeWhatsAppUrl(shop?.whatsapp_number, shopName),
+    [shop?.whatsapp_number, shopName]
   );
 
-  const mapsHref = shop?.maps_url || shop?.google_maps_url || '';
-  const instaHref = shop?.instagram_url || '';
-  const upiHref = shop?.upi_link || '';
+  const mapsHref =
+    normalizeHttpUrl(shop?.maps_url || shop?.google_maps_url || shop?.location_url) ||
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${shopName} ${city}`)}`;
+
+  const instaHref =
+    normalizeHttpUrl(shop?.instagram_url || shop?.instagram) ||
+    'https://www.instagram.com/';
+
+  const upiId = shop?.upi_id || shop?.upi || 'parmsgroup@upi';
+  const upiHref = buildUpiUrl({
+    upiLink: shop?.upi_link,
+    upiId,
+    payeeName: shopName,
+    amount: upiAmount,
+  });
+
+  const handleCopyUpi = async () => {
+    try {
+      await navigator.clipboard.writeText(upiId);
+      setCopiedUpi(true);
+      window.setTimeout(() => setCopiedUpi(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const handleClaimSubmit = async (e) => {
     e.preventDefault();
@@ -281,12 +340,6 @@ export default function PublicHub() {
       setSubmittingLead(false);
     }
   };
-
-  const shopName = shop?.name || 'Omkar — Pune';
-  const category = shop?.business_category || shop?.category || 'Specialty & Services';
-  const city = shop?.city || 'Pune';
-  const offerBanner = shop?.offer_banner || '';
-  const showBranding = shop?.show_parms_branding !== false;
 
   if (loading && !shop) {
     return (
@@ -529,7 +582,7 @@ export default function PublicHub() {
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold text-white">Chat on WhatsApp</div>
                   <div className="text-xs text-[#C7D6CC] truncate">
-                    Inquiries, orders & direct support
+                    Inquiries, orders &amp; direct support
                   </div>
                 </div>
               </div>
@@ -537,74 +590,74 @@ export default function PublicHub() {
             </a>
           )}
 
-          {mapsHref && (
-            <a
-              href={mapsHref}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-[#E5C158]"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-300">
-                  <MapPin className="h-5 w-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-white">Open in Google Maps</div>
-                  <div className="text-xs text-[#C7D6CC] truncate">
-                    {city}, Maharashtra · Directions & Hours
-                  </div>
+          {/* Google Maps */}
+          <a
+            href={mapsHref}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-[#E5C158]"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-300">
+                <MapPin className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-white">Open in Google Maps</div>
+                <div className="text-xs text-[#C7D6CC] truncate">
+                  {city}, Maharashtra · Directions &amp; Hours
                 </div>
               </div>
-              <ExternalLink className="h-4 w-4 shrink-0 text-[#E5C158]" />
-            </a>
-          )}
+            </div>
+            <ExternalLink className="h-4 w-4 shrink-0 text-[#E5C158]" />
+          </a>
 
-          {instaHref && (
-            <a
-              href={instaHref}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-pink-400/70"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pink-500/20 text-pink-300">
-                  <Camera className="h-5 w-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-white">Follow on Instagram</div>
-                  <div className="text-xs text-[#C7D6CC] truncate">
-                    Latest updates, reels & daily specials
-                  </div>
+          {/* Instagram */}
+          <a
+            href={instaHref}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-pink-400/70"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pink-500/20 text-pink-300">
+                <Camera className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-white">Follow on Instagram</div>
+                <div className="text-xs text-[#C7D6CC] truncate">
+                  Latest updates, reels &amp; daily specials
                 </div>
               </div>
-              <ExternalLink className="h-4 w-4 shrink-0 text-[#E5C158]" />
-            </a>
-          )}
+            </div>
+            <ExternalLink className="h-4 w-4 shrink-0 text-[#E5C158]" />
+          </a>
 
-          {upiHref && (
-            <a
-              href={upiHref}
-              className="flex items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 backdrop-blur-md transition hover:border-[#E5C158]"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300">
-                  <Wallet className="h-5 w-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-white">Quick Pay via UPI</div>
-                  <div className="text-xs text-[#C7D6CC] truncate">
-                    Instant transfer via GPay, PhonePe, Paytm
-                  </div>
+          {/* Quick Pay via UPI */}
+          <button
+            type="button"
+            onClick={() => setUpiModalOpen(true)}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 text-left backdrop-blur-md transition hover:border-[#E5C158]"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300">
+                <Wallet className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-white">Quick Pay via UPI</div>
+                <div className="text-xs text-[#C7D6CC] truncate">
+                  {upiId} · GPay, PhonePe, Paytm
                 </div>
               </div>
-              <ExternalLink className="h-4 w-4 shrink-0 text-[#E5C158]" />
-            </a>
-          )}
+            </div>
+            <span className="shrink-0 rounded-lg bg-[#D4A72C] px-2.5 py-1 text-[11px] font-bold text-[#071B13]">
+              Pay
+            </span>
+          </button>
 
           <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0C241A]/80 p-3.5 backdrop-blur-md space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-bold text-[#F2D16B]">
-                <Gift className="h-4 w-4 shrink-0" /> Customer Loyalty & Rewards
+                <Gift className="h-4 w-4 shrink-0" /> Customer Loyalty &amp; Rewards
               </h2>
               <button
                 type="button"
@@ -651,7 +704,7 @@ export default function PublicHub() {
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <Sparkles className="h-5 w-5 shrink-0 text-[#F2D16B]" />
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold text-white">Spin & Win Today&apos;s Offer</div>
+                <div className="text-sm font-bold text-white">Spin &amp; Win Today&apos;s Offer</div>
                 <div className="text-xs text-[#C7D6CC] truncate">
                   {wonReward ? `Won: ${wonReward}` : 'Tap to try your luck on your visit'}
                 </div>
@@ -667,7 +720,7 @@ export default function PublicHub() {
             className="rounded-2xl border border-[#D4A72C]/40 bg-[#0A1E15]/85 p-3.5 backdrop-blur-md space-y-2.5"
           >
             <div className="flex items-center gap-2 text-sm font-bold text-[#F2D16B]">
-              <Bell className="h-4 w-4" /> Get Special Offers & Updates
+              <Bell className="h-4 w-4" /> Get Special Offers &amp; Updates
             </div>
 
             <label className="flex items-start gap-2 text-xs text-[#D6E2DA]">
@@ -677,7 +730,7 @@ export default function PublicHub() {
                 onChange={(e) => setOptIn(e.target.checked)}
                 className="mt-0.5 h-4 w-4 accent-[#D4A72C]"
               />
-              <span>Notify me of weekly offers, updates & direct support via WhatsApp/SMS</span>
+              <span>Notify me of weekly offers, updates &amp; direct support via WhatsApp/SMS</span>
             </label>
 
             <div className="flex gap-2">
@@ -716,11 +769,60 @@ export default function PublicHub() {
         )}
       </div>
 
+      {upiModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B] p-5 space-y-3.5 text-slate-100">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-[#F2D16B]">UPI Payment · {shopName}</span>
+              <button
+                type="button"
+                onClick={() => setUpiModalOpen(false)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs">
+              <span className="font-mono text-emerald-300 truncate">{upiId}</span>
+              <button
+                type="button"
+                onClick={handleCopyUpi}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D4A72C]/20 px-2.5 py-1 text-[#F2D16B]"
+              >
+                {copiedUpi ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedUpi ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+
+            <label className="block space-y-1 text-xs text-[#C7D5CC]">
+              <span>Amount (₹ optional)</span>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={upiAmount}
+                onChange={(e) => setUpiAmount(e.target.value)}
+                placeholder="e.g. 250"
+                className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-sm text-white focus:border-[#F2D16B] focus:outline-none"
+              />
+            </label>
+
+            <a
+              href={upiHref}
+              className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-sm font-extrabold text-[#071B13]"
+            >
+              Open UPI App
+            </a>
+          </div>
+        </div>
+      )}
+
       {spinOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B] p-5 text-center space-y-4">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-[#F2D16B]">Spin & Win</span>
+              <span className="text-sm font-bold text-[#F2D16B]">Spin &amp; Win</span>
               <button
                 type="button"
                 onClick={() => setSpinOpen(false)}
