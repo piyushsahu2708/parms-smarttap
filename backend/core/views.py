@@ -1,7 +1,6 @@
 import csv
 import hashlib
 import hmac
-import io
 import json
 import logging
 import secrets
@@ -19,10 +18,10 @@ from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import IntegrityError, connection, transaction
 from django.db.models import F, Sum
-from django.http import HttpResponse, StreamingHttpResponse
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
-from django.utils.dateparse import parse_date, parse_datetime
+from django.utils.dateparse import parse_date
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.utils.text import slugify
@@ -39,7 +38,6 @@ from .models import (
     ChangeRequest,
     Expense,
     InventoryItem,
-    OrderLineItem,
     PasswordResetOTP,
     PaymentTransaction,
     ProductItem,
@@ -805,13 +803,22 @@ def public_hub(request, code):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
     TapEvent.objects.create(shop=shop, event_type='hub_view')
     _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.SOCIAL)
+    maps_value = getattr(shop, 'maps_url', '') or ''
     return Response({
         'card_code': slot.code,
         'name': shop.name,
         'city': shop.city,
         'category': shop.business_category,
-        'google_review_url': shop.google_review_url,
-        'whatsapp_number': shop.whatsapp_number,
+        'business_category': shop.business_category,
+        'google_review_url': shop.google_review_url or '',
+        'whatsapp_number': shop.whatsapp_number or '',
+        'instagram_url': getattr(shop, 'instagram_url', '') or '',
+        'facebook_url': getattr(shop, 'facebook_url', '') or '',
+        'maps_url': maps_value,
+        'google_maps_url': maps_value,
+        'upi_link': getattr(shop, 'upi_link', '') or '',
+        'offer_banner': getattr(shop, 'offer_banner', '') or '',
+        'show_parms_branding': getattr(shop, 'show_parms_branding', True),
         'status': shop.status,
         'claimable': False,
     })
@@ -881,7 +888,12 @@ def public_review_redirect(request, code):
     if _is_dummy_slot_shop(shop, owner):
         _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.KIT)
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
-    if shop.status == 'suspended' or shop.orders.filter(payment_hold=True).exists():
+    has_hold = False
+    try:
+        has_hold = shop.orders.filter(payment_hold=True).exists()
+    except Exception:
+        has_hold = SalesOrder.objects.filter(shop=shop, payment_hold=True).exists()
+    if shop.status == 'suspended' or has_hold:
         _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
         return Response({'detail': 'This shop hub is currently on payment hold.'}, status=status.HTTP_423_LOCKED)
     TapEvent.objects.create(shop=shop, event_type='review_click')
