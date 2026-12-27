@@ -46,6 +46,7 @@ urlpatterns = [
     path('admin/shops/<int:shop_id>/toggle-active/', views.admin_toggle_shop_active, name='admin_toggle_shop_active'),
     path('admin/shops/<int:shop_id>/', views.admin_delete_shop, name='admin_delete_shop'),
     path('admin/employees/', views.admin_employee_list, name='admin_employee_list'),
+    path('admin/employees/<int:profile_id>/', views.admin_employee_delete_view, name='admin_employee_delete'),
     path('admin/employees/<int:profile_id>/<str:action_name>/', views.admin_employee_action, name='admin_employee_action'),
     path('admin/roles/', views.admin_roles_view, name='admin_roles'),
     path('admin/roles/<int:assignment_id>/', views.admin_role_detail_view, name='admin_role_detail'),

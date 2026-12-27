@@ -1729,6 +1729,31 @@ def admin_employee_action(request, profile_id, action_name):
     return Response(UserProfileSerializer(profile).data)
 
 
+@api_view(['DELETE'])
+@permission_classes([IsSuperAdmin])
+def admin_employee_delete_view(request, profile_id):
+    profile = get_object_or_404(UserProfile, id=profile_id, role='employee')
+    delete_user = str(request.query_params.get('delete_user', 'true')).lower() in ('1', 'true', 'yes')
+    with transaction.atomic():
+        user = profile.user
+        username = user.username if user else ''
+        if user and Shop.objects.filter(onboarded_by=user).exists():
+            Shop.objects.filter(onboarded_by=user).update(onboarded_by=None)
+        if user:
+            AdminRoleAssignment.objects.filter(user=user).delete()
+        profile.delete()
+        if delete_user and user and not user.is_staff and not user.is_superuser:
+            user.delete()
+        record_audit(
+            request.user,
+            'employee_deleted',
+            'profile',
+            profile_id,
+            {'username': username, 'delete_user': delete_user},
+        )
+    return Response({'detail': f'Employee "{username}" deleted.'}, status=status.HTTP_200_OK)
+
+
 @api_view(['GET', 'POST'])
 @permission_classes([IsSuperAdmin])
 def admin_roles_view(request):
@@ -1784,12 +1809,31 @@ def admin_role_detail_view(request, assignment_id):
             record_audit(request.user, 'admin_role_revoked', 'admin_role', assignment_id, {'target_user': target_username})
             return Response({'detail': 'Role revoked.'}, status=status.HTTP_200_OK)
         data = request.data
-        assignment.role = (data.get('role') or assignment.role).strip().upper()
+        role = (data.get('role') or assignment.role).strip().upper()
+        if role not in AdminRoleAssignment.Role.values:
+            return Response({'detail': 'Invalid role.'}, status=status.HTTP_400_BAD_REQUEST)
+        assignment.role = role
         assignment.is_active = bool(data.get('is_active', assignment.is_active))
+        for flag in (
+            'can_view_finance',
+            'can_settle_payouts',
+            'can_manage_expenses',
+            'can_issue_refunds',
+            'can_delete_shops',
+            'can_export_csv',
+        ):
+            if flag in data:
+                setattr(assignment, flag, bool(data.get(flag)))
         assignment.role_version = (assignment.role_version or 1) + 1
         assignment.assigned_by = request.user
         assignment.save()
-        record_audit(request.user, 'admin_role_updated', 'admin_role', assignment.id, {'role_version': assignment.role_version})
+        record_audit(
+            request.user,
+            'admin_role_updated',
+            'admin_role',
+            assignment.id,
+            {'role': assignment.role, 'is_active': assignment.is_active, 'role_version': assignment.role_version},
+        )
     return Response(AdminRoleAssignmentSerializer(assignment).data)
 
 
@@ -2199,7 +2243,11 @@ def admin_export_csv_view(request, export_type):
             if end_dt:
                 qs = qs.filter(created_at__lte=end_dt)
             for o in qs.iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (o.id, o.shop.name, o.shop.city, o.slot_code, o.plan.code, o.gross_amount, o.paid_amount, o.refunded_amount, o.payment_status, o.aging_bucket, o.payment_hold, o.created_at.isoformat())])
+                shop_name = o.shop.name if o.shop else ''
+                shop_city = o.shop.city if o.shop else ''
+                plan_code = o.plan.code if o.plan else ''
+                created_iso = o.created_at.isoformat() if o.created_at else ''
+                yield writer.writerow([_safe_csv_cell(x) for x in (o.id, shop_name, shop_city, o.slot_code, plan_code, o.gross_amount, o.paid_amount, o.refunded_amount, o.payment_status, o.aging_bucket, o.payment_hold, created_iso)])
         elif export_type == 'expenses':
             yield writer.writerow(['id', 'category', 'city', 'amount', 'expense_date', 'vendor', 'notes'])
             qs = Expense.objects.order_by('-expense_date')
@@ -2208,12 +2256,14 @@ def admin_export_csv_view(request, export_type):
             if end_d:
                 qs = qs.filter(expense_date__lte=end_d)
             for e in qs.iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (e.id, e.category, e.city, e.amount, e.expense_date.isoformat(), e.vendor, e.notes)])
+                exp_date = e.expense_date.isoformat() if e.expense_date else ''
+                yield writer.writerow([_safe_csv_cell(x) for x in (e.id, e.category, e.city, e.amount, exp_date, e.vendor, e.notes)])
         elif export_type == 'payouts':
             yield writer.writerow(['id', 'salesman', 'period_start', 'period_end', 'earned_commission', 'paid_amount', 'status', 'utr_ref'])
             qs = SalesmanPayout.objects.select_related('salesman').order_by('-period_end')
             for p in qs.iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (p.id, p.salesman.username, p.period_start, p.period_end, p.earned_commission, p.paid_amount, p.status, p.utr_ref or '')])
+                salesman_name = p.salesman.username if p.salesman else ''
+                yield writer.writerow([_safe_csv_cell(x) for x in (p.id, salesman_name, p.period_start, p.period_end, p.earned_commission, p.paid_amount, p.status, p.utr_ref or '')])
         elif export_type == 'batch-profit':
             yield writer.writerow(['prefix', 'start_num', 'end_num', 'city', 'total_cogs'])
             for b in SlotBatchCost.objects.order_by('-created_at').iterator(chunk_size=500):
@@ -2226,7 +2276,8 @@ def admin_export_csv_view(request, export_type):
             if end_dt:
                 qs = qs.filter(scanned_at__lte=end_dt)
             for ev in qs.iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (ev.id, ev.slot_code, ev.shop.name if ev.shop else '', ev.qr_kind, ev.is_bot, ev.is_unique_window, ev.scanned_at.isoformat())])
+                scanned_iso = ev.scanned_at.isoformat() if ev.scanned_at else ''
+                yield writer.writerow([_safe_csv_cell(x) for x in (ev.id, ev.slot_code, ev.shop.name if ev.shop else '', ev.qr_kind, ev.is_bot, ev.is_unique_window, scanned_iso)])
 
     record_audit(request.user, 'csv_exported', 'export', export_type, {'streaming': True, 'start': start_str, 'end': end_str})
     resp = StreamingHttpResponse(_rows(), content_type='text/csv; charset=utf-8')

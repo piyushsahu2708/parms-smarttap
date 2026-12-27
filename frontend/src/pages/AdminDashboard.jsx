@@ -32,6 +32,15 @@ import DualQRCard from '../components/DualQRCard';
 
 const BATCH_HISTORY_KEY = 'parms_slot_batch_history_v1';
 
+const PERMISSION_FIELDS = [
+  ['can_view_finance', 'View Finance'],
+  ['can_settle_payouts', 'Settle Payouts'],
+  ['can_manage_expenses', 'Manage Expenses'],
+  ['can_issue_refunds', 'Issue Refunds'],
+  ['can_delete_shops', 'Delete Shops'],
+  ['can_export_csv', 'Export CSV'],
+];
+
 function resolvePath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
   if (base.endsWith('/api')) return path;
@@ -445,6 +454,10 @@ export default function AdminDashboard() {
     () => requests.filter((r) => r.status === 'pending').length,
     [requests]
   );
+  const pendingEmployeesCount = useMemo(
+    () => employees.filter((e) => e.approval_status === 'pending').length,
+    [employees]
+  );
   const lowStockCount = useMemo(() => inventory.filter((i) => i.is_low_stock).length, [inventory]);
   const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
 
@@ -463,20 +476,104 @@ export default function AdminDashboard() {
       { id: 'shops', label: 'Shops & Directory', icon: Store, count: shops.length, show: true },
       { id: 'qr-grid', label: 'QR Grid & Stands', icon: QrCode, show: true },
       { id: 'pdf-gen', label: 'Range PDF Generator', icon: Printer, count: batchHistory.length, show: true },
-      { id: 'staff', label: 'Staff Management', icon: Users, count: employees.length, show: isOwnerAccess },
+      { id: 'staff', label: 'Staff Management', icon: Users, count: pendingEmployeesCount || employees.length, show: isOwnerAccess },
       { id: 'payouts', label: 'Payouts', icon: Wallet, count: pendingPayoutsCount, show: canViewFinance || canSettlePayouts },
       { id: 'inventory', label: 'Stock & Inventory', icon: Package, count: lowStockCount, show: canManageExpenses },
       { id: 'audit', label: 'Audit Logs', icon: ClipboardList, show: isOwnerAccess },
       { id: 'settings', label: 'System Settings', icon: Settings, show: isOwnerAccess },
     ];
     return items.filter((i) => i.show);
-  }, [pendingRequestsCount, shops.length, batchHistory.length, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
+  }, [pendingRequestsCount, shops.length, batchHistory.length, pendingEmployeesCount, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
 
   useEffect(() => {
     if (navItems.length > 0 && !navItems.some((n) => n.id === activeNav)) {
       setActiveNav(navItems[0].id);
     }
   }, [navItems, activeNav]);
+
+  const handleEmployeeAction = async (profileId, actionName) => {
+    setBusyId(profileId);
+    clearBanners();
+    try {
+      await api.post(
+        resolvePath(`/admin/employees/${profileId}/${actionName}/`),
+        {},
+        { headers: getAuthHeaders() }
+      );
+      setStatusMsg(`Employee #${profileId} ${actionName}d.`);
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, `Employee ${actionName} failed`));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteEmployee = async (emp) => {
+    if (!window.confirm(`Delete employee "${emp.username}" aur uska account?`)) return;
+    setBusyId(emp.id);
+    clearBanners();
+    try {
+      await api.delete(resolvePath(`/admin/employees/${emp.id}/?delete_user=true`), {
+        headers: getAuthHeaders(),
+      });
+      setStatusMsg(`Employee "${emp.username}" deleted.`);
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, 'Employee delete failed'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateRole = async (assignment, patch) => {
+    setBusyId(assignment.id);
+    clearBanners();
+    try {
+      await api.patch(resolvePath(`/admin/roles/${assignment.id}/`), patch, {
+        headers: getAuthHeaders(),
+      });
+      setStatusMsg(`Updated ${assignment.username} role/permissions.`);
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, 'Role update failed'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevokeRole = async (assignment) => {
+    if (!window.confirm(`Revoke admin role for "${assignment.username}"?`)) return;
+    setBusyId(assignment.id);
+    clearBanners();
+    try {
+      await api.delete(resolvePath(`/admin/roles/${assignment.id}/`), {
+        headers: getAuthHeaders(),
+      });
+      setStatusMsg(`Role revoked for ${assignment.username}.`);
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, 'Role revoke failed'));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleDeleteBatch = async (batch) => {
     if (!batch?.id) return;
@@ -683,9 +780,14 @@ export default function AdminDashboard() {
   const handleAssignRole = async (e) => {
     e.preventDefault();
     clearBanners();
+    const cleanUsername = (roleForm.username || '').trim();
+    if (!cleanUsername) {
+      setErrorMsg('Username enter karein.');
+      return;
+    }
     try {
-      await api.post(resolvePath('/admin/roles/'), roleForm, { headers: getAuthHeaders() });
-      setStatusMsg(`Role assigned to ${roleForm.username}.`);
+      await api.post(resolvePath('/admin/roles/'), { ...roleForm, username: cleanUsername }, { headers: getAuthHeaders() });
+      setStatusMsg(`Role assigned to ${cleanUsername}.`);
       setRoleForm((prev) => ({ ...prev, username: '' }));
       await loadAll();
     } catch (err) {
@@ -929,7 +1031,7 @@ export default function AdminDashboard() {
                 {typeof item.count === 'number' && (
                   <span
                     className={`ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] tabular-nums ${
-                      item.id === 'requests' && item.count > 0
+                      (item.id === 'requests' || item.id === 'staff') && item.count > 0
                         ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                         : 'bg-slate-800 text-slate-300'
                     }`}
@@ -997,14 +1099,27 @@ export default function AdminDashboard() {
                 </p>
               </div>
             </div>
-            {pendingRequestsCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveNav('requests')}
-                className="shrink-0 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
-              >
-                {pendingRequestsCount} Pending Requests
-              </button>
+            {(pendingRequestsCount > 0 || pendingEmployeesCount > 0) && (
+              <div className="flex items-center gap-2 shrink-0">
+                {pendingEmployeesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav('staff')}
+                    className="rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    {pendingEmployeesCount} Staff Pending
+                  </button>
+                )}
+                {pendingRequestsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav('requests')}
+                    className="rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    {pendingRequestsCount} Pending Requests
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -1076,9 +1191,11 @@ export default function AdminDashboard() {
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-[11px] text-slate-400">Pending Requests</div>
             <div className="mt-1 text-xl sm:text-2xl font-extrabold text-amber-300 tabular-nums">
-              {pendingRequestsCount}
+              {pendingRequestsCount + pendingEmployeesCount}
             </div>
-            <div className="mt-1 text-[11px] text-slate-400">Review URL &amp; Slot Approvals</div>
+            <div className="mt-1 text-[11px] text-slate-400">
+              {pendingRequestsCount} URL · {pendingEmployeesCount} Staff
+            </div>
           </div>
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-[11px] text-slate-400">Total Payouts Due</div>
@@ -1612,43 +1729,204 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'staff' && isOwnerAccess && (
-          <form
-            onSubmit={handleAssignRole}
-            className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs max-w-lg"
-          >
-            <h2 className="text-sm font-bold text-white">Assign Admin Role</h2>
-            <input
-              type="text"
-              required
-              value={roleForm.username}
-              onChange={(e) => setRoleForm({ ...roleForm, username: e.target.value })}
-              placeholder="Username"
-              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
-            />
-            <select
-              value={roleForm.role}
-              onChange={(e) => setRoleForm({ ...roleForm, role: e.target.value })}
-              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
-            >
-              <option value="FINANCE_ADMIN">FINANCE_ADMIN</option>
-              <option value="CO_ADMIN">CO_ADMIN</option>
-              <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-              <option value="SALES_STAFF">SALES_STAFF</option>
-            </select>
-            <button
-              type="submit"
-              className="w-full sm:w-auto rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950"
-            >
-              Save Role
-            </button>
-            <div className="space-y-1.5">
-              {roles.map((r) => (
-                <div key={r.id} className="rounded bg-[#070D17] px-3 py-2 break-all">
-                  {r.username} · {r.role} · v{r.role_version || 1}
+          <div className="space-y-4 text-xs">
+            <section className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-white">Employee Approval Requests</h2>
+                  <p className="text-[11px] text-slate-400">
+                    Pending, approved, reject, suspend aur delete actions.
+                  </p>
                 </div>
-              ))}
-            </div>
-          </form>
+                <button
+                  type="button"
+                  onClick={() => loadAll(analyticsPeriod)}
+                  className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-1.5 text-emerald-300"
+                >
+                  Reload
+                </button>
+              </div>
+
+              {employees.length === 0 ? (
+                <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-slate-400">
+                  Abhi koi employee profile nahi hai.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {employees.map((emp) => (
+                    <div
+                      key={emp.id}
+                      className="rounded-xl border border-slate-800 bg-[#070D17] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white">{emp.username}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                              emp.approval_status === 'pending'
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : emp.approval_status === 'approved'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-rose-500/20 text-rose-300'
+                            }`}
+                          >
+                            {emp.approval_status}
+                          </span>
+                          {emp.employee_code && (
+                            <span className="text-slate-400">Code: {emp.employee_code}</span>
+                          )}
+                        </div>
+                        <div className="text-slate-400 break-all">
+                          {emp.email || 'No email'} · {emp.phone || '—'} · {emp.city || 'Pune'}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {emp.approval_status !== 'approved' && (
+                          <button
+                            type="button"
+                            disabled={busyId === emp.id}
+                            onClick={() => handleEmployeeAction(emp.id, 'approve')}
+                            className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 disabled:opacity-60"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {emp.approval_status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={busyId === emp.id}
+                            onClick={() => handleEmployeeAction(emp.id, 'reject')}
+                            className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 disabled:opacity-60"
+                          >
+                            Reject
+                          </button>
+                        )}
+                        {emp.approval_status === 'approved' && (
+                          <button
+                            type="button"
+                            disabled={busyId === emp.id}
+                            onClick={() => handleEmployeeAction(emp.id, 'suspend')}
+                            className="rounded-lg border border-amber-500/45 bg-amber-950/40 px-3 py-1.5 font-semibold text-amber-200 disabled:opacity-60"
+                          >
+                            Suspend
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyId === emp.id}
+                          onClick={() => handleDeleteEmployee(emp)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 disabled:opacity-60"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <form
+              onSubmit={handleAssignRole}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 max-w-2xl"
+            >
+              <h2 className="text-sm font-bold text-white">Assign Admin Role</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  value={roleForm.username}
+                  onChange={(e) => setRoleForm({ ...roleForm, username: e.target.value })}
+                  placeholder="Username"
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                />
+                <select
+                  value={roleForm.role}
+                  onChange={(e) => setRoleForm({ ...roleForm, role: e.target.value })}
+                  className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                >
+                  <option value="FINANCE_ADMIN">FINANCE_ADMIN</option>
+                  <option value="CO_ADMIN">CO_ADMIN</option>
+                  <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                  <option value="SALES_STAFF">SALES_STAFF</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {PERMISSION_FIELDS.map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(roleForm[key])}
+                      onChange={(e) => setRoleForm({ ...roleForm, [key]: e.target.checked })}
+                      className="h-3.5 w-3.5 accent-emerald-400"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+              <button
+                type="submit"
+                className="w-full sm:w-auto rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+              >
+                Save Role
+              </button>
+
+              <div className="space-y-2 pt-1">
+                {roles.map((r) => (
+                  <div
+                    key={r.id}
+                    className="rounded-xl border border-slate-800 bg-[#070D17] p-3 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-white break-all">
+                        {r.username} · {r.role} · v{r.role_version || 1}
+                        {!r.is_active && (
+                          <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-200">
+                            INACTIVE
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === r.id}
+                          onClick={() => handleUpdateRole(r, { is_active: !r.is_active })}
+                          className="rounded-lg border border-slate-700 px-2.5 py-1 text-slate-200"
+                        >
+                          {r.is_active ? 'Disable' : 'Enable'}
+                        </button>
+                        {r.username !== me?.username && (
+                          <button
+                            type="button"
+                            disabled={busyId === r.id}
+                            onClick={() => handleRevokeRole(r)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-2.5 py-1 text-rose-200"
+                          >
+                            <Trash2 className="h-3 w-3" /> Revoke
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
+                      {PERMISSION_FIELDS.map(([key, label]) => (
+                        <label key={key} className="flex items-center gap-1.5 text-slate-300">
+                          <input
+                            type="checkbox"
+                            disabled={busyId === r.id}
+                            checked={Boolean(r[key])}
+                            onChange={(e) => handleUpdateRole(r, { [key]: e.target.checked })}
+                            className="h-3 w-3 accent-emerald-400"
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </form>
+          </div>
         )}
 
         {activeNav === 'payouts' && (
