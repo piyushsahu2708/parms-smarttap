@@ -29,48 +29,57 @@ def get_or_build_profile(user):
         role = 'admin'
         approval_status = 'approved'
     else:
-        profile = UserProfile.objects.filter(user=user).first()
-        if profile:
-            return profile
+        try:
+            profile = UserProfile.objects.filter(user=user).first()
+            if profile:
+                return profile
+        except Exception:
+            pass
         role = 'owner'
         approval_status = 'approved' if user.is_active else 'pending'
 
-    profile, _ = UserProfile.objects.get_or_create(
-        user=user,
-        defaults={
-            'role': role,
-            'approval_status': approval_status,
-        },
-    )
-    if (user.is_staff or user.is_superuser) and (
-        profile.role != 'admin' or profile.approval_status != 'approved'
-    ):
-        profile.role = 'admin'
-        profile.approval_status = 'approved'
-        profile.save(update_fields=['role', 'approval_status'])
-    return profile
+    try:
+        profile, _ = UserProfile.objects.get_or_create(
+            user=user,
+            defaults={
+                'role': role,
+                'approval_status': approval_status,
+            },
+        )
+        if (user.is_staff or user.is_superuser) and (
+            profile.role != 'admin' or profile.approval_status != 'approved'
+        ):
+            profile.role = 'admin'
+            profile.approval_status = 'approved'
+            profile.save(update_fields=['role', 'approval_status'])
+        return profile
+    except Exception:
+        return UserProfile(user=user, role=role, approval_status=approval_status)
 
 
 def ensure_admin_role(user):
-    if not user or not user.is_authenticated:
+    if not user or not getattr(user, 'is_authenticated', False):
         return None
-    existing = AdminRoleAssignment.objects.filter(user=user).first()
-    if existing:
-        return existing
     is_super = bool(user.is_superuser or user.is_staff)
-    role = AdminRoleAssignment.Role.SUPER_ADMIN if is_super else AdminRoleAssignment.Role.SALES_STAFF
-    return AdminRoleAssignment.objects.create(
-        user=user,
-        role=role,
-        is_active=True,
-        role_version=1,
-        can_view_finance=is_super,
-        can_settle_payouts=is_super,
-        can_manage_expenses=is_super,
-        can_issue_refunds=is_super,
-        can_delete_shops=is_super,
-        can_export_csv=is_super,
-    )
+    try:
+        existing = AdminRoleAssignment.objects.filter(user=user).first()
+        if existing:
+            return existing
+        role = AdminRoleAssignment.Role.SUPER_ADMIN if is_super else AdminRoleAssignment.Role.SALES_STAFF
+        return AdminRoleAssignment.objects.create(
+            user=user,
+            role=role,
+            is_active=True,
+            role_version=1,
+            can_view_finance=is_super,
+            can_settle_payouts=is_super,
+            can_manage_expenses=is_super,
+            can_issue_refunds=is_super,
+            can_delete_shops=is_super,
+            can_export_csv=is_super,
+        )
+    except Exception:
+        return None
 
 
 class AdminRoleAssignmentSerializer(serializers.ModelSerializer):
@@ -445,15 +454,23 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
     @classmethod
     def get_token(cls, user):
         token = super().get_token(user)
-        profile = get_or_build_profile(user)
-        assignment = ensure_admin_role(user)
         token['username'] = user.username
         token['is_staff'] = bool(user.is_staff)
         token['is_superuser'] = bool(user.is_superuser)
-        token['role'] = profile.role
-        token['admin_role'] = assignment.role if assignment else ''
-        token['role_version'] = assignment.role_version if assignment else 1
-        token['approval_status'] = profile.approval_status
+        try:
+            profile = get_or_build_profile(user)
+            token['role'] = profile.role
+            token['approval_status'] = profile.approval_status
+        except Exception:
+            token['role'] = 'admin' if (user.is_staff or user.is_superuser) else 'owner'
+            token['approval_status'] = 'approved'
+        try:
+            assignment = ensure_admin_role(user)
+            token['admin_role'] = assignment.role if assignment else ''
+            token['role_version'] = assignment.role_version if assignment else 1
+        except Exception:
+            token['admin_role'] = 'SUPER_ADMIN' if user.is_superuser else ''
+            token['role_version'] = 1
         return token
 
     def _resolve_user(self, identifier: str, password: str):
@@ -494,12 +511,12 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
 
         matched_user = User.objects.filter(username__iexact=clean_id).first()
         if matched_user is not None:
-            profile = get_or_build_profile(matched_user)
-            if profile.role == 'employee' and profile.approval_status != 'approved':
-                raise serializers.ValidationError(
-                    {'detail': 'Your employee account is pending approval by Parms Admin.'}
-                )
             if not matched_user.is_active:
+                profile = get_or_build_profile(matched_user)
+                if profile.role == 'employee' and profile.approval_status != 'approved':
+                    raise serializers.ValidationError(
+                        {'detail': 'Your employee account is pending approval by Parms Admin.'}
+                    )
                 raise serializers.ValidationError(
                     {'detail': 'Account is inactive or awaiting approval.'}
                 )
@@ -510,39 +527,50 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
         password = attrs.get('password') or ''
         resolved_user = self._resolve_user(identifier, password)
 
-        if resolved_user is not None:
-            attrs[self.username_field] = resolved_user.get_username()
+        user = None
+        if resolved_user is not None and resolved_user.is_active and resolved_user.check_password(password):
+            user = resolved_user
         else:
-            attrs[self.username_field] = identifier
-
-        # Ensure case-insensitive username auth works even if a custom backend is strict
-        if resolved_user is not None and resolved_user.is_active:
             auth_user = authenticate(
                 request=self.context.get('request'),
-                username=resolved_user.get_username(),
+                username=resolved_user.get_username() if resolved_user else identifier,
                 password=password,
             )
-            if auth_user is None and resolved_user.check_password(password):
-                refresh = self.get_token(resolved_user)
-                self.user = resolved_user
-                profile = get_or_build_profile(resolved_user)
-                assignment = ensure_admin_role(resolved_user)
-                return {
-                    'refresh': str(refresh),
-                    'access': str(refresh.access_token),
-                    'role': profile.role,
-                    'admin_role': assignment.role if assignment else '',
-                    'role_version': assignment.role_version if assignment else 1,
-                    'approval_status': profile.approval_status,
-                    'username': resolved_user.username,
-                }
+            if auth_user is not None and auth_user.is_active:
+                user = auth_user
 
-        data = super().validate(attrs)
-        profile = get_or_build_profile(self.user)
-        assignment = ensure_admin_role(self.user)
-        data['role'] = profile.role
-        data['admin_role'] = assignment.role if assignment else ''
-        data['role_version'] = assignment.role_version if assignment else 1
-        data['approval_status'] = profile.approval_status
-        data['username'] = self.user.username
-        return data
+        if user is None:
+            raise serializers.ValidationError({'detail': 'Invalid username/email or password.'})
+
+        refresh = self.get_token(user)
+        self.user = user
+
+        role = 'admin' if (user.is_staff or user.is_superuser) else 'owner'
+        approval_status = 'approved'
+        admin_role = 'SUPER_ADMIN' if user.is_superuser else ''
+        role_version = 1
+
+        try:
+            profile = get_or_build_profile(user)
+            role = profile.role
+            approval_status = profile.approval_status
+        except Exception:
+            pass
+
+        try:
+            assignment = ensure_admin_role(user)
+            if assignment:
+                admin_role = assignment.role
+                role_version = assignment.role_version or 1
+        except Exception:
+            pass
+
+        return {
+            'refresh': str(refresh),
+            'access': str(refresh.access_token),
+            'role': role,
+            'admin_role': admin_role,
+            'role_version': role_version,
+            'approval_status': approval_status,
+            'username': user.username,
+        }

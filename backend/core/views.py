@@ -1,2214 +1,1994 @@
-import csv
-import hashlib
-import hmac
-import json
-import logging
-import secrets
-from datetime import datetime, time, timedelta
-from decimal import Decimal, InvalidOperation
-from urllib import error as url_error
-from urllib import request as url_request
-from zoneinfo import ZoneInfo
-
-from django.conf import settings
-from django.contrib.auth import get_user_model
-from django.contrib.auth.hashers import check_password, make_password
-from django.contrib.auth.tokens import default_token_generator
-from django.core.cache import cache
-from django.core.mail import send_mail
-from django.db import IntegrityError, connection, transaction
-from django.db.models import F, Sum
-from django.http import StreamingHttpResponse
-from django.shortcuts import get_object_or_404, redirect
-from django.utils import timezone
-from django.utils.dateparse import parse_date
-from django.utils.encoding import force_bytes, force_str
-from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
-from django.utils.text import slugify
-from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, BasePermission, IsAdminUser, IsAuthenticated
-from rest_framework.response import Response
-from rest_framework_simplejwt.views import TokenObtainPairView
-
-from .models import (
-    AdminRoleAssignment,
-    AuditLog,
-    CardSlot,
-    ChangeRequest,
-    CustomerContact,
-    Expense,
-    InventoryItem,
-    PasswordResetOTP,
-    PaymentTransaction,
-    PrivateFeedback,
-    ProductItem,
-    ProductPlan,
-    QRScanEvent,
-    RefundRecord,
-    SalesOrder,
-    SalesmanPayout,
-    Shop,
-    ShopBrandingConfig,
-    SlotBatch,
-    SlotBatchCost,
-    TapEvent,
-    UserProfile,
-)
-from .serializers import (
-    AdminRoleAssignmentSerializer,
-    AuditLogSerializer,
-    ChangeRequestSerializer,
-    EmailOrUsernameTokenObtainPairSerializer,
-    EmployeeRegisterSerializer,
-    ExpenseSerializer,
-    InventoryItemSerializer,
-    OwnerRegisterSerializer,
-    ProductItemSerializer,
-    ProductPlanSerializer,
-    SalesOrderSerializer,
-    SalesmanPayoutSerializer,
-    ShopSerializer,
-    SlotBatchCostSerializer,
-    UserProfileSerializer,
-    ensure_admin_role,
-    get_or_build_profile,
-)
-
-logger = logging.getLogger(__name__)
-User = get_user_model()
-IST = ZoneInfo('Asia/Kolkata')
-
-OTP_TTL_MINUTES = 10
-OTP_RESEND_COOLDOWN_SECONDS = 60
-OTP_MAX_ATTEMPTS = 5
-GENERIC_OTP_MESSAGE = 'If this email is registered, an OTP has been sent.'
-BOT_TOKENS = ('bot', 'crawler', 'spider', 'headless', 'preview', 'slurp', 'curl', 'python-requests')
-
-
-def _safe_csv_cell(value):
-    s = '' if value is None else str(value)
-    if s.startswith(('=', '+', '-', '@', '\t', '\r')):
-        return "'" + s
-    return s
-
-
-def _table_exists(table_name: str) -> bool:
-    try:
-        return table_name in connection.introspection.table_names()
-    except Exception:
-        return False
-
-
-def _ensure_role_table_if_missing() -> bool:
-    table_name = AdminRoleAssignment._meta.db_table
-    if _table_exists(table_name):
-        return True
-    try:
-        with connection.schema_editor() as editor:
-            editor.create_model(AdminRoleAssignment)
-        return _table_exists(table_name)
-    except Exception:
-        logger.exception('Could not auto-create %s', table_name)
-        return False
-
-
-def _get_active_role_obj(user):
-    if not user or not user.is_authenticated:
-        return None
-    if not _table_exists(AdminRoleAssignment._meta.db_table):
-        return None
-    try:
-        return AdminRoleAssignment.objects.filter(user=user, is_active=True).first()
-    except Exception:
-        return None
-
-
-def _is_super_admin(user) -> bool:
-    if not user or not user.is_authenticated:
-        return False
-    role_obj = _get_active_role_obj(user)
-    if role_obj is not None:
-        return role_obj.role == AdminRoleAssignment.Role.SUPER_ADMIN
-    if not _table_exists(AdminRoleAssignment._meta.db_table):
-        return bool(user.is_superuser or user.is_staff)
-    return bool(user.is_superuser)
-
-
-def _has_admin_perm(user, flag_name: str) -> bool:
-    if _is_super_admin(user):
-        return True
-    if not user or not user.is_authenticated:
-        return False
-    role_obj = _get_active_role_obj(user)
-    if not role_obj:
-        if not _table_exists(AdminRoleAssignment._meta.db_table):
-            return bool(user.is_staff or user.is_superuser)
-        return False
-    if role_obj.role == AdminRoleAssignment.Role.CO_ADMIN and flag_name in (
-        'can_view_finance',
-        'can_manage_expenses',
-        'can_export_csv',
-    ):
-        return True
-    return bool(getattr(role_obj, flag_name, False))
-
-
-class IsSuperAdmin(BasePermission):
-    def has_permission(self, request, view):
-        return _is_super_admin(request.user)
-
-
-class IsApprovedEmployeeOrAdmin(BasePermission):
-    def has_permission(self, request, view):
-        user = request.user
-        if not user or not user.is_authenticated:
-            return False
-        if user.is_staff or user.is_superuser:
-            return True
-        profile = get_or_build_profile(user)
-        return profile.role in ('employee', 'admin') and profile.approval_status == 'approved'
-
-
-class EmailOrUsernameLoginView(TokenObtainPairView):
-    serializer_class = EmailOrUsernameTokenObtainPairSerializer
-
-
-def record_audit(actor, action, target_type, target_id='', details=None):
-    actor_role = ''
-    if getattr(actor, 'is_authenticated', False):
-        role_obj = _get_active_role_obj(actor)
-        if role_obj:
-            actor_role = role_obj.role
-        elif _table_exists(AdminRoleAssignment._meta.db_table):
-            fallback = AdminRoleAssignment.objects.filter(user=actor).first()
-            actor_role = fallback.role if fallback else ('SUPER_ADMIN' if actor.is_superuser else 'ADMIN')
-        else:
-            actor_role = 'SUPER_ADMIN' if actor.is_superuser else 'ADMIN'
-    payload = dict(details or {})
-    if actor_role:
-        payload.setdefault('actor_role', actor_role)
-    try:
-        AuditLog.objects.create(
-            actor=actor if getattr(actor, 'is_authenticated', False) else None,
-            action=action,
-            target_type=target_type,
-            target_id=str(target_id or ''),
-            details=payload,
-        )
-    except Exception:
-        logger.exception('AuditLog create failed')
-
-
-def _record_qr_scan(request, slot_code: str, shop, qr_kind: str):
-    ua = (request.META.get('HTTP_USER_AGENT') or '').lower()
-    is_bot = any(tok in ua for tok in BOT_TOKENS)
-    ip = _get_client_ip(request)
-    ip_hash = hashlib.sha256(ip.encode('utf-8')).hexdigest()[:32]
-    ua_hash = hashlib.sha256(ua.encode('utf-8')).hexdigest()[:32]
-    dedupe_key = f'qr_dedupe:{slot_code.lower()}:{qr_kind}:{ip_hash}'
-    is_unique_window = True
-    try:
-        if cache.get(dedupe_key):
-            is_unique_window = False
-        else:
-            cache.set(dedupe_key, 1, timeout=30)
-    except Exception:
-        is_unique_window = True
-    try:
-        QRScanEvent.objects.create(
-            slot_code=slot_code.lower(),
-            shop=shop,
-            qr_kind=qr_kind,
-            is_bot=is_bot,
-            is_unique_window=is_unique_window,
-            ip_hash=ip_hash,
-            user_agent_hash=ua_hash,
-        )
-    except Exception:
-        logger.exception('QRScanEvent log failed')
-
-
-def _ist_period_bounds(period: str, start_str: str = '', end_str: str = ''):
-    now_ist = timezone.now().astimezone(IST)
-    today_ist = now_ist.date()
-    period = (period or 'month').strip().lower()
-
-    if period == 'today':
-        start_d, end_d = today_ist, today_ist
-    elif period == 'week':
-        start_d = today_ist - timedelta(days=today_ist.weekday())
-        end_d = today_ist
-    elif period == 'all':
-        start_d, end_d = None, None
-    elif period == 'custom':
-        start_d = parse_date(start_str) if start_str else None
-        end_d = parse_date(end_str) if end_str else None
-    else:
-        start_d = today_ist.replace(day=1)
-        end_d = today_ist
-
-    start_dt = timezone.make_aware(datetime.combine(start_d, time.min), IST) if start_d else None
-    end_dt = timezone.make_aware(datetime.combine(end_d, time.max), IST) if end_d else None
-    return period, start_d, end_d, start_dt, end_dt
-
-
-def _get_client_ip(request) -> str:
-    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    if xff:
-        return xff.split(',')[0].strip()
-    return (request.META.get('REMOTE_ADDR') or 'unknown').strip()
-
-
-def _normalize_email(raw_email: str) -> str:
-    return (raw_email or '').strip().lower()
-
-
-def _normalize_prefix(raw_prefix: str) -> str:
-    prefix = (raw_prefix or 'pt-').strip().lower()
-    if not prefix:
-        return 'pt-'
-    return prefix if prefix.endswith('-') else f'{prefix}-'
-
-
-def _cache_incr_limited(key: str, limit: int, window_seconds: int) -> bool:
-    try:
-        current = cache.get(key)
-        if current is None:
-            cache.set(key, 1, timeout=window_seconds)
-            return True
-        if int(current) >= limit:
-            return False
-        cache.incr(key)
-        return True
-    except Exception:
-        return True
-
-
-def _get_shop_owner(shop):
-    for attr in ('owner', 'user'):
-        user = getattr(shop, attr, None)
-        if user is not None:
-            return user
-    return None
-
-
-def _get_slot_shop(slot):
-    try:
-        return slot.shop
-    except Shop.DoesNotExist:
-        return None
-
-
-def _frontend_base_url():
-    return getattr(settings, 'FRONTEND_URL', 'https://parms-smarttap.vercel.app').rstrip('/')
-
-
-def _api_base_url(request=None):
-    configured = (getattr(settings, 'BACKEND_PUBLIC_API_URL', '') or '').strip().rstrip('/')
-    if configured:
-        return configured
-    if request is not None:
-        return request.build_absolute_uri('/api').rstrip('/')
-    return f'{_frontend_base_url()}/api'
-
-
-def _shop_field_names():
-    return {f.name for f in Shop._meta.get_fields()}
-
-
-def _set_shop_name(kwargs, value):
-    fields = _shop_field_names()
-    if 'name' in fields:
-        kwargs['name'] = value
-    elif 'shop_name' in fields:
-        kwargs['shop_name'] = value
-
-
-def _set_shop_owner(kwargs, user):
-    fields = _shop_field_names()
-    if 'owner' in fields:
-        kwargs['owner'] = user
-    elif 'user' in fields:
-        kwargs['user'] = user
-
-
-def _find_user_shop(user):
-    if not user or not getattr(user, 'is_authenticated', False):
-        return None
-    try:
-        direct = user.shop
-        if direct is not None:
-            return direct
-    except Shop.DoesNotExist:
-        pass
-    fields = _shop_field_names()
-    if 'owner' in fields:
-        shop = Shop.objects.filter(owner=user).order_by('-id').first()
-        if shop is not None:
-            return shop
-    if 'user' in fields:
-        shop = Shop.objects.filter(user=user).order_by('-id').first()
-        if shop is not None:
-            return shop
-    return None
-
-
-def _is_dummy_slot_shop(shop, owner):
-    if not shop:
-        return True
-    if not owner or not owner.is_active or owner.username.startswith('slot_'):
-        return True
-    return shop.status != 'active'
-
-
-def _serialize_shop_with_user(shop, fallback_user=None):
-    data = ShopSerializer(shop).data
-    active_user = _get_shop_owner(shop) or fallback_user
-    data['username'] = active_user.username if active_user else ''
-    data['account_email'] = active_user.email if active_user else ''
-    data['onboarded_by_username'] = shop.onboarded_by.username if shop.onboarded_by else ''
-    data['is_claimed'] = not _is_dummy_slot_shop(shop, active_user)
-    return data
-
-
-def _create_dummy_slot_stand(slot, city='Pune', plan_tier='starter'):
-    dummy_username = f'slot_{slugify(slot.code).replace("-", "_")}'
-    base_u, counter = dummy_username, 1
-    existing_usernames = set(
-        User.objects.filter(username__startswith=base_u).values_list('username', flat=True)
-    )
-    while dummy_username in existing_usernames:
-        dummy_username = f'{base_u}_{counter}'
-        counter += 1
-
-    dummy_user = User(username=dummy_username, email='', is_active=False)
-    dummy_user.set_unusable_password()
-    dummy_user.save()
-
-    fields = _shop_field_names()
-    shop_kwargs = {}
-    _set_shop_name(shop_kwargs, f'Dummy Stand ({slot.code})')
-    _set_shop_owner(shop_kwargs, dummy_user)
-    if 'card_slot' in fields:
-        shop_kwargs['card_slot'] = slot
-    if 'city' in fields:
-        shop_kwargs['city'] = city or 'Pune'
-    if 'plan_tier' in fields:
-        shop_kwargs['plan_tier'] = plan_tier or 'starter'
-    if 'status' in fields:
-        shop_kwargs['status'] = 'pending'
-    if 'review_url_locked' in fields:
-        shop_kwargs['review_url_locked'] = True
-
-    shop = Shop.objects.create(**shop_kwargs)
-    slot.is_assigned = False
-    slot.save(update_fields=['is_assigned'])
-    return shop
-
-
-def _resolve_target_users(email: str, username: str = ''):
-    clean_username = (username or '').strip()
-    if clean_username:
-        qs = User.objects.filter(username__iexact=clean_username, is_active=True)
-        if email:
-            qs = qs.filter(email__iexact=email)
-        return list(qs)
-    return list(User.objects.filter(email__iexact=email, is_active=True).order_by('id'))
-
-
-def _send_otp_via_gmail_webhook(to_email: str, username: str, otp: str):
-    webhook_url = (getattr(settings, 'GMAIL_WEBHOOK_URL', '') or '').strip()
-    if not webhook_url:
-        return False, 'GMAIL_WEBHOOK_URL not configured'
-    secret = (getattr(settings, 'GMAIL_WEBHOOK_SECRET', '') or '').strip()
-    raw_payload = json.dumps({
-        'to': to_email,
-        'username': username,
-        'otp': otp,
-        'expires_minutes': OTP_TTL_MINUTES,
-        'subject': 'Parms SmartTap — Your Password Reset OTP',
-    }).encode('utf-8')
-    headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
-    if secret:
-        sig = hmac.new(secret.encode('utf-8'), raw_payload, hashlib.sha256).hexdigest()
-        headers['X-Webhook-Signature'] = sig
-        headers['X-Webhook-Secret'] = secret
-    req = url_request.Request(webhook_url, data=raw_payload, headers=headers, method='POST')
-    try:
-        with url_request.urlopen(req, timeout=15) as resp:
-            return 200 <= resp.status < 300, ''
-    except url_error.HTTPError as exc:
-        return False, f'HTTP {exc.code}'
-    except Exception as exc:
-        return False, str(exc)
-
-
-def _send_reset_email_via_resend(to_email, subject, text_body):
-    api_key = (getattr(settings, 'RESEND_API_KEY', '') or '').strip()
-    if not api_key:
-        return False, 'RESEND_API_KEY not configured'
-    from_addr = (
-        getattr(settings, 'RESEND_FROM_EMAIL', '')
-        or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
-        or 'onboarding@resend.dev'
-    ).strip()
-    payload = json.dumps({'from': from_addr, 'to': [to_email], 'subject': subject, 'text': text_body}).encode('utf-8')
-    req = url_request.Request(
-        'https://api.resend.com/emails',
-        data=payload,
-        headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
-        method='POST',
-    )
-    try:
-        with url_request.urlopen(req, timeout=15) as resp:
-            return 200 <= resp.status < 300, ''
-    except Exception as exc:
-        return False, str(exc)
-
-
-def _deliver_otp_email(to_email: str, username: str, otp: str) -> bool:
-    subject = 'Parms SmartTap — Your Password Reset OTP'
-    message = (
-        f'Hi {username},\n\n'
-        f'Your 6-digit OTP to reset your Parms SmartTap password is: {otp}\n\n'
-        f'Valid for {OTP_TTL_MINUTES} minutes.\n— Parms Group Company'
-    )
-    ok, _ = _send_otp_via_gmail_webhook(to_email, username, otp)
-    if ok:
-        return True
-    try:
-        send_mail(
-            subject=subject,
-            message=message,
-            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'),
-            recipient_list=[to_email],
-            fail_silently=False,
-        )
-        return True
-    except Exception:
-        ok_resend, _ = _send_reset_email_via_resend(to_email, subject, message)
-        return ok_resend
-
-
-def _compute_commission(plan: ProductPlan, net_amount: Decimal) -> Decimal:
-    if plan.commission_type == 'PCT':
-        return (net_amount * (plan.commission_value or Decimal('0')) / Decimal('100')).quantize(Decimal('0.01'))
-    return (plan.commission_value or Decimal('0')).quantize(Decimal('0.01'))
-
-
-def _recalc_order_status(order: SalesOrder):
-    net = max(order.gross_amount - order.discount_amount, Decimal('0'))
-    if order.refunded_amount >= net and net > 0 and order.paid_amount <= 0:
-        order.payment_status = SalesOrder.PaymentStatus.REFUNDED
-        return
-    if order.paid_amount >= net and net > 0:
-        order.payment_status = SalesOrder.PaymentStatus.PAID
-    elif order.paid_amount > 0:
-        order.payment_status = SalesOrder.PaymentStatus.PARTIAL
-    else:
-        order.payment_status = (
-            SalesOrder.PaymentStatus.REFUNDED
-            if order.refunded_amount > 0
-            else SalesOrder.PaymentStatus.UNPAID
-        )
-
-
-def _get_or_create_default_plan(plan_code: str, shop: Shop) -> ProductPlan:
-    code = (plan_code or shop.plan_tier or 'starter').strip().lower()
-    defaults = (
-        {'name': 'Annual Renewal', 'price_inr': Decimal('799.00'), 'commission_type': 'PCT', 'commission_value': Decimal('10.00')}
-        if code == 'renewal'
-        else {'name': code.title(), 'price_inr': Decimal('2000.00') if code == 'starter' else Decimal('3500.00'), 'commission_type': 'FLAT', 'commission_value': Decimal('200.00')}
-    )
-    plan, _ = ProductPlan.objects.get_or_create(code=code, defaults=defaults)
-    return plan
-
-
-@api_view(['GET', 'HEAD'])
-@permission_classes([AllowAny])
-def health_check(request):
-    return Response({'status': 'ok'}, status=status.HTTP_200_OK)
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def register_owner_view(request):
-    serializer = OwnerRegisterSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    data = serializer.validated_data
-
-    with transaction.atomic():
-        user = User.objects.create_user(
-            username=data['username'],
-            email=data['email'],
-            password=data['password'],
-            is_active=True,
-        )
-        UserProfile.objects.create(
-            user=user,
-            role='owner',
-            approval_status='approved',
-            phone=data['phone'],
-            city=data['city'],
-        )
-        shop_kwargs = {}
-        _set_shop_name(shop_kwargs, data['shop_name'])
-        _set_shop_owner(shop_kwargs, user)
-        fields = _shop_field_names()
-        if 'phone' in fields:
-            shop_kwargs['phone'] = data['phone']
-        if 'city' in fields:
-            shop_kwargs['city'] = data['city']
-        if 'business_category' in fields:
-            shop_kwargs['business_category'] = data['business_category']
-        elif 'category' in fields:
-            shop_kwargs['category'] = data['business_category']
-        if 'status' in fields:
-            shop_kwargs['status'] = 'pending'
-        if 'plan_tier' in fields:
-            shop_kwargs['plan_tier'] = 'starter'
-        if 'review_url_locked' in fields:
-            shop_kwargs['review_url_locked'] = True
-
-        shop = Shop.objects.create(**shop_kwargs)
-        record_audit(user, 'owner_registered', 'shop', shop.id, {'username': user.username})
-
-    return Response(
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  Check,
+  ClipboardList,
+  Copy,
+  Download,
+  FileDown,
+  Inbox,
+  Layers,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  Menu,
+  Package,
+  Power,
+  Printer,
+  QrCode,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Store,
+  Trash2,
+  Unlock,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import api, { clearAuthStorage } from '../api';
+import DualQRCard from '../components/DualQRCard';
+
+const BATCH_HISTORY_KEY = 'parms_slot_batch_history_v1';
+
+function resolvePath(path) {
+  const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
+  if (base.endsWith('/api')) return path;
+  return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+function normalizePrefix(raw) {
+  const p = (raw || 'pt-').trim().toLowerCase();
+  if (!p) return 'pt-';
+  return p.endsWith('-') ? p : `${p}-`;
+}
+
+function getAuthHeaders() {
+  const token =
+    localStorage.getItem('parms_access_token') ||
+    localStorage.getItem('access_token') ||
+    localStorage.getItem('access') ||
+    '';
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function decodeJwtClaims(token) {
+  try {
+    const part = token?.split('.')[1];
+    if (!part) return null;
+    const norm = part.replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(norm));
+  } catch {
+    return null;
+  }
+}
+
+function parseSlotNumber(code, prefix) {
+  if (!code || !prefix) return null;
+  const cleanCode = String(code).trim().toLowerCase();
+  const cleanPrefix = normalizePrefix(prefix);
+  if (!cleanCode.startsWith(cleanPrefix)) return null;
+  const rest = cleanCode.slice(cleanPrefix.length);
+  return /^\d+$/.test(rest) ? Number(rest) : null;
+}
+
+function sortSlotsSequential(list) {
+  return [...list].sort((a, b) => {
+    const codeA = String(a?.code || '').toLowerCase();
+    const codeB = String(b?.code || '').toLowerCase();
+    const mA = codeA.match(/^([a-z-]+?)(\d+)$/);
+    const mB = codeB.match(/^([a-z-]+?)(\d+)$/);
+    if (mA && mB) {
+      const pCmp = mA[1].localeCompare(mB[1]);
+      if (pCmp !== 0) return pCmp;
+      return Number(mA[2]) - Number(mB[2]);
+    }
+    return codeA.localeCompare(codeB);
+  });
+}
+
+function sortBatchesSequential(list) {
+  return [...list].sort((a, b) => {
+    const pCmp = normalizePrefix(a.prefix).localeCompare(normalizePrefix(b.prefix));
+    if (pCmp !== 0) return pCmp;
+    const sCmp = (Number(a.start_num) || 0) - (Number(b.start_num) || 0);
+    if (sCmp !== 0) return sCmp;
+    return (Number(a.id) || 0) - (Number(b.id) || 0);
+  });
+}
+
+function loadStoredBatches() {
+  try {
+    const raw = localStorage.getItem(BATCH_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredBatches(list) {
+  try {
+    localStorage.setItem(BATCH_HISTORY_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatInr(val) {
+  return `₹${Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
+
+function extractApiError(err, fallback) {
+  const status = err?.response?.status;
+  const data = err?.response?.data;
+  const detail =
+    typeof data === 'string'
+      ? data.slice(0, 140)
+      : data?.detail || data?.message || data?.error || '';
+  if (status && detail) return `${fallback} (HTTP ${status}): ${detail}`;
+  if (status) return `${fallback} (HTTP ${status}).`;
+  return `${fallback}: ${err?.message || 'Network error'}`;
+}
+
+function DonutChart({ segments, size = 88 }) {
+  const total = Math.max(1, segments.reduce((s, x) => s + (Number(x.value) || 0), 0));
+  const r = 34;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 96 96" className="shrink-0">
+      <circle cx="48" cy="48" r={r} fill="none" stroke="#1e293b" strokeWidth="10" />
+      {segments.map((seg) => {
+        const frac = (Number(seg.value) || 0) / total;
+        const dash = frac * circ;
+        const el = (
+          <circle
+            key={seg.label}
+            cx="48"
+            cy="48"
+            r={r}
+            fill="none"
+            stroke={seg.color}
+            strokeWidth="10"
+            strokeDasharray={`${dash} ${circ - dash}`}
+            strokeDashoffset={-offset}
+            transform="rotate(-90 48 48)"
+          />
+        );
+        offset += dash;
+        return el;
+      })}
+    </svg>
+  );
+}
+
+export default function AdminDashboard() {
+  const navigate = useNavigate();
+  const [activeNav, setActiveNav] = useState('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [shops, setShops] = useState([]);
+  const [pendingShops, setPendingShops] = useState([]);
+  const [slots, setSlots] = useState([]);
+  const [batchHistory, setBatchHistory] = useState(() => sortBatchesSequential(loadStoredBatches()));
+  const [deletingBatchId, setDeletingBatchId] = useState(null);
+  const [deleteSlotsWithBatch, setDeleteSlotsWithBatch] = useState(false);
+  const [employees, setEmployees] = useState([]);
+  const [roles, setRoles] = useState([]);
+  const [me, setMe] = useState(null);
+  const [summary, setSummary] = useState(null);
+
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('7d');
+  const [selectedShopId, setSelectedShopId] = useState(null);
+
+  const [roleForm, setRoleForm] = useState({
+    username: '',
+    role: 'FINANCE_ADMIN',
+    can_view_finance: true,
+    can_manage_expenses: true,
+    can_export_csv: true,
+    can_settle_payouts: false,
+    can_issue_refunds: false,
+    can_delete_shops: false,
+  });
+
+  const [requests, setRequests] = useState([]);
+  const [requestBusyId, setRequestBusyId] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [slotInputs, setSlotInputs] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+
+  const [orders, setOrders] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [inventory, setInventory] = useState([]);
+  const [payouts, setPayouts] = useState([]);
+  const [settleDrawerPayout, setSettleDrawerPayout] = useState(null);
+  const [settleForm, setSettleForm] = useState({ amount: '', payment_method: 'UPI', utr_ref: '', notes: '' });
+
+  const [expenseForm, setExpenseForm] = useState({
+    category: 'MATERIAL',
+    city: 'Pune',
+    amount: '',
+    expense_date: new Date().toISOString().slice(0, 10),
+    vendor: '',
+    notes: '',
+  });
+  const [inventoryForm, setInventoryForm] = useState({
+    sku: 'NTAG213',
+    name: 'NTAG213 NFC Sticker',
+    unit: 'pcs',
+    qty_on_hand: '100',
+    reorder_level: '20',
+    avg_unit_cost: '18',
+  });
+
+  const [showPrintGrid, setShowPrintGrid] = useState(false);
+  const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(true);
+  const [pdfRange, setPdfRange] = useState({ start: 1, end: 10 });
+  const [errorMsg, setErrorMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+  const [selectedQrShop, setSelectedQrShop] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
+
+  const [batchForm, setBatchForm] = useState({
+    prefix: 'pt-',
+    addCount: 10,
+    start: 1,
+    end: 10,
+    pad: 3,
+    city: 'Pune',
+    plan_tier: 'starter',
+    qrs_per_slot: 2,
+    unit_cogs_inr: '0',
+  });
+
+  const clearBanners = () => {
+    setErrorMsg('');
+    setStatusMsg('');
+  };
+
+  const handleLogout = () => {
+    clearAuthStorage();
+    navigate('/login', { replace: true });
+  };
+
+  const sortedSlots = useMemo(() => sortSlotsSequential(slots), [slots]);
+
+  const syncNextRangeFromCount = (nextPrefix, nextCount, currentSlots = sortedSlots) => {
+    const prefix = normalizePrefix(nextPrefix);
+    let maxNum = 0;
+    for (const s of currentSlots) {
+      const n = parseSlotNumber(s.code, prefix);
+      if (n !== null && n > maxNum) maxNum = n;
+    }
+    const start = maxNum + 1;
+    const count = Math.max(1, Math.min(5000, Number(nextCount) || 1));
+    setBatchForm((prev) => ({
+      ...prev,
+      prefix: nextPrefix,
+      addCount: count,
+      start,
+      end: start + count - 1,
+    }));
+    setPdfRange({ start, end: start + count - 1 });
+  };
+
+  const loadSummary = async (period = analyticsPeriod) => {
+    const headers = getAuthHeaders();
+    const res = await api
+      .get(resolvePath(`/admin/dashboard/summary/?city=Pune&period=${encodeURIComponent(period)}`), { headers })
+      .catch(() => ({ data: null }));
+    if (res.data) setSummary(res.data);
+  };
+
+  const loadAll = async (period = analyticsPeriod) => {
+    setLoading(true);
+    clearBanners();
+    const rawToken =
+      localStorage.getItem('parms_access_token') ||
+      localStorage.getItem('access_token') ||
+      localStorage.getItem('access') ||
+      '';
+    const headers = rawToken ? { Authorization: `Bearer ${rawToken}` } : {};
+    if (!headers.Authorization) {
+      handleLogout();
+      return;
+    }
+
+    try {
+      const jwtClaims = decodeJwtClaims(rawToken);
+      let meData = null;
+      let meFailed = false;
+      try {
+        const meRes = await api.get(resolvePath('/auth/me/'), { headers });
+        meData = meRes.data || null;
+      } catch (meErr) {
+        if (meErr?.response?.status === 401) throw meErr;
+        meFailed = true;
+        meData = {
+          username: jwtClaims?.username || 'Admin',
+          admin_role: jwtClaims?.admin_role || (jwtClaims?.is_superuser ? 'SUPER_ADMIN' : 'ADMIN'),
+          role_version: jwtClaims?.role_version || 1,
+          is_super_admin: Boolean(jwtClaims?.is_superuser),
+          is_superuser: Boolean(jwtClaims?.is_superuser),
+          permissions: {
+            can_view_finance: Boolean(jwtClaims?.is_superuser),
+            can_manage_expenses: Boolean(jwtClaims?.is_superuser),
+            can_delete_shops: Boolean(jwtClaims?.is_superuser),
+            can_settle_payouts: Boolean(jwtClaims?.is_superuser),
+            can_export_csv: Boolean(jwtClaims?.is_superuser),
+          },
+        };
+      }
+
+      setMe(meData);
+      if (meData?.role_version !== undefined && meData?.role_version !== null) {
+        localStorage.setItem('parms_role_version', String(meData.role_version));
+      }
+
+      const safeGet = async (path, fallback) => {
+        try {
+          const r = await api.get(resolvePath(path), { headers });
+          return r.data;
+        } catch (e) {
+          if (e?.response?.status === 401) throw e;
+          return fallback;
+        }
+      };
+
+      const [
+        sumData,
+        shopsData,
+        pendingData,
+        slotsData,
+        batchesData,
+        empData,
+        reqData,
+        auditData,
+        rolesData,
+        ordersData,
+        expData,
+        invData,
+        payData,
+      ] = await Promise.all([
+        safeGet(`/admin/dashboard/summary/?city=Pune&period=${encodeURIComponent(period)}`, null),
+        safeGet('/admin/shops/', []),
+        safeGet('/admin/shops/pending/', []),
+        safeGet('/admin/slots/', []),
+        safeGet('/admin/slots/batches/', null),
+        safeGet('/admin/employees/', []),
+        safeGet('/admin/requests/', []),
+        safeGet('/admin/audit-logs/', []),
+        safeGet('/admin/roles/', []),
+        safeGet('/admin/orders/', []),
+        safeGet('/admin/expenses/', []),
+        safeGet('/admin/inventory/', []),
+        safeGet('/admin/payouts/', []),
+      ]);
+
+      if (sumData) setSummary(sumData);
+
+      const shopList = Array.isArray(shopsData) ? shopsData : [];
+      const pendingList = Array.isArray(pendingData) ? pendingData : [];
+      setShops(shopList);
+      setPendingShops(pendingList);
+
+      if (shopList.length > 0) {
+        setSelectedShopId((prev) => (prev && shopList.some((s) => s.id === prev) ? prev : shopList[0].id));
+      }
+
+      const nextInputs = {};
+      shopList.forEach((s) => { nextInputs[s.id] = s.card_code || ''; });
+      pendingList.forEach((s) => { nextInputs[s.id] = s.card_code || ''; });
+      setSlotInputs(nextInputs);
+
+      const orderedSlots = sortSlotsSequential(Array.isArray(slotsData) ? slotsData : []);
+      setSlots(orderedSlots);
+
+      if (Array.isArray(batchesData)) {
+        const orderedDb = sortBatchesSequential(batchesData);
+        setBatchHistory(orderedDb);
+        saveStoredBatches(orderedDb);
+      } else {
+        setBatchHistory(sortBatchesSequential(loadStoredBatches()));
+      }
+
+      setEmployees(Array.isArray(empData) ? empData : []);
+      setRoles(Array.isArray(rolesData) ? rolesData : []);
+      setRequests(Array.isArray(reqData) ? reqData : []);
+      setAuditLogs(Array.isArray(auditData) ? auditData : []);
+      setOrders(Array.isArray(ordersData) ? ordersData : []);
+      setExpenses(Array.isArray(expData) ? expData : []);
+      setInventory(Array.isArray(invData) ? invData : []);
+      setPayouts(Array.isArray(payData) ? payData : []);
+
+      if (meFailed && !sumData && shopList.length === 0 && orderedSlots.length === 0) {
+        setErrorMsg('Backend /auth/me/ temporarily unavailable (500). Using fallback session.');
+      }
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, 'Admin data load nahi ho paya'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const isOwnerAccess = Boolean(me?.is_super_admin || me?.is_superuser || me?.admin_role === 'SUPER_ADMIN');
+  const canViewFinance = Boolean(isOwnerAccess || me?.permissions?.can_view_finance);
+  const canManageExpenses = Boolean(isOwnerAccess || me?.permissions?.can_manage_expenses);
+  const canDeleteShops = Boolean(isOwnerAccess || me?.permissions?.can_delete_shops);
+  const canSettlePayouts = Boolean(isOwnerAccess || me?.permissions?.can_settle_payouts);
+  const canExportCsv = Boolean(isOwnerAccess || me?.permissions?.can_export_csv);
+
+  const pendingRequestsCount = useMemo(
+    () => requests.filter((r) => r.status === 'pending').length,
+    [requests]
+  );
+  const lowStockCount = useMemo(() => inventory.filter((i) => i.is_low_stock).length, [inventory]);
+  const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
+
+  const heldShopIds = useMemo(() => {
+    const ids = new Set();
+    for (const o of orders) {
+      if (o.payment_hold && o.shop) ids.add(Number(o.shop));
+    }
+    return ids;
+  }, [orders]);
+
+  const navItems = useMemo(() => {
+    const items = [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, show: true },
+      { id: 'requests', label: 'Requests & Approvals', icon: Inbox, count: pendingRequestsCount, show: true },
+      { id: 'shops', label: 'Shops & Directory', icon: Store, count: shops.length, show: true },
+      { id: 'qr-grid', label: 'QR Grid & Stands', icon: QrCode, show: true },
+      { id: 'pdf-gen', label: 'Range PDF Generator', icon: Printer, count: batchHistory.length, show: true },
+      { id: 'staff', label: 'Staff Management', icon: Users, count: employees.length, show: isOwnerAccess },
+      { id: 'payouts', label: 'Payouts', icon: Wallet, count: pendingPayoutsCount, show: canViewFinance || canSettlePayouts },
+      { id: 'inventory', label: 'Stock & Inventory', icon: Package, count: lowStockCount, show: canManageExpenses },
+      { id: 'audit', label: 'Audit Logs', icon: ClipboardList, show: isOwnerAccess },
+      { id: 'settings', label: 'System Settings', icon: Settings, show: isOwnerAccess },
+    ];
+    return items.filter((i) => i.show);
+  }, [pendingRequestsCount, shops.length, batchHistory.length, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
+
+  useEffect(() => {
+    if (navItems.length > 0 && !navItems.some((n) => n.id === activeNav)) {
+      setActiveNav(navItems[0].id);
+    }
+  }, [navItems, activeNav]);
+
+  const handleDeleteBatch = async (batch) => {
+    if (!batch?.id) return;
+    const label = `${normalizePrefix(batch.prefix)}${batch.start_num} → ${normalizePrefix(batch.prefix)}${batch.end_num}`;
+    const confirmText = deleteSlotsWithBatch
+      ? `Batch #${batch.id} (${label}) aur uske unclaimed dummy slots delete karein?`
+      : `Batch #${batch.id} (${label}) history se delete karein?`;
+    if (!window.confirm(confirmText)) return;
+
+    setDeletingBatchId(batch.id);
+    clearBanners();
+    try {
+      const query = deleteSlotsWithBatch ? '?delete_slots=true' : '?delete_slots=false';
+      const res = await api.delete(resolvePath(`/admin/slots/batches/${batch.id}/${query}`), {
+        headers: getAuthHeaders(),
+      });
+      const nextHistory = sortBatchesSequential(batchHistory.filter((b) => Number(b.id) !== Number(batch.id)));
+      setBatchHistory(nextHistory);
+      saveStoredBatches(nextHistory);
+      setStatusMsg(
+        deleteSlotsWithBatch
+          ? `Batch #${batch.id} deleted (${res?.data?.removed_slots ?? 0} unclaimed slots removed).`
+          : `Batch #${batch.id} deleted from history.`
+      );
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      const nextHistory = sortBatchesSequential(batchHistory.filter((b) => Number(b.id) !== Number(batch.id)));
+      setBatchHistory(nextHistory);
+      saveStoredBatches(nextHistory);
+      if (err?.response?.status === 404) {
+        setStatusMsg(`Batch #${batch.id} UI se hata diya gaya (backend deploy pending).`);
+      } else {
+        setErrorMsg(extractApiError(err, 'Server batch delete failed (local entry removed)'));
+      }
+    } finally {
+      setDeletingBatchId(null);
+    }
+  };
+
+  const handleClearLocalBatches = () => {
+    if (!window.confirm('Local browser batch cache clear karein?')) return;
+    setBatchHistory([]);
+    saveStoredBatches([]);
+    setStatusMsg('Local batch cache cleared.');
+  };
+
+  const handleReviewRequest = async (reqId, decision) => {
+    setRequestBusyId(reqId);
+    clearBanners();
+    try {
+      await api.post(
+        resolvePath(`/admin/requests/${reqId}/${decision}/`),
+        {},
+        { headers: getAuthHeaders() }
+      );
+      setStatusMsg(
+        decision === 'approve'
+          ? `Request #${reqId} approved — Google Review URL updated.`
+          : `Request #${reqId} rejected.`
+      );
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, 'Request review failed'));
+    } finally {
+      setRequestBusyId(null);
+    }
+  };
+
+  const handlePeriodChange = async (nextPeriod) => {
+    clearBanners();
+    setAnalyticsPeriod(nextPeriod);
+    await loadSummary(nextPeriod);
+  };
+
+  const handleCreateBatch = async (e) => {
+    e.preventDefault();
+    setBatchBusy(true);
+    clearBanners();
+    const prefix = normalizePrefix(batchForm.prefix);
+    const start = Math.max(1, Number(batchForm.start) || 1);
+    const count = Math.max(1, Math.min(5000, Number(batchForm.addCount) || 1));
+    const end = Math.max(start, Number(batchForm.end) || start + count - 1);
+    try {
+      const res = await api.post(
+        resolvePath('/admin/slots/batch/'),
         {
-            'detail': 'Business owner account created. Slot assignment is pending by Parms Team.',
-            'role': 'owner',
-            'shop_id': shop.id,
+          prefix,
+          start,
+          end,
+          pad: Number(batchForm.pad) || 3,
+          city: batchForm.city.trim() || 'Pune',
+          plan_tier: batchForm.plan_tier,
+          qrs_per_slot: Number(batchForm.qrs_per_slot) || 2,
+          unit_cogs_inr: batchForm.unit_cogs_inr || '0',
         },
-        status=status.HTTP_201_CREATED,
-    )
+        { headers: getAuthHeaders(), timeout: 60000 }
+      );
 
+      const createdEntry = {
+        id: res.data.batch_id,
+        prefix,
+        start_num: start,
+        end_num: end,
+        pad: Number(batchForm.pad) || 3,
+        city: batchForm.city.trim() || 'Pune',
+        created_count: res.data.created_count,
+        created_at: new Date().toISOString(),
+      };
+      setBatchHistory((prev) => {
+        const merged = sortBatchesSequential([
+          ...prev.filter((b) => Number(b.id) !== Number(createdEntry.id)),
+          createdEntry,
+        ]);
+        saveStoredBatches(merged);
+        return merged;
+      });
 
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def register_employee_view(request):
-    serializer = EmployeeRegisterSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    data = serializer.validated_data
+      setPdfRange({ start, end });
+      setStatusMsg(`Batch #${res.data.batch_id}: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Batch slots create nahi ho paye'));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
 
-    with transaction.atomic():
-        name_parts = data['full_name'].split(' ', 1)
-        user = User.objects.create_user(
-            username=data['username'],
-            email=data['email'],
-            password=data['password'],
-            first_name=name_parts[0] if name_parts and name_parts[0] else '',
-            last_name=name_parts[1] if len(name_parts) > 1 else '',
-            is_active=False,
-        )
-        profile = UserProfile.objects.create(
-            user=user,
-            role='employee',
-            approval_status='pending',
-            phone=data['phone'],
-            city=data['city'],
-            employee_code=data['employee_code'],
-        )
-        record_audit(user, 'employee_registered', 'profile', profile.id, {'username': user.username})
+  const handleDownloadCsv = async (exportType) => {
+    clearBanners();
+    try {
+      const res = await api.get(resolvePath(`/admin/exports/${exportType}/`), {
+        headers: getAuthHeaders(),
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8;' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `parms-${exportType}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setStatusMsg(`Exported parms-${exportType}.csv`);
+    } catch (err) {
+      setErrorMsg(extractApiError(err, `CSV export (${exportType}) fail ho gaya`));
+    }
+  };
 
-    return Response(
-        {
-            'detail': 'Employee account submitted. Waiting for Parms Admin approval.',
-            'role': 'employee',
-            'approval_status': 'pending',
-        },
-        status=status.HTTP_201_CREATED,
-    )
+  const handleShopAction = async (shopId, path, body = {}) => {
+    setBusyId(shopId);
+    clearBanners();
+    try {
+      await api.post(resolvePath(path), body, { headers: getAuthHeaders() });
+      setStatusMsg('Shop updated.');
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Shop action failed'));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
+  const handleDeleteShop = async (shop) => {
+    if (!window.confirm(`Delete "${shop.name}" aur uska owner account?`)) return;
+    setBusyId(shop.id);
+    clearBanners();
+    try {
+      await api.delete(resolvePath(`/admin/shops/${shop.id}/?delete_owner=true`), { headers: getAuthHeaders() });
+      if (selectedQrShop?.id === shop.id) setSelectedQrShop(null);
+      setStatusMsg(`"${shop.name}" deleted.`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Shop delete nahi ho paya'));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def auth_me_view(request):
-    profile = get_or_build_profile(request.user)
-    role_obj = None
-    is_super = bool(request.user.is_superuser)
-    try:
-        if _ensure_role_table_if_missing():
-            role_obj = ensure_admin_role(request.user)
-            if (
-                (request.user.is_superuser or request.user.is_staff or profile.role == 'admin')
-                and not AdminRoleAssignment.objects.filter(
-                    role=AdminRoleAssignment.Role.SUPER_ADMIN, is_active=True
-                ).exists()
-            ):
-                with transaction.atomic():
-                    if not AdminRoleAssignment.objects.filter(
-                        role=AdminRoleAssignment.Role.SUPER_ADMIN, is_active=True
-                    ).exists():
-                        if not request.user.is_staff or not request.user.is_superuser:
-                            request.user.is_staff = True
-                            request.user.is_superuser = True
-                            request.user.save(update_fields=['is_staff', 'is_superuser'])
-                        role_obj, _ = AdminRoleAssignment.objects.update_or_create(
-                            user=request.user,
-                            defaults={
-                                'role': AdminRoleAssignment.Role.SUPER_ADMIN,
-                                'is_active': True,
-                                'can_view_finance': True,
-                                'can_settle_payouts': True,
-                                'can_manage_expenses': True,
-                                'can_issue_refunds': True,
-                                'can_delete_shops': True,
-                                'can_export_csv': True,
-                            },
+  const handleToggleOrderHold = async (orderId) => {
+    clearBanners();
+    if (!orderId) {
+      setErrorMsg('Is shop ke liye koi order nahi mila.');
+      return;
+    }
+    try {
+      const res = await api.post(resolvePath(`/admin/orders/${orderId}/toggle-hold/`), {}, { headers: getAuthHeaders() });
+      setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
+      setStatusMsg(res.data.payment_hold ? 'Order & shop put on hold.' : 'Order hold released.');
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Hold toggle failed'));
+    }
+  };
+
+  const handleAssignRole = async (e) => {
+    e.preventDefault();
+    clearBanners();
+    try {
+      await api.post(resolvePath('/admin/roles/'), roleForm, { headers: getAuthHeaders() });
+      setStatusMsg(`Role assigned to ${roleForm.username}.`);
+      setRoleForm((prev) => ({ ...prev, username: '' }));
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Role assign nahi ho paya'));
+    }
+  };
+
+  const handleSettlePayout = async (e) => {
+    e.preventDefault();
+    if (!settleDrawerPayout) return;
+    clearBanners();
+    try {
+      const res = await api.post(resolvePath(`/admin/payouts/${settleDrawerPayout.id}/settle/`), settleForm, { headers: getAuthHeaders() });
+      setPayouts((prev) => prev.map((p) => (p.id === res.data.id ? res.data : p)));
+      setSettleDrawerPayout(null);
+      setSettleForm({ amount: '', payment_method: 'UPI', utr_ref: '', notes: '' });
+      setStatusMsg(`Payout #${res.data.id} settled.`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Payout settle nahi ho paya'));
+    }
+  };
+
+  const handleSaveInventory = async (e) => {
+    e.preventDefault();
+    clearBanners();
+    try {
+      await api.post(resolvePath('/admin/inventory/'), inventoryForm, { headers: getAuthHeaders() });
+      setStatusMsg('Inventory saved.');
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Inventory failed'));
+    }
+  };
+
+  const handleAdjustInventory = async (itemId, delta) => {
+    clearBanners();
+    try {
+      const res = await api.post(resolvePath(`/admin/inventory/${itemId}/adjust/`), { delta }, { headers: getAuthHeaders() });
+      setInventory((prev) => prev.map((it) => (it.id === res.data.id ? res.data : it)));
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Stock adjust failed'));
+    }
+  };
+
+  const handleCreateExpense = async (e) => {
+    e.preventDefault();
+    clearBanners();
+    try {
+      await api.post(resolvePath('/admin/expenses/'), expenseForm, { headers: getAuthHeaders() });
+      setExpenseForm((prev) => ({ ...prev, amount: '', vendor: '', notes: '' }));
+      setStatusMsg('Expense logged.');
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Expense failed'));
+    }
+  };
+
+  const handleCopyEmail = async (email, shopId) => {
+    if (!email) return;
+    try {
+      await navigator.clipboard.writeText(email);
+      setCopiedId(shopId);
+      window.setTimeout(() => setCopiedId(null), 1500);
+    } catch {
+      // ignore
+    }
+  };
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
+  const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
+
+  const rangedSlots = useMemo(() => {
+    const prefix = normalizePrefix(batchForm.prefix);
+    const minN = Math.min(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
+    const maxN = Math.max(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
+    return sortedSlots.filter((slot) => {
+      if (onlyUnclaimedPrint && (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))) return false;
+      const num = parseSlotNumber(slot.code, prefix);
+      return num !== null && num >= minN && num <= maxN;
+    });
+  }, [sortedSlots, batchForm.prefix, pdfRange.start, pdfRange.end, onlyUnclaimedPrint]);
+
+  const openPdfWindowForRange = ({ prefix, pad, startNum, endNum, labelPrefix }) => {
+    clearBanners();
+    const cleanPrefix = normalizePrefix(prefix || batchForm.prefix);
+    const cleanPad = Number(pad || batchForm.pad) || 3;
+    const minN = Math.min(Number(startNum) || 1, Number(endNum) || 1);
+    const maxN = Math.max(Number(startNum) || 1, Number(endNum) || 1);
+
+    const targetSlots = sortedSlots.filter((slot) => {
+      if (onlyUnclaimedPrint && (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))) return false;
+      const num = parseSlotNumber(slot.code, cleanPrefix);
+      return num !== null && num >= minN && num <= maxN;
+    });
+
+    if (targetSlots.length === 0) {
+      return setErrorMsg(`Range ${cleanPrefix}${minN}-${maxN} mein koi slot nahi mila.`);
+    }
+
+    const title = `${labelPrefix} (${cleanPrefix}${String(minN).padStart(cleanPad, '0')} to ${cleanPrefix}${String(maxN).padStart(cleanPad, '0')})`;
+    const cardsHtml = targetSlots
+      .map((slot) => {
+        const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
+        const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
+        const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
+        const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
+        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
+      })
+      .join('');
+
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (!win) return setErrorMsg('Popup block hua hai.');
+    win.document.write(
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${targetSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
+    );
+    win.document.close();
+  };
+
+  const handleExportRangePdf = () => {
+    openPdfWindowForRange({
+      prefix: batchForm.prefix,
+      pad: batchForm.pad,
+      startNum: pdfRange.start,
+      endNum: pdfRange.end,
+      labelPrefix: 'Parms SmartTap QRs',
+    });
+  };
+
+  const handleExportBatchPdf = (batch) => {
+    openPdfWindowForRange({
+      prefix: batch.prefix,
+      pad: batch.pad || batchForm.pad,
+      startNum: batch.start_num,
+      endNum: batch.end_num,
+      labelPrefix: `Parms SmartTap Batch #${batch.id}`,
+    });
+  };
+
+  const kpis = summary?.kpis || {
+    active_shops: shops.length,
+    total_slots: sortedSlots.length,
+    dual_qrs: sortedSlots.length * 2,
+    low_stock_items: lowStockCount,
+    payouts_due_inr: '0',
+  };
+
+  const tapsSeries = summary?.taps_series || [];
+  const peakPoint = useMemo(() => {
+    if (!tapsSeries.length) return null;
+    return tapsSeries.reduce((best, cur) =>
+      (Number(cur.total_taps) || 0) > (Number(best.total_taps) || 0) ? cur : best
+    );
+  }, [tapsSeries]);
+
+  const dualLineGeometry = useMemo(() => {
+    const width = 560;
+    const height = 168;
+    const padX = 24;
+    const padY = 18;
+    const maxVal = Math.max(
+      ...tapsSeries.map((d) => Math.max(Number(d.total_taps) || 0, Number(d.review_clicks) || 0)),
+      10
+    );
+    const n = Math.max(1, tapsSeries.length - 1);
+    const pts = tapsSeries.map((d, idx) => {
+      const x = padX + (idx / n) * (width - padX * 2);
+      const yTap = height - padY - ((Number(d.total_taps) || 0) / maxVal) * (height - padY * 2);
+      const yRev = height - padY - ((Number(d.review_clicks) || 0) / maxVal) * (height - padY * 2);
+      return { ...d, x, yTap, yRev };
+    });
+    const tapLine = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.yTap.toFixed(1)}`).join(' ');
+    const revLine = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.yRev.toFixed(1)}`).join(' ');
+    return { width, height, pts, tapLine, revLine, maxVal };
+  }, [tapsSeries]);
+
+  const planDist = summary?.plan_distribution || {
+    starter: shops.filter((s) => s.plan_tier === 'starter').length,
+    growth: shops.filter((s) => s.plan_tier === 'growth').length,
+  };
+  const slotDist = summary?.slot_distribution || {
+    active: shops.length,
+    reserved: 0,
+    unclaimed: Math.max(0, sortedSlots.length - shops.length),
+  };
+
+  const activeShop = useMemo(
+    () => shops.find((s) => s.id === selectedShopId) || shops[0] || null,
+    [shops, selectedShopId]
+  );
+  const recentLogs = summary?.recent_logs || auditLogs.slice(0, 6);
+
+  const renderSidebarContent = (onSelectNav) => (
+    <>
+      <div className="space-y-5">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 font-extrabold text-emerald-300">
+              P
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold tracking-wide text-white truncate">PARMS GROUP</div>
+              <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> ADMIN PORTAL · LIVE
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden rounded-lg border border-slate-700 p-1.5 text-slate-300"
+            aria-label="Close navigation"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <nav className="space-y-1 text-xs">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  clearBanners();
+                  setActiveNav(item.id);
+                  onSelectNav?.();
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 font-semibold transition ${
+                  active
+                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                    : 'text-slate-300 hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0 truncate">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {typeof item.count === 'number' && (
+                  <span
+                    className={`ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] tabular-nums ${
+                      item.id === 'requests' && item.count > 0
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="border-t border-slate-800 pt-3 space-y-2 text-xs">
+        <div className="flex items-center gap-2 px-2 text-slate-300">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span className="truncate">
+            {me?.username || 'Admin'} · v{me?.role_version ?? 1}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="flex w-full items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2 font-semibold text-rose-200"
+        >
+          <LogOut className="h-4 w-4" /> Logout
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#070D17] text-slate-100 flex">
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
+        {renderSidebarContent()}
+      </aside>
+
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-black/70" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="relative z-10 flex w-72 max-w-[82vw] flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
+            {renderSidebarContent(() => setMobileMenuOpen(false))}
+          </aside>
+        </div>
+      )}
+
+      <div className="flex-1 min-w-0 p-3 sm:p-4 lg:p-6 space-y-4 sm:space-y-5">
+        <header className="flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden mt-0.5 shrink-0 rounded-xl border border-slate-700 bg-[#0E1726] p-2 text-slate-100"
+                aria-label="Open menu"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-xl lg:text-2xl font-extrabold text-white leading-tight break-words">
+                  Parms Admin — Directory &amp; Lock Controls
+                </h1>
+                <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 truncate">
+                  Role v{me?.role_version ?? 1} · {me?.admin_role || 'ADMIN'} · Pune Operations
+                </p>
+              </div>
+            </div>
+            {pendingRequestsCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveNav('requests')}
+                className="shrink-0 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+              >
+                {pendingRequestsCount} Pending Requests
+              </button>
+            )}
+          </div>
+
+          <div className="-mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto pb-1">
+            <div className="flex w-max sm:w-auto sm:flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
+              {canExportCsv &&
+                ['orders', 'expenses', 'payouts', 'batch-profit', 'qr-scans'].map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => handleDownloadCsv(t)}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#0E1726] px-2.5 py-2 text-emerald-200 hover:border-emerald-500/50"
+                  >
+                    <Download className="h-3.5 w-3.5" /> {t}
+                  </button>
+                ))}
+              <button
+                type="button"
+                onClick={() => setShowPrintGrid((p) => !p)}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-slate-200"
+              >
+                <QrCode className="h-4 w-4 text-emerald-300" /> QR Grid
+              </button>
+              <button
+                type="button"
+                onClick={handleExportRangePdf}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 font-semibold text-emerald-200"
+              >
+                <FileDown className="h-4 w-4" /> Range PDF ({rangedSlots.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => loadAll(analyticsPeriod)}
+                disabled={loading}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-white disabled:opacity-60"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {errorMsg && (
+          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-200 break-words">
+            {errorMsg}
+          </div>
+        )}
+        {statusMsg && (
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200 break-words">
+            {statusMsg}
+          </div>
+        )}
+
+        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
+            <div className="text-[11px] text-slate-400">Total Active Shops</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+              {kpis.active_shops} Shops
+            </div>
+            <div className="mt-1 text-[11px] text-emerald-400">Pune Directory Live</div>
+          </div>
+          <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
+            <div className="text-[11px] text-slate-400">Total Slots Allocated</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+              {kpis.total_slots}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-400">{kpis.dual_qrs} Dual QRs</div>
+          </div>
+          <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
+            <div className="text-[11px] text-slate-400">Pending Requests</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-amber-300 tabular-nums">
+              {pendingRequestsCount}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-400">Review URL &amp; Slot Approvals</div>
+          </div>
+          <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
+            <div className="text-[11px] text-slate-400">Total Payouts Due</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+              {formatInr(kpis.payouts_due_inr)}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-400">Commission Ledger</div>
+          </div>
+        </section>
+
+        {activeNav === 'requests' && (
+          <section className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-white">Change Requests &amp; Approvals</h2>
+                <p className="text-[11px] text-slate-400">
+                  Approve karne par shop ka Google Review URL turant update ho jayega.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadAll(analyticsPeriod)}
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-1.5 text-emerald-300"
+              >
+                Reload
+              </button>
+            </div>
+
+            {requests.length === 0 ? (
+              <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-slate-400">
+                Abhi koi change request nahi aayi hai.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {requests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="rounded-xl border border-slate-800 bg-[#070D17] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white">
+                          #{req.id} · {req.request_type}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            req.status === 'pending'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : req.status === 'approved'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-rose-500/20 text-rose-300'
+                          }`}
+                        >
+                          {req.status}
+                        </span>
+                        {req.shop_name && (
+                          <span className="text-slate-400">Shop: {req.shop_name}</span>
+                        )}
+                      </div>
+                      <div className="text-slate-300 break-all">
+                        New URL: <span className="text-emerald-300">{req.requested_value}</span>
+                      </div>
+                      {req.reason && (
+                        <div className="text-[11px] text-slate-400">Reason: {req.reason}</div>
+                      )}
+                    </div>
+
+                    {req.status === 'pending' && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={requestBusyId === req.id}
+                          onClick={() => handleReviewRequest(req.id, 'approve')}
+                          className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={requestBusyId === req.id}
+                          onClick={() => handleReviewRequest(req.id, 'reject')}
+                          className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeNav === 'dashboard' && (
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            <form
+              onSubmit={handleCreateBatch}
+              className="min-w-0 xl:col-span-5 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Layers className="h-4 w-4 text-emerald-400 shrink-0" /> Batch Generate Dummy Slots
+                </h2>
+                <span className="rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[11px] text-amber-300 tabular-nums">
+                  {normalizePrefix(batchForm.prefix)}
+                  {String(batchForm.start).padStart(batchForm.pad || 3, '0')} → {normalizePrefix(batchForm.prefix)}
+                  {String(batchForm.end).padStart(batchForm.pad || 3, '0')}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">Prefix</span>
+                  <input
+                    type="text"
+                    value={batchForm.prefix}
+                    onChange={(e) => syncNextRangeFromCount(e.target.value, batchForm.addCount)}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">Add Count</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={batchForm.addCount}
+                    onChange={(e) => syncNextRangeFromCount(batchForm.prefix, e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">Start</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={batchForm.start}
+                    onChange={(e) => {
+                      const start = Math.max(1, Number(e.target.value) || 1);
+                      setBatchForm((p) => ({
+                        ...p,
+                        start,
+                        end: Math.max(start, start + (Number(p.addCount) || 1) - 1),
+                      }));
+                    }}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">End</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={batchForm.end}
+                    onChange={(e) =>
+                      setBatchForm((p) => ({
+                        ...p,
+                        end: Math.max(p.start, Number(e.target.value) || p.start),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">City</span>
+                  <input
+                    type="text"
+                    value={batchForm.city}
+                    onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-slate-400">Unit COGS ₹</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={batchForm.unit_cogs_inr}
+                    onChange={(e) => setBatchForm({ ...batchForm, unit_cogs_inr: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                  />
+                </label>
+              </div>
+              <label className="flex items-start gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={onlyUnclaimedPrint}
+                  onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-emerald-400"
+                />
+                <span>PDF/grid mein sirf unclaimed/dummy slots dikhao ({rangedSlots.length})</span>
+              </label>
+              <button
+                type="submit"
+                disabled={batchBusy}
+                className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {batchBusy
+                  ? 'Generating Batch...'
+                  : `Generate ${batchForm.addCount} Slots Batch (${batchForm.qrs_per_slot} QRs/Slot)`}
+              </button>
+            </form>
+
+            <section className="min-w-0 xl:col-span-7 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <Activity className="h-4 w-4 text-emerald-400 shrink-0" /> Live Activity &amp; Tap Analytics
+                  </h2>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Asia/Kolkata · Bot-filtered
+                    {peakPoint ? ` · Peak: ${peakPoint.label} (${peakPoint.total_taps} taps)` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="text-emerald-400">● Total Taps</span>
+                  <span className="text-amber-400">● Review Clicks</span>
+                  <div className="flex rounded-lg border border-slate-700 bg-[#070D17] p-0.5">
+                    {['today', '7d', '30d'].map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => handlePeriodChange(p)}
+                        className={`rounded-md px-2 py-0.5 font-semibold uppercase ${
+                          analyticsPeriod === p ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-[#070D17] p-2.5">
+                <svg
+                  viewBox={`0 0 ${dualLineGeometry.width} ${dualLineGeometry.height}`}
+                  className="w-full min-w-[360px] h-40 sm:h-44"
+                >
+                  {[0.25, 0.5, 0.75, 1].map((frac) => {
+                    const y = dualLineGeometry.height - 18 - frac * (dualLineGeometry.height - 36);
+                    return (
+                      <line
+                        key={frac}
+                        x1="24"
+                        y1={y}
+                        x2={dualLineGeometry.width - 24}
+                        y2={y}
+                        stroke="#1e293b"
+                        strokeDasharray="3 3"
+                      />
+                    );
+                  })}
+                  {dualLineGeometry.tapLine && (
+                    <path d={dualLineGeometry.tapLine} fill="none" stroke="#10b981" strokeWidth="2.5" />
+                  )}
+                  {dualLineGeometry.revLine && (
+                    <path d={dualLineGeometry.revLine} fill="none" stroke="#f59e0b" strokeWidth="2.5" />
+                  )}
+                  {dualLineGeometry.pts.map((pt) => (
+                    <g key={pt.date}>
+                      <circle cx={pt.x} cy={pt.yTap} r="3.5" fill="#10b981" />
+                      <circle cx={pt.x} cy={pt.yRev} r="3" fill="#f59e0b" />
+                      <text
+                        x={pt.x}
+                        y={dualLineGeometry.height - 2}
+                        textAnchor="middle"
+                        className="fill-slate-400 text-[10px]"
+                      >
+                        {pt.label}
+                      </text>
+                    </g>
+                  ))}
+                </svg>
+              </div>
+            </section>
+
+            <section className="min-w-0 xl:col-span-5 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-white">Active Shop Inspector</h2>
+                {shops.length > 1 && (
+                  <select
+                    value={activeShop?.id || ''}
+                    onChange={(e) => setSelectedShopId(Number(e.target.value))}
+                    className="w-full sm:w-auto rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-[11px] text-white"
+                  >
+                    {shops.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.card_code || '—'})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {activeShop ? (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-extrabold text-white break-words">
+                      {activeShop.name}{' '}
+                      <span className="text-emerald-300">({activeShop.card_code || '—'})</span>
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {heldShopIds.has(Number(activeShop.id)) && (
+                        <span className="rounded bg-rose-950 border border-rose-500/40 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+                          PAYMENT HOLD
+                        </span>
+                      )}
+                      <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        {activeShop.status}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-[#070D17] px-3 py-2">
+                    <span className="truncate">
+                      {activeShop.username} · {activeShop.account_email || 'No email'}
+                    </span>
+                    {activeShop.account_email && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyEmail(activeShop.account_email, activeShop.id)}
+                        className="shrink-0 inline-flex items-center gap-1 text-emerald-300"
+                      >
+                        {copiedId === activeShop.id ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}{' '}
+                        Copy
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <input
+                      type="text"
+                      value={slotInputs[activeShop.id] ?? ''}
+                      onChange={(e) =>
+                        setSlotInputs((p) => ({ ...p, [activeShop.id]: e.target.value }))
+                      }
+                      className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1.5 text-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyId === activeShop.id}
+                      onClick={() =>
+                        handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/approve/`, {
+                          card_code: slotInputs[activeShop.id],
+                        })
+                      }
+                      className="rounded-lg bg-emerald-500 px-2.5 py-1.5 font-bold text-slate-950"
+                    >
+                      Re-assign Slot
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === activeShop.id}
+                      onClick={() =>
+                        handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/switch-plan/`)
+                      }
+                      className="rounded-lg border border-slate-700 px-2.5 py-1.5"
+                    >
+                      Switch Plan
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === activeShop.id}
+                      onClick={() =>
+                        handleShopAction(
+                          activeShop.id,
+                          `/admin/shops/${activeShop.id}/toggle-review-lock/`
                         )
-                        record_audit(request.user, 'super_admin_bootstrapped', 'admin_role', role_obj.id, {})
-        is_super = _is_super_admin(request.user)
-    except Exception:
-        logger.exception('auth_me_view role bootstrap fallback')
-
-    shop = _find_user_shop(request.user)
-    role_version = getattr(role_obj, 'role_version', 1) if role_obj else 1
-    return Response({
-        'id': request.user.id,
-        'username': request.user.username,
-        'email': request.user.email or '',
-        'is_staff': bool(request.user.is_staff),
-        'is_superuser': bool(request.user.is_superuser),
-        'role': profile.role,
-        'admin_role': role_obj.role if role_obj else ('SUPER_ADMIN' if is_super else ''),
-        'role_version': role_version,
-        'is_super_admin': is_super,
-        'permissions': {
-            'can_view_finance': _has_admin_perm(request.user, 'can_view_finance'),
-            'can_settle_payouts': _has_admin_perm(request.user, 'can_settle_payouts'),
-            'can_manage_expenses': _has_admin_perm(request.user, 'can_manage_expenses'),
-            'can_issue_refunds': _has_admin_perm(request.user, 'can_issue_refunds'),
-            'can_delete_shops': _has_admin_perm(request.user, 'can_delete_shops'),
-            'can_export_csv': _has_admin_perm(request.user, 'can_export_csv'),
-        },
-        'approval_status': profile.approval_status,
-        'shop_id': shop.id if shop else None,
-    })
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def auth_forgot_password(request):
-    email = _normalize_email(request.data.get('email'))
-    username = (request.data.get('username') or '').strip()
-    if not email or '@' not in email:
-        return Response({'detail': 'Please enter a valid registered email address.'}, status=status.HTTP_400_BAD_REQUEST)
-    ip = _get_client_ip(request)
-    if not _cache_incr_limited(f'otp_req_ip:{ip}', 15, 900) or not _cache_incr_limited(f'otp_req_email:{email}', 6, 900):
-        return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
-    target_users = _resolve_target_users(email=email, username=username)
-    if target_users:
-        now = timezone.now()
-        user_ids = [u.id for u in target_users]
-        latest_otp = PasswordResetOTP.objects.filter(user_id__in=user_ids).order_by('-created_at').first()
-        if latest_otp and (now - latest_otp.created_at).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
-            return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
-        otp = f'{secrets.randbelow(1_000_000):06d}'
-        otp_hash = make_password(otp)
-        expires_at = now + timedelta(minutes=OTP_TTL_MINUTES)
-        with transaction.atomic():
-            PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(is_used=True, consumed_at=now)
-            created_records = [
-                PasswordResetOTP.objects.create(user=u, email=email, otp_hash=otp_hash, expires_at=expires_at, max_attempts=OTP_MAX_ATTEMPTS)
-                for u in target_users
-            ]
-        if not _deliver_otp_email(email, target_users[0].username, otp):
-            PasswordResetOTP.objects.filter(id__in=[r.id for r in created_records]).delete()
-            return Response({'detail': 'Unable to send OTP right now.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-    return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def auth_reset_password(request):
-    email = _normalize_email(request.data.get('email'))
-    username = (request.data.get('username') or '').strip()
-    otp = (request.data.get('otp') or '').strip()
-    new_password = request.data.get('new_password') or ''
-    if not email or not otp or len(new_password) < 8:
-        return Response({'detail': 'Email, OTP, and password (min 8 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
-    target_users = _resolve_target_users(email=email, username=username)
-    if not target_users:
-        return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
-    user_ids = [u.id for u in target_users]
-    now = timezone.now()
-    with transaction.atomic():
-        records = list(PasswordResetOTP.objects.select_for_update().filter(user_id__in=user_ids, is_used=False).order_by('-created_at'))
-        active_records = [r for r in records if not r.is_expired()]
-        if not active_records:
-            return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
-        primary = active_records[0]
-        if primary.is_locked() or not check_password(otp, primary.otp_hash):
-            for r in active_records:
-                r.attempts += 1
-                if r.is_locked():
-                    r.is_used = True
-                    r.consumed_at = now
-                r.save()
-            return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
-        for u in target_users:
-            u.set_password(new_password)
-            u.save(update_fields=['password'])
-        PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(is_used=True, consumed_at=now)
-    return Response({'message': 'Password reset successful.'}, status=status.HTTP_200_OK)
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def password_reset_request(request):
-    identifier = (request.data.get('email') or request.data.get('identifier') or '').strip()
-    user = User.objects.filter(email__iexact=identifier).first() or User.objects.filter(username__iexact=identifier).first()
-    if user and user.email:
-        uid = urlsafe_base64_encode(force_bytes(user.pk))
-        token = default_token_generator.make_token(user)
-        reset_link = f'{_frontend_base_url()}/reset-password/{uid}/{token}'
-        body = f'Hi {user.username},\n\nReset link:\n{reset_link}\n\n— Parms Group Company'
-        try:
-            send_mail('Parms SmartTap — Reset Your Password', body, getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'), [user.email], fail_silently=False)
-        except Exception:
-            _send_reset_email_via_resend(user.email, 'Parms SmartTap — Reset Your Password', body)
-    return Response({'detail': 'If an account with that email exists, a password reset link has been sent.'}, status=status.HTTP_200_OK)
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def password_reset_confirm(request):
-    uid = (request.data.get('uid') or '').strip()
-    token = (request.data.get('token') or '').strip()
-    new_password = request.data.get('new_password') or ''
-    if not uid or not token or len(new_password) < 6:
-        return Response({'detail': 'Invalid request or password too short.'}, status=status.HTTP_400_BAD_REQUEST)
-    try:
-        user = User.objects.get(pk=force_str(urlsafe_base64_decode(uid)))
-    except Exception:
-        return Response({'detail': 'Invalid reset link.'}, status=status.HTTP_400_BAD_REQUEST)
-    if not default_token_generator.check_token(user, token):
-        return Response({'detail': 'Reset link invalid or expired.'}, status=status.HTTP_400_BAD_REQUEST)
-    user.set_password(new_password)
-    user.save(update_fields=['password'])
-    return Response({'detail': 'Password updated successfully.'}, status=status.HTTP_200_OK)
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def shop_request_view(request):
-    return register_owner_view(request)
-
-
-@api_view(['GET'])
-@permission_classes([AllowAny])
-def public_hub(request, code):
-    slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = _get_slot_shop(slot)
-    owner = _get_shop_owner(shop) if shop else None
-    if _is_dummy_slot_shop(shop, owner):
-        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
-    TapEvent.objects.create(shop=shop, event_type='hub_view')
-    _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.SOCIAL)
-
-    google_review_url = shop.google_review_url or ''
-    website_url = getattr(shop, 'website_url', '') or ''
-    whatsapp_number = shop.whatsapp_number or ''
-    upi_link = getattr(shop, 'upi_link', '') or ''
-    instagram_url = getattr(shop, 'instagram_url', '') or ''
-    linkedin_url = getattr(shop, 'linkedin_url', '') or ''
-    youtube_url = getattr(shop, 'youtube_url', '') or ''
-    facebook_url = getattr(shop, 'facebook_url', '') or ''
-    x_url = getattr(shop, 'x_url', '') or getattr(shop, 'twitter_url', '') or ''
-    maps_value = getattr(shop, 'maps_url', '') or ''
-
-    hub_links = [
-        {'key': 'google_review', 'label': 'Google Review', 'url': google_review_url, 'priority': 1},
-        {'key': 'website', 'label': 'Website', 'url': website_url, 'priority': 2},
-        {'key': 'whatsapp', 'label': 'WhatsApp', 'url': whatsapp_number, 'priority': 3},
-        {'key': 'upi', 'label': 'UPI Payment', 'url': upi_link, 'priority': 4},
-        {'key': 'instagram', 'label': 'Instagram', 'url': instagram_url, 'priority': 5},
-        {'key': 'linkedin', 'label': 'LinkedIn', 'url': linkedin_url, 'priority': 6},
-        {'key': 'youtube', 'label': 'YouTube', 'url': youtube_url, 'priority': 7},
-        {'key': 'facebook', 'label': 'Facebook', 'url': facebook_url, 'priority': 8},
-        {'key': 'x', 'label': 'X (Twitter)', 'url': x_url, 'priority': 9},
-        {'key': 'maps', 'label': 'Google Maps', 'url': maps_value, 'priority': 10},
-    ]
-
-    return Response({
-        'card_code': slot.code,
-        'name': shop.name,
-        'city': shop.city,
-        'category': shop.business_category,
-        'business_category': shop.business_category,
-        'google_review_url': google_review_url,
-        'website_url': website_url,
-        'whatsapp_number': whatsapp_number,
-        'upi_link': upi_link,
-        'instagram_url': instagram_url,
-        'linkedin_url': linkedin_url,
-        'youtube_url': youtube_url,
-        'facebook_url': facebook_url,
-        'x_url': x_url,
-        'maps_url': maps_value,
-        'google_maps_url': maps_value,
-        'offer_banner': getattr(shop, 'offer_banner', '') or '',
-        'show_parms_branding': getattr(shop, 'show_parms_branding', True),
-        'links': [item for item in hub_links if item['url']],
-        'status': shop.status,
-        'claimable': False,
-    })
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def claim_slot_view(request, code):
-    slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = _get_slot_shop(slot)
-    owner = _get_shop_owner(shop) if shop else None
-    if shop and not _is_dummy_slot_shop(shop, owner):
-        return Response({'detail': 'This slot is already claimed. Please sign in.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    data = request.data
-    shop_name = (data.get('shop_name') or '').strip()
-    username = (data.get('username') or '').strip()
-    email = _normalize_email(data.get('email'))
-    password = data.get('password') or ''
-    phone = (data.get('phone') or '').strip()
-    city = (data.get('city') or 'Pune').strip()
-    category = (data.get('business_category') or data.get('category') or 'other').strip()
-    google_review_url = (data.get('google_review_url') or '').strip()
-    whatsapp_number = (data.get('whatsapp_number') or '').strip()
-
-    if not shop_name or not username or not email or len(password) < 6:
-        return Response({'detail': 'shop_name, username, valid email, and password (min 6 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(username__iexact=username).exists():
-        return Response({'detail': 'Username already taken.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(email__iexact=email).exists():
-        return Response({'detail': 'Email already linked to an account.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    with transaction.atomic():
-        old_owner = owner if (owner and owner.username.startswith('slot_') and not owner.is_staff) else None
-        new_owner = User.objects.create_user(username=username, email=email, password=password, is_active=True)
-        if not shop:
-            shop = Shop(card_slot=slot)
-        shop.owner = new_owner
-        shop.name = shop_name
-        shop.city = city
-        shop.business_category = category
-        if phone:
-            shop.phone = phone
-        if whatsapp_number:
-            shop.whatsapp_number = whatsapp_number
-        if google_review_url:
-            shop.google_review_url = google_review_url
-        shop.status = 'active'
-        shop.review_url_locked = True
-        shop.save()
-        if old_owner:
-            old_owner.delete()
-        UserProfile.objects.update_or_create(user=new_owner, defaults={'role': 'owner', 'approval_status': 'approved', 'phone': phone, 'city': city})
-        slot.is_assigned = True
-        slot.save(update_fields=['is_assigned'])
-        record_audit(new_owner, 'slot_claimed', 'shop', shop.id, {'card_code': slot.code})
-
-    return Response({'detail': 'Slot claimed successfully.', 'username': new_owner.username, 'card_code': slot.code}, status=status.HTTP_200_OK)
-
-
-@api_view(['GET'])
-@permission_classes([AllowAny])
-def public_review_redirect(request, code):
-    slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = _get_slot_shop(slot)
-    owner = _get_shop_owner(shop) if shop else None
-    if _is_dummy_slot_shop(shop, owner):
-        _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.KIT)
-        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
-    has_hold = False
-    try:
-        has_hold = shop.orders.filter(payment_hold=True).exists()
-    except Exception:
-        has_hold = SalesOrder.objects.filter(shop=shop, payment_hold=True).exists()
-    if shop.status == 'suspended' or has_hold:
-        _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
-        return Response({'detail': 'This shop hub is currently on payment hold.'}, status=status.HTTP_423_LOCKED)
-    TapEvent.objects.create(shop=shop, event_type='review_click')
-    _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
-    return redirect(f'{_frontend_base_url()}/r/{slot.code}')
-
-
-@api_view(['GET'])
-@permission_classes([AllowAny])
-def public_review_config(request, code):
-    slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = _get_slot_shop(slot)
-    owner = _get_shop_owner(shop) if shop else None
-    if _is_dummy_slot_shop(shop, owner):
-        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
-
-    default_templates = [
-        {'id': 'friendly', 'label': 'Friendly', 'text': f'Great experience at {shop.name}. Super welcoming staff!'},
-        {'id': 'quick', 'label': 'Quick & Service', 'text': f'Fast service and clean place. Loved visiting {shop.name}.'},
-        {'id': 'recommend', 'label': 'Recommend', 'text': f'Highly recommend {shop.name} for quality and honest pricing.'},
-    ]
-
-    branding_cfg = ShopBrandingConfig.objects.filter(shop=shop).first()
-    templates = (
-        branding_cfg.review_templates
-        if branding_cfg and isinstance(branding_cfg.review_templates, list) and branding_cfg.review_templates
-        else default_templates
-    )
-
-    return Response({
-        'code': slot.code,
-        'name': shop.name,
-        'category': shop.business_category or 'Local Business',
-        'google_review_url': shop.google_review_url or '',
-        'white_label_footer': not getattr(shop, 'show_parms_branding', True),
-        'branding': {
-            'banner_url': getattr(branding_cfg, 'banner_url', '') or '',
-            'logo_url': getattr(branding_cfg, 'logo_url', '') or '',
-            'promo_text': (getattr(branding_cfg, 'promo_text', '') or getattr(shop, 'offer_banner', '') or ''),
-            'review_templates': templates[:4],
-            'require_phone_on_review': bool(getattr(branding_cfg, 'require_phone_on_review', False)),
-        },
-    })
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def public_event_ingest(request):
-    code = (request.data.get('code') or '').strip().lower()
-    event_type = (request.data.get('event_type') or 'view').strip().lower()
-    if not code:
-        return Response({'detail': 'code is required.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    slot = CardSlot.objects.filter(code__iexact=code).first()
-    shop = _get_slot_shop(slot) if slot else None
-    if shop:
-        mapped = 'review_click' if event_type in ('copy_open', 'google_click') else 'hub_view'
-        TapEvent.objects.create(shop=shop, event_type=mapped)
-        qr_kind = QRScanEvent.QRKind.REVIEW if event_type in ('copy_open', 'google_click') else QRScanEvent.QRKind.SOCIAL
-        _record_qr_scan(request, slot.code, shop, qr_kind)
-
-        phone_raw = ''.join(ch for ch in str(request.data.get('contact_phone') or '') if ch.isdigit())
-        opt_in = bool(request.data.get('whatsapp_opt_in'))
-        if phone_raw and opt_in:
-            normalized_phone = f'91{phone_raw}' if len(phone_raw) == 10 else phone_raw
-            CustomerContact.objects.update_or_create(
-                shop=shop,
-                phone_normalized=normalized_phone,
-                defaults={
-                    'whatsapp_opt_in': True,
-                    'last_visit_at': timezone.now(),
-                },
-            )
-
-    return Response({'ok': True}, status=status.HTTP_201_CREATED)
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def public_feedback_create(request):
-    code = (request.data.get('code') or '').strip().lower()
-    message = (request.data.get('message') or '').strip()
-    if not code or not message:
-        return Response({'detail': 'code and message are required.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = _get_slot_shop(slot)
-    if not shop:
-        return Response({'detail': 'Shop not found.'}, status=status.HTTP_404_NOT_FOUND)
-
-    rating = request.data.get('rating')
-    reason = (request.data.get('reason') or 'Other').strip()
-    phone = (request.data.get('contact_phone') or '').strip()
-
-    obj = PrivateFeedback.objects.create(
-        shop=shop,
-        rating=int(rating) if rating is not None else 1,
-        reason=reason,
-        message=message,
-        contact_phone=phone,
-    )
-    return Response({'id': obj.id, 'ok': True}, status=status.HTTP_201_CREATED)
-
-
-# --- Owner & Employee Endpoints ---
-
-@api_view(['GET', 'PATCH'])
-@permission_classes([IsAuthenticated])
-def owner_shop_view(request):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-    if request.method == 'GET':
-        return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
-
-    if 'google_review_url' in request.data:
-        incoming = (request.data.get('google_review_url') or '').strip()
-        if incoming != (shop.google_review_url or '').strip():
-            return Response(
-                {'detail': 'Google Review URL cannot be edited directly. Submit a change request.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-    if 'account_email' in request.data:
-        new_email = _normalize_email(request.data.get('account_email'))
-        if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=request.user.pk).exists():
-            return Response({'detail': 'This email is already linked to another account.'}, status=status.HTTP_400_BAD_REQUEST)
-        request.user.email = new_email
-        request.user.save(update_fields=['email'])
-
-    shop_fields = _shop_field_names()
-    allowed_fields = {
-        'name', 'phone', 'city', 'business_category', 'whatsapp_number',
-        'website_url', 'instagram_url', 'linkedin_url', 'youtube_url',
-        'facebook_url', 'x_url', 'maps_url', 'upi_link', 'offer_banner', 'show_parms_branding',
-    }
-    payload = {k: v for k, v in request.data.items() if k in allowed_fields and k in shop_fields}
-    serializer = ShopSerializer(shop, data=payload, partial=True)
-    serializer.is_valid(raise_exception=True)
-    serializer.save()
-    record_audit(request.user, 'owner_shop_updated', 'shop', shop.id, {'fields': sorted(payload.keys())})
-    return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
-
-
-@api_view(['PATCH'])
-@permission_classes([IsAuthenticated])
-def owner_shop_branding_view(request, code):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-    if shop.card_slot and shop.card_slot.code.lower() != (code or '').strip().lower() and not request.user.is_staff:
-        return Response({'detail': 'Slot mismatch.'}, status=status.HTTP_403_FORBIDDEN)
-
-    data = request.data or {}
-    branding_data = data.get('branding') if isinstance(data.get('branding'), dict) else {}
-
-    if 'name' in data and str(data['name']).strip():
-        shop.name = str(data['name']).strip()
-    if 'business_category' in data or 'category' in data:
-        shop.business_category = str(data.get('business_category') or data.get('category') or shop.business_category).strip()
-    if 'white_label_footer' in data:
-        shop.show_parms_branding = not bool(data['white_label_footer'])
-    if 'promo_text' in branding_data:
-        shop.offer_banner = str(branding_data['promo_text'] or '').strip()
-    shop.save()
-
-    cfg, _ = ShopBrandingConfig.objects.get_or_create(shop=shop)
-    if 'banner_url' in branding_data:
-        cfg.banner_url = str(branding_data['banner_url'] or '').strip()
-    if 'logo_url' in branding_data:
-        cfg.logo_url = str(branding_data['logo_url'] or '').strip()
-    if 'promo_text' in branding_data:
-        cfg.promo_text = str(branding_data['promo_text'] or '').strip()
-    if 'require_phone_on_review' in branding_data:
-        cfg.require_phone_on_review = bool(branding_data['require_phone_on_review'])
-    if 'review_templates' in branding_data and isinstance(branding_data['review_templates'], list):
-        cfg.review_templates = branding_data['review_templates'][:4]
-    cfg.save()
-
-    record_audit(request.user, 'owner_branding_updated', 'shop', shop.id, {'code': code})
-    return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def owner_feedback_list_view(request, code):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-    if shop.card_slot and shop.card_slot.code.lower() != (code or '').strip().lower() and not request.user.is_staff:
-        return Response({'detail': 'Slot mismatch.'}, status=status.HTTP_403_FORBIDDEN)
-
-    qs = PrivateFeedback.objects.filter(shop=shop).order_by('is_resolved', '-created_at')[:100]
-    payload = [
-        {
-            'id': fb.id,
-            'rating': fb.rating,
-            'reason': fb.reason,
-            'message': fb.message,
-            'contact_phone': fb.contact_phone,
-            'is_resolved': fb.is_resolved,
-            'created_at': fb.created_at.isoformat() if fb.created_at else '',
-        }
-        for fb in qs
-    ]
-    return Response(payload)
-
-
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def owner_feedback_resolve_view(request, feedback_id):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-
-    fb = get_object_or_404(PrivateFeedback, id=feedback_id, shop=shop)
-    if 'is_resolved' in request.data:
-        fb.is_resolved = bool(request.data.get('is_resolved'))
-    else:
-        fb.is_resolved = not fb.is_resolved
-    fb.save(update_fields=['is_resolved'])
-    record_audit(request.user, 'private_feedback_resolved', 'private_feedback', fb.id, {'is_resolved': fb.is_resolved})
-    return Response({'id': fb.id, 'is_resolved': fb.is_resolved})
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def owner_followups_due_view(request, code):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-
-    cutoff = timezone.now() - timedelta(days=30)
-    qs = CustomerContact.objects.filter(
-        shop=shop,
-        whatsapp_opt_in=True,
-        last_visit_at__lte=cutoff,
-    ).exclude(followup_status='sent').order_by('last_visit_at')[:100]
-    now = timezone.now()
-    payload = [
-        {
-            'id': c.id,
-            'name': c.name or '',
-            'phone_normalized': c.phone_normalized,
-            'last_visit_at': c.last_visit_at.date().isoformat() if c.last_visit_at else '',
-            'days_since': max(30, (now - c.last_visit_at).days) if c.last_visit_at else 30,
-            'followup_status': c.followup_status,
-        }
-        for c in qs
-    ]
-    return Response(payload)
-
-
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def owner_followup_mark_sent(request, contact_id):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-
-    contact = get_object_or_404(CustomerContact, id=contact_id, shop=shop)
-    contact.followup_status = 'sent'
-    contact.last_followup_at = timezone.now()
-    contact.save(update_fields=['followup_status', 'last_followup_at'])
-    return Response({'id': contact.id, 'followup_status': 'sent'})
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAuthenticated])
-def owner_requests_view(request):
-    shop = _find_user_shop(request.user)
-    if request.method == 'GET':
-        qs = ChangeRequest.objects.filter(requested_by=request.user).order_by('-created_at')
-        return Response(ChangeRequestSerializer(qs, many=True).data)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-
-    new_url = (request.data.get('requested_value') or request.data.get('google_review_url') or '').strip()
-    reason = (request.data.get('reason') or '').strip()
-    if not new_url.startswith(('http://', 'https://')):
-        return Response({'detail': 'Enter a valid http/https Google Review URL.'}, status=status.HTTP_400_BAD_REQUEST)
-    if ChangeRequest.objects.filter(shop=shop, request_type='review_url_change', status='pending').exists():
-        return Response({'detail': 'A Google Review URL change request is already pending.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    req_obj = ChangeRequest.objects.create(
-        request_type='review_url_change',
-        shop=shop,
-        requested_by=request.user,
-        current_value=shop.google_review_url or '',
-        requested_value=new_url,
-        reason=reason,
-        status='pending',
-    )
-    record_audit(request.user, 'review_url_request_created', 'change_request', req_obj.id, {'shop_id': shop.id})
-    return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET'])
-@permission_classes([IsApprovedEmployeeOrAdmin])
-def employee_available_slots(request):
-    city = (request.query_params.get('city') or '').strip()
-    qs = Shop.objects.select_related('card_slot', 'owner').filter(
-        card_slot__isnull=False,
-        card_slot__is_assigned=False,
-        owner__username__startswith='slot_',
-    )
-    if city:
-        qs = qs.filter(city__iexact=city)
-    return Response([
-        {'slot_id': s.card_slot.id, 'code': s.card_slot.code, 'city': s.city, 'plan_tier': s.plan_tier}
-        for s in qs.order_by('card_slot__code')[:150]
-    ])
-
-
-@api_view(['POST'])
-@permission_classes([IsApprovedEmployeeOrAdmin])
-def employee_onboard_shop(request):
-    card_code = (request.data.get('card_code') or '').strip().lower()
-    shop_name = (request.data.get('shop_name') or '').strip()
-    owner_username = (request.data.get('owner_username') or '').strip()
-    owner_email = _normalize_email(request.data.get('owner_email'))
-    owner_password = request.data.get('owner_password') or ''
-    phone = (request.data.get('phone') or '').strip()
-    city = (request.data.get('city') or 'Pune').strip()
-    category = (request.data.get('business_category') or 'other').strip()
-    google_review_url = (request.data.get('google_review_url') or '').strip()
-    whatsapp_number = (request.data.get('whatsapp_number') or '').strip()
-    website_url = (request.data.get('website_url') or '').strip()
-    instagram_url = (request.data.get('instagram_url') or '').strip()
-    linkedin_url = (request.data.get('linkedin_url') or '').strip()
-    youtube_url = (request.data.get('youtube_url') or '').strip()
-    facebook_url = (request.data.get('facebook_url') or '').strip()
-    x_url = (request.data.get('x_url') or request.data.get('twitter_url') or '').strip()
-    maps_url = (request.data.get('maps_url') or '').strip()
-    upi_link = (request.data.get('upi_link') or '').strip()
-
-    if not card_code or not shop_name or not owner_username or not owner_email or len(owner_password) < 6:
-        return Response({'detail': 'Required fields missing.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(username__iexact=owner_username).exists():
-        return Response({'detail': 'Owner username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(email__iexact=owner_email).exists():
-        return Response({'detail': 'Owner email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    slot = get_object_or_404(CardSlot, code__iexact=card_code)
-    shop = _get_slot_shop(slot)
-    if not shop or slot.is_assigned:
-        return Response({'detail': f'Slot {card_code} is not available.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    with transaction.atomic():
-        old_owner = shop.owner if (shop.owner and shop.owner.username.startswith('slot_') and not shop.owner.is_staff) else None
-        owner = User.objects.create_user(username=owner_username, email=owner_email, password=owner_password, is_active=True)
-        UserProfile.objects.update_or_create(user=owner, defaults={'role': 'owner', 'approval_status': 'approved', 'phone': phone, 'city': city})
-        shop.owner = owner
-        shop.onboarded_by = request.user
-        shop.name = shop_name
-        shop.phone = phone
-        shop.city = city
-        shop.business_category = category
-        shop.google_review_url = google_review_url
-        shop.whatsapp_number = whatsapp_number
-        shop.instagram_url = instagram_url
-        shop.facebook_url = facebook_url
-        shop.maps_url = maps_url
-        shop.upi_link = upi_link
-        shop_fields = _shop_field_names()
-        for field_name, val in (
-            ('website_url', website_url),
-            ('linkedin_url', linkedin_url),
-            ('youtube_url', youtube_url),
-            ('x_url', x_url),
-        ):
-            if field_name in shop_fields:
-                setattr(shop, field_name, val)
-        shop.status = 'active'
-        shop.review_url_locked = True
-        shop.save()
-        if old_owner:
-            old_owner.delete()
-        slot.is_assigned = True
-        slot.save(update_fields=['is_assigned'])
-        record_audit(request.user, 'employee_onboarded_shop', 'shop', shop.id, {'card_code': slot.code, 'owner': owner.username})
-
-    return Response(_serialize_shop_with_user(shop), status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET'])
-@permission_classes([IsApprovedEmployeeOrAdmin])
-def employee_shops_view(request):
-    qs = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').filter(onboarded_by=request.user).order_by('-created_at')
-    return Response([_serialize_shop_with_user(shop) for shop in qs])
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def employee_payouts_view(request):
-    qs = SalesmanPayout.objects.select_related('salesman', 'settled_by').filter(salesman=request.user)
-    return Response(SalesmanPayoutSerializer(qs[:100], many=True).data)
-
-
-@api_view(['POST'])
-@permission_classes([IsApprovedEmployeeOrAdmin])
-def employee_request_slots_view(request):
-    quantity = int(request.data.get('quantity') or 25)
-    city = (request.data.get('city') or 'Pune').strip()
-    reason = (request.data.get('reason') or '').strip()
-    if quantity < 5 or quantity > 250:
-        return Response({'detail': 'Quantity must be between 5 and 250.'}, status=status.HTTP_400_BAD_REQUEST)
-    req_obj = ChangeRequest.objects.create(
-        request_type='slot_batch_request',
-        requested_by=request.user,
-        current_value=city,
-        requested_value=f'{quantity} slots ({city})',
-        reason=reason,
-        status='pending',
-    )
-    record_audit(request.user, 'slot_batch_requested', 'change_request', req_obj.id, {'quantity': quantity, 'city': city})
-    return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
-
-
-# --- Admin Endpoints ---
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_dashboard_summary_view(request):
-    city = (request.query_params.get('city') or '').strip()
-    period_param = (request.query_params.get('period') or '7d').strip().lower()
-    _, start_d, end_d, _, _ = _ist_period_bounds(period_param)
-
-    shops_qs = Shop.objects.select_related('owner', 'card_slot')
-    if city:
-        shops_qs = shops_qs.filter(city__iexact=city)
-    shops = list(shops_qs)
-    claimed_shops = [s for s in shops if not _is_dummy_slot_shop(s, _get_shop_owner(s))]
-
-    slots_qs = CardSlot.objects.select_related('shop', 'shop__owner')
-    total_slots = slots_qs.count()
-    claimed_codes = {
-        s.card_slot.code.lower()
-        for s in claimed_shops
-        if getattr(s, 'card_slot', None) and getattr(s.card_slot, 'code', None)
-    }
-    reserved_slots = slots_qs.filter(is_assigned=True).count()
-    unclaimed_slots = max(0, total_slots - len(claimed_codes))
-
-    try:
-        low_stock_items = InventoryItem.objects.filter(qty_on_hand__lte=F('reorder_level')).count()
-    except Exception:
-        low_stock_items = 0
-
-    try:
-        payouts_due = sum(
-            (
-                max(Decimal('0'), (p.earned_commission or Decimal('0')) - (p.paid_amount or Decimal('0')))
-                for p in SalesmanPayout.objects.exclude(status=SalesmanPayout.Status.PAID)
-            ),
-            Decimal('0'),
-        )
-    except Exception:
-        payouts_due = Decimal('0')
-
-    starter_count = sum(1 for s in claimed_shops if getattr(s, 'plan_tier', None) == 'starter')
-    growth_count = sum(1 for s in claimed_shops if getattr(s, 'plan_tier', None) == 'growth')
-
-    today_ist = timezone.now().astimezone(IST).date()
-    days_window = 1 if period_param == 'today' else (30 if period_param == '30d' else 7)
-    taps_series = []
-    for offset in range(days_window - 1, -1, -1):
-        day = today_ist - timedelta(days=offset)
-        day_start = timezone.make_aware(datetime.combine(day, time.min), IST)
-        day_end = timezone.make_aware(datetime.combine(day, time.max), IST)
-        try:
-            ev_qs = QRScanEvent.objects.filter(is_bot=False, scanned_at__range=(day_start, day_end))
-            if city:
-                ev_qs = ev_qs.filter(shop__city__iexact=city)
-            total_taps = ev_qs.count()
-            review_clicks = ev_qs.filter(qr_kind=QRScanEvent.QRKind.REVIEW).count()
-        except Exception:
-            total_taps = 0
-            review_clicks = 0
-        taps_series.append({
-            'date': day.isoformat(),
-            'label': day.strftime('%d %b'),
-            'total_taps': total_taps,
-            'review_clicks': review_clicks,
-        })
-
-    logs = []
-    try:
-        for log in AuditLog.objects.select_related('actor').order_by('-created_at')[:8]:
-            logs.append({
-                'id': log.id,
-                'actor': log.actor.username if log.actor else 'system',
-                'action': log.action,
-                'target': f'{log.target_type}:{log.target_id}',
-                'created_at': log.created_at.isoformat() if log.created_at else None,
-            })
-    except Exception:
-        logger.exception('admin_dashboard_summary_view audit log fallback')
-
-    return Response({
-        'period': period_param,
-        'city': city or 'All',
-        'start_date': start_d.isoformat() if start_d else None,
-        'end_date': end_d.isoformat() if end_d else None,
-        'kpis': {
-            'active_shops': len(claimed_shops),
-            'total_slots': total_slots,
-            'dual_qrs': total_slots * 2,
-            'low_stock_items': low_stock_items,
-            'payouts_due_inr': str(Decimal(payouts_due).quantize(Decimal('0.01'))),
-        },
-        'plan_distribution': {'starter': starter_count, 'growth': growth_count},
-        'slot_distribution': {
-            'active': len(claimed_codes),
-            'reserved': max(0, reserved_slots - len(claimed_codes)),
-            'unclaimed': unclaimed_slots,
-        },
-        'taps_series': taps_series,
-        'recent_logs': logs,
-    })
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_shop_list(request):
-    shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-created_at')
-    visible = [s for s in shops if not _is_dummy_slot_shop(s, _get_shop_owner(s))]
-    return Response([_serialize_shop_with_user(shop) for shop in visible])
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_pending_shops(request):
-    shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-created_at')
-    pending = []
-    for shop in shops:
-        owner = _get_shop_owner(shop)
-        if owner and owner.username.startswith('slot_'):
-            continue
-        if _is_dummy_slot_shop(shop, owner):
-            pending.append(_serialize_shop_with_user(shop, fallback_user=owner))
-    return Response(pending)
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_slot_list(request):
-    slots = CardSlot.objects.select_related('shop', 'shop__owner').order_by('code')
-    api_base = _api_base_url(request)
-    frontend_base = _frontend_base_url()
-    result = []
-    for slot in slots:
-        shop = _get_slot_shop(slot)
-        owner = _get_shop_owner(shop) if shop else None
-        is_claimed = bool(shop) and not _is_dummy_slot_shop(shop, owner)
-        result.append({
-            'id': slot.id,
-            'code': slot.code,
-            'is_assigned': bool(slot.is_assigned and is_claimed),
-            'is_claimed': is_claimed,
-            'hub_url': f'{frontend_base}/s/{slot.code}',
-            'review_qr_url': f'{api_base}/hub/{slot.code}/review/',
-            'shop_id': shop.id if is_claimed else None,
-            'shop_name': shop.name if is_claimed else 'Unclaimed Stand',
-            'status': shop.status if is_claimed else 'unassigned',
-            'username': owner.username if is_claimed else '',
-            'account_email': owner.email if is_claimed else '',
-        })
-    return Response(result)
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_slot_batches_view(request):
-    batches = SlotBatch.objects.order_by('prefix', 'start_num', 'id')
-    return Response([
-        {
-            'id': b.id,
-            'prefix': b.prefix,
-            'start_num': b.start_num,
-            'end_num': b.end_num,
-            'city': b.city,
-            'qrs_per_slot': b.qrs_per_slot,
-            'unit_cogs_inr': str(b.unit_cogs_inr),
-            'created_at': b.created_at.isoformat() if b.created_at else '',
-        }
-        for b in batches
-    ])
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_create_slots_batch(request):
-    prefix = _normalize_prefix(request.data.get('prefix'))
-    city = (request.data.get('city') or 'Pune').strip()
-    plan_tier = (request.data.get('plan_tier') or 'starter').strip().lower()
-
-    try:
-        pad = max(1, min(6, int(request.data.get('pad') or 3)))
-        start = int(request.data.get('start') or 1)
-        end = int(request.data.get('end') or 100)
-        qrs_per_slot = max(1, min(4, int(request.data.get('qrs_per_slot') or 2)))
-        unit_cogs = Decimal(str(request.data.get('unit_cogs_inr') or '0'))
-    except (TypeError, ValueError, InvalidOperation):
-        return Response({'detail': 'Invalid start/end/pad/cogs values.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    if start < 1 or end < start or (end - start) > 5000:
-        return Response({'detail': 'Provide valid start/end range (max 5000 slots per batch).'}, status=status.HTTP_400_BAD_REQUEST)
-
-    codes = [f'{prefix}{str(i).zfill(pad)}' for i in range(start, end + 1)]
-    created, skipped = [], []
-
-    try:
-        with transaction.atomic():
-            existing_slots = {
-                s.code: s
-                for s in CardSlot.objects.select_for_update().filter(code__in=codes)
-            }
-            for code in codes:
-                slot = existing_slots.get(code)
-                if slot is None:
-                    slot = CardSlot.objects.create(code=code)
-                if _get_slot_shop(slot) is not None:
-                    skipped.append(code)
-                    continue
-                _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
-                created.append(code)
-            batch_obj = SlotBatch.objects.create(
-                prefix=prefix,
-                start_num=start,
-                end_num=end,
-                city=city,
-                qrs_per_slot=qrs_per_slot,
-                unit_cogs_inr=unit_cogs,
-                created_by=request.user,
-            )
-            record_audit(
-                request.user,
-                'slots_batch_created',
-                'slot_batch',
-                batch_obj.id,
-                {'prefix': prefix, 'start': start, 'end': end, 'qrs_per_slot': qrs_per_slot, 'unit_cogs_inr': str(unit_cogs), 'created_count': len(created), 'skipped_count': len(skipped)},
-            )
-    except Exception as exc:
-        logger.exception('Batch slot creation failed')
-        return Response({'detail': f'Batch creation error: {exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-    return Response(
-        {
-            'batch_id': batch_obj.id,
-            'prefix': prefix,
-            'start_num': start,
-            'end_num': end,
-            'city': city,
-            'created_count': len(created),
-            'skipped_count': len(skipped),
-            'created': created,
-            'skipped': skipped,
-        },
-        status=status.HTTP_201_CREATED,
-    )
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_approve_shop(request, shop_id):
-    shop = get_object_or_404(Shop, id=shop_id)
-    card_code = (request.data.get('card_code') or request.data.get('slot_code') or '').strip().lower()
-    if not card_code:
-        return Response({'detail': 'card_code is required.'}, status=status.HTTP_400_BAD_REQUEST)
-    slot, _ = CardSlot.objects.get_or_create(code=card_code)
-    existing_shop = _get_slot_shop(slot)
-    if existing_shop and existing_shop.id != shop.id and not _is_dummy_slot_shop(existing_shop, _get_shop_owner(existing_shop)):
-        return Response({'detail': f'Slot {card_code} is already assigned.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    with transaction.atomic():
-        old_slot = shop.card_slot
-        if existing_shop and existing_shop.id != shop.id:
-            old_dummy_owner = _get_shop_owner(existing_shop)
-            existing_shop.delete()
-            if old_dummy_owner and old_dummy_owner.username.startswith('slot_') and not old_dummy_owner.is_staff:
-                old_dummy_owner.delete()
-        if old_slot and old_slot.id != slot.id:
-            shop.card_slot = None
-            shop.save(update_fields=['card_slot'])
-            if _get_slot_shop(old_slot) is None:
-                _create_dummy_slot_stand(old_slot, city=shop.city, plan_tier=shop.plan_tier)
-        shop.card_slot = slot
-        shop.status = 'active'
-        shop.save(update_fields=['card_slot', 'status'])
-        slot.is_assigned = True
-        slot.save(update_fields=['is_assigned'])
-        record_audit(request.user, 'slot_assigned', 'shop', shop.id, {'card_code': card_code})
-    return Response(_serialize_shop_with_user(shop))
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_switch_plan(request, shop_id):
-    shop = get_object_or_404(Shop, id=shop_id)
-    shop.plan_tier = 'growth' if shop.plan_tier == 'starter' else 'starter'
-    shop.save(update_fields=['plan_tier'])
-    record_audit(request.user, 'plan_switched', 'shop', shop.id, {'plan_tier': shop.plan_tier})
-    return Response(_serialize_shop_with_user(shop))
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_toggle_review_lock(request, shop_id):
-    shop = get_object_or_404(Shop, id=shop_id)
-    shop.review_url_locked = not shop.review_url_locked
-    shop.save(update_fields=['review_url_locked'])
-    record_audit(request.user, 'review_lock_toggled', 'shop', shop.id, {'locked': shop.review_url_locked})
-    return Response(_serialize_shop_with_user(shop))
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_toggle_shop_active(request, shop_id):
-    shop = get_object_or_404(Shop, id=shop_id)
-    shop.status = 'suspended' if shop.status == 'active' else 'active'
-    shop.save(update_fields=['status'])
-    record_audit(request.user, 'shop_status_toggled', 'shop', shop.id, {'status': shop.status})
-    return Response(_serialize_shop_with_user(shop))
-
-
-@api_view(['DELETE'])
-@permission_classes([IsAdminUser])
-def admin_delete_shop(request, shop_id):
-    if not _has_admin_perm(request.user, 'can_delete_shops'):
-        return Response({'detail': 'Owner permission required to delete shops.'}, status=status.HTTP_403_FORBIDDEN)
-    shop = get_object_or_404(Shop, id=shop_id)
-    delete_owner = str(request.query_params.get('delete_owner', 'true')).lower() in ('1', 'true', 'yes')
-    with transaction.atomic():
-        slot = shop.card_slot
-        owner = _get_shop_owner(shop)
-        shop_name = shop.name
-        slot_code = slot.code if slot else ''
-        city = shop.city or 'Pune'
-        plan_tier = shop.plan_tier or 'starter'
-        shop.delete()
-        if delete_owner and owner and not owner.is_staff and not owner.is_superuser:
-            owner.delete()
-        if slot:
-            _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
-        record_audit(request.user, 'shop_deleted', 'shop', shop_id, {'name': shop_name, 'slot_code': slot_code, 'slot_reset': True})
-    return Response({'detail': f'Shop "{shop_name}" deleted and slot {slot_code} reset to Unclaimed Stand.'}, status=status.HTTP_200_OK)
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_employee_list(request):
-    profiles = UserProfile.objects.select_related('user').filter(role='employee').order_by('-created_at')
-    return Response(UserProfileSerializer(profiles, many=True).data)
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_employee_action(request, profile_id, action_name):
-    profile = get_object_or_404(UserProfile, id=profile_id, role='employee')
-    now = timezone.now()
-    with transaction.atomic():
-        if action_name == 'approve':
-            profile.approval_status = 'approved'
-            profile.approved_by = request.user
-            profile.approved_at = now
-            profile.user.is_active = True
-            profile.user.save(update_fields=['is_active'])
-        elif action_name == 'reject':
-            profile.approval_status = 'rejected'
-            profile.user.is_active = False
-            profile.user.save(update_fields=['is_active'])
-        elif action_name == 'suspend':
-            profile.approval_status = 'suspended'
-            profile.user.is_active = False
-            profile.user.save(update_fields=['is_active'])
-        else:
-            return Response({'detail': 'Invalid employee action.'}, status=status.HTTP_400_BAD_REQUEST)
-        profile.save(update_fields=['approval_status', 'approved_by', 'approved_at'])
-        record_audit(request.user, f'employee_{action_name}', 'profile', profile.id, {'username': profile.user.username})
-    return Response(UserProfileSerializer(profile).data)
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsSuperAdmin])
-def admin_roles_view(request):
-    if not _ensure_role_table_if_missing():
-        return Response({'detail': 'Roles table unavailable.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-    if request.method == 'GET':
-        qs = AdminRoleAssignment.objects.select_related('user', 'assigned_by').order_by('id')
-        return Response(AdminRoleAssignmentSerializer(qs, many=True).data)
-
-    data = request.data
-    username = (data.get('username') or '').strip()
-    target_user = get_object_or_404(User, username__iexact=username)
-    role = (data.get('role') or AdminRoleAssignment.Role.FINANCE_ADMIN).strip().upper()
-    if role not in AdminRoleAssignment.Role.values:
-        return Response({'detail': 'Invalid role.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    with transaction.atomic():
-        existing = AdminRoleAssignment.objects.select_for_update().filter(user=target_user).first()
-        before_state = {'role': existing.role if existing else None, 'is_active': existing.is_active if existing else None, 'role_version': existing.role_version if existing else 0}
-        next_version = (existing.role_version if existing else 0) + 1
-        is_super = role == AdminRoleAssignment.Role.SUPER_ADMIN
-        assignment, _ = AdminRoleAssignment.objects.update_or_create(
-            user=target_user,
-            defaults={
-                'role': role,
-                'is_active': bool(data.get('is_active', True)),
-                'role_version': next_version,
-                'can_view_finance': bool(data.get('can_view_finance', True)),
-                'can_settle_payouts': bool(data.get('can_settle_payouts', is_super)),
-                'can_manage_expenses': bool(data.get('can_manage_expenses', True)),
-                'can_issue_refunds': bool(data.get('can_issue_refunds', is_super)),
-                'can_delete_shops': bool(data.get('can_delete_shops', is_super)),
-                'can_export_csv': bool(data.get('can_export_csv', True)),
-                'assigned_by': request.user,
-            },
-        )
-        record_audit(request.user, 'admin_role_assigned', 'admin_role', assignment.id, {'target_user': target_user.username, 'before': before_state, 'after': {'role': assignment.role, 'role_version': next_version}})
-    return Response(AdminRoleAssignmentSerializer(assignment).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['PATCH', 'DELETE'])
-@permission_classes([IsSuperAdmin])
-def admin_role_detail_view(request, assignment_id):
-    if not _ensure_role_table_if_missing():
-        return Response({'detail': 'Roles table unavailable.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-    assignment = get_object_or_404(AdminRoleAssignment, id=assignment_id)
-    with transaction.atomic():
-        if request.method == 'DELETE':
-            if assignment.user_id == request.user.id:
-                return Response({'detail': 'Cannot revoke your own owner role.'}, status=status.HTTP_400_BAD_REQUEST)
-            target_username = assignment.user.username
-            assignment.delete()
-            record_audit(request.user, 'admin_role_revoked', 'admin_role', assignment_id, {'target_user': target_username})
-            return Response({'detail': 'Role revoked.'}, status=status.HTTP_200_OK)
-        data = request.data
-        assignment.role = (data.get('role') or assignment.role).strip().upper()
-        assignment.is_active = bool(data.get('is_active', assignment.is_active))
-        assignment.role_version = (assignment.role_version or 1) + 1
-        assignment.assigned_by = request.user
-        assignment.save()
-        record_audit(request.user, 'admin_role_updated', 'admin_role', assignment.id, {'role_version': assignment.role_version})
-    return Response(AdminRoleAssignmentSerializer(assignment).data)
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_request_list(request):
-    reqs = ChangeRequest.objects.select_related('shop', 'requested_by', 'reviewed_by').order_by('-created_at')
-    return Response(ChangeRequestSerializer(reqs, many=True).data)
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_request_review(request, req_id, decision):
-    change_req = get_object_or_404(ChangeRequest, id=req_id)
-    if decision not in ('approve', 'reject'):
-        return Response({'detail': 'Invalid decision.'}, status=status.HTTP_400_BAD_REQUEST)
-    now = timezone.now()
-    with transaction.atomic():
-        change_req.status = 'approved' if decision == 'approve' else 'rejected'
-        change_req.reviewed_by = request.user
-        change_req.reviewed_at = now
-        if decision == 'approve' and change_req.request_type == 'review_url_change' and change_req.shop:
-            change_req.shop.google_review_url = change_req.requested_value.strip()
-            change_req.shop.save(update_fields=['google_review_url'])
-        change_req.save()
-        record_audit(request.user, f'request_{decision}d', 'change_request', change_req.id, {'type': change_req.request_type})
-    return Response(ChangeRequestSerializer(change_req).data)
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_audit_logs(request):
-    logs = AuditLog.objects.select_related('actor').order_by('-created_at')[:150]
-    return Response(AuditLogSerializer(logs, many=True).data)
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_qr_scans_view(request):
-    city = (request.query_params.get('city') or '').strip()
-    include_bots = str(request.query_params.get('include_bots') or 'false').lower() == 'true'
-    only_zero = str(request.query_params.get('zero_only') or 'false').lower() == 'true'
-    now_ist = timezone.now().astimezone(IST)
-    today_ist = now_ist.date()
-    today_start = timezone.make_aware(datetime.combine(today_ist, time.min), IST)
-    week_start = timezone.make_aware(datetime.combine(today_ist - timedelta(days=today_ist.weekday()), time.min), IST)
-    month_start = timezone.make_aware(datetime.combine(today_ist.replace(day=1), time.min), IST)
-
-    qs = QRScanEvent.objects.select_related('shop')
-    if not include_bots:
-        qs = qs.filter(is_bot=False)
-    if city:
-        qs = qs.filter(shop__city__iexact=city)
-
-    scanned_codes = set(qs.values_list('slot_code', flat=True))
-    zero_slots = [
-        {'code': s.code, 'shop_name': (_get_slot_shop(s).name if _get_slot_shop(s) else 'Unclaimed Stand')}
-        for s in CardSlot.objects.select_related('shop').order_by('code')
-        if s.code.lower() not in {c.lower() for c in scanned_codes}
-    ]
-    return Response({
-        'scans_today': qs.filter(scanned_at__gte=today_start).count(),
-        'scans_week': qs.filter(scanned_at__gte=week_start).count(),
-        'scans_month': qs.filter(scanned_at__gte=month_start).count(),
-        'active_slots_count': len(scanned_codes),
-        'zero_scan_slots_count': len(zero_slots),
-        'top_shops': [] if only_zero else [],
-        'zero_scan_slots': zero_slots[:150],
-    })
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
-def admin_products_view(request):
-    if request.method == 'GET':
-        return Response(ProductItemSerializer(ProductItem.objects.all(), many=True).data)
-    data = request.data
-    item, _ = ProductItem.objects.update_or_create(
-        sku=(data.get('sku') or '').strip().upper(),
-        defaults={
-            'name': (data.get('name') or '').strip(),
-            'kind': (data.get('kind') or ProductItem.Kind.STAND).upper(),
-            'default_price_inr': Decimal(str(data.get('default_price_inr') or '0')),
-            'default_unit_cost_inr': Decimal(str(data.get('default_unit_cost_inr') or '0')),
-        },
-    )
-    return Response(ProductItemSerializer(item).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
-def admin_plans_view(request):
-    if request.method == 'GET':
-        return Response(ProductPlanSerializer(ProductPlan.objects.order_by('id'), many=True).data)
-    data = request.data
-    plan, _ = ProductPlan.objects.update_or_create(
-        code=(data.get('code') or '').strip().lower(),
-        defaults={
-            'name': (data.get('name') or '').strip(),
-            'price_inr': Decimal(str(data.get('price_inr') or '0')),
-            'commission_type': (data.get('commission_type') or 'FLAT').upper(),
-            'commission_value': Decimal(str(data.get('commission_value') or '0')),
-        },
-    )
-    return Response(ProductPlanSerializer(plan).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
-def admin_orders_view(request):
-    if request.method == 'GET':
-        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related('transactions', 'refunds', 'items__product')
-        return Response(SalesOrderSerializer(qs[:200], many=True).data)
-    data = request.data
-    shop = get_object_or_404(Shop, id=data.get('shop_id'))
-    plan = _get_or_create_default_plan(data.get('plan_code'), shop)
-    gross = Decimal(str(data.get('gross_amount') or plan.price_inr))
-    discount = Decimal(str(data.get('discount_amount') or '0'))
-    paid = Decimal(str(data.get('initial_paid_amount') or '0'))
-    with transaction.atomic():
-        order = SalesOrder.objects.create(
-            shop=shop,
-            salesman=shop.onboarded_by,
-            plan=plan,
-            slot_code=(shop.card_slot.code if shop.card_slot else ''),
-            gross_amount=gross,
-            discount_amount=discount,
-            paid_amount=paid,
-            commission_earned=_compute_commission(plan, max(gross - discount, Decimal('0'))),
-            payment_hold=bool(data.get('payment_hold', False)),
-        )
-        _recalc_order_status(order)
-        order.save(update_fields=['payment_status'])
-        if paid > 0:
-            PaymentTransaction.objects.create(order=order, amount=paid, method=(data.get('payment_method') or 'UPI').upper(), reference_no=(data.get('reference_no') or '').strip() or None, recorded_by=request.user)
-        record_audit(request.user, 'order_created', 'sales_order', order.id, {'shop_id': shop.id, 'gross': str(gross)})
-    return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_record_payment_view(request, order_id):
-    amount = Decimal(str(request.data.get('amount') or '0'))
-    if amount <= 0:
-        return Response({'detail': 'Payment amount must be > 0.'}, status=status.HTTP_400_BAD_REQUEST)
-    try:
-        with transaction.atomic():
-            order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
-            PaymentTransaction.objects.create(order=order, amount=amount, method=(request.data.get('method') or 'UPI').upper(), reference_no=(request.data.get('reference_no') or '').strip() or None, recorded_by=request.user)
-            order.paid_amount = (order.paid_amount or Decimal('0')) + amount
-            _recalc_order_status(order)
-            if order.payment_status == SalesOrder.PaymentStatus.PAID:
-                order.payment_hold = False
-            order.save(update_fields=['paid_amount', 'payment_status', 'payment_hold'])
-            record_audit(request.user, 'payment_recorded', 'sales_order', order.id, {'amount': str(amount)})
-    except IntegrityError:
-        return Response({'detail': 'Duplicate payment reference_no.'}, status=status.HTTP_400_BAD_REQUEST)
-    return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_toggle_order_hold_view(request, order_id):
-    with transaction.atomic():
-        order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
-        order.payment_hold = not order.payment_hold
-        order.save(update_fields=['payment_hold'])
-        if order.shop:
-            order.shop.status = 'suspended' if order.payment_hold else ('active' if order.paid_amount > 0 else order.shop.status)
-            order.shop.save(update_fields=['status'])
-        record_audit(request.user, 'order_hold_toggled', 'sales_order', order.id, {'payment_hold': order.payment_hold})
-    return Response(SalesOrderSerializer(order).data)
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_refund_order_view(request, order_id):
-    if not _has_admin_perm(request.user, 'can_issue_refunds'):
-        return Response({'detail': 'Refund permission required.'}, status=status.HTTP_403_FORBIDDEN)
-    amount = Decimal(str(request.data.get('amount') or '0'))
-    reason = (request.data.get('reason') or 'Refund issued').strip()
-    with transaction.atomic():
-        order = SalesOrder.objects.select_for_update().get(id=order_id)
-        net = max(order.gross_amount - order.discount_amount, Decimal('0'))
-        clawback = min(order.commission_earned, (order.commission_earned * min(amount / net, Decimal('1'))).quantize(Decimal('0.01'))) if net > 0 else Decimal('0')
-        RefundRecord.objects.create(order=order, amount=amount, reason=reason, commission_clawback=clawback, processed_by=request.user)
-        order.refunded_amount = (order.refunded_amount or Decimal('0')) + amount
-        order.paid_amount = max((order.paid_amount or Decimal('0')) - amount, Decimal('0'))
-        order.commission_earned = max((order.commission_earned or Decimal('0')) - clawback, Decimal('0'))
-        _recalc_order_status(order)
-        order.save(update_fields=['refunded_amount', 'paid_amount', 'commission_earned', 'payment_status'])
-        record_audit(request.user, 'order_refunded', 'sales_order', order.id, {'amount': str(amount)})
-    return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
-def admin_expenses_view(request):
-    if request.method == 'GET':
-        return Response(ExpenseSerializer(Expense.objects.select_related('created_by')[:200], many=True).data)
-    if not _has_admin_perm(request.user, 'can_manage_expenses'):
-        return Response({'detail': 'Expense permission required.'}, status=status.HTTP_403_FORBIDDEN)
-    serializer = ExpenseSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    expense = serializer.save(created_by=request.user)
-    record_audit(request.user, 'expense_created', 'expense', expense.id, {'amount': str(expense.amount)})
-    return Response(ExpenseSerializer(expense).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
-def admin_batch_costs_view(request):
-    if request.method == 'GET':
-        return Response(SlotBatchCostSerializer(SlotBatchCost.objects.all()[:100], many=True).data)
-    serializer = SlotBatchCostSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    batch_cost = serializer.save()
-    return Response(SlotBatchCostSerializer(batch_cost).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
-def admin_inventory_view(request):
-    if request.method == 'GET':
-        return Response(InventoryItemSerializer(InventoryItem.objects.all()[:200], many=True).data)
-    data = request.data
-    item, _ = InventoryItem.objects.update_or_create(
-        sku=(data.get('sku') or '').strip().upper(),
-        defaults={
-            'name': (data.get('name') or '').strip(),
-            'unit': (data.get('unit') or 'pcs').strip(),
-            'qty_on_hand': int(data.get('qty_on_hand') or 0),
-            'reorder_level': int(data.get('reorder_level') or 10),
-            'avg_unit_cost': Decimal(str(data.get('avg_unit_cost') or '0')),
-        },
-    )
-    return Response(InventoryItemSerializer(item).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_inventory_adjust_view(request, item_id):
-    delta = int(request.data.get('delta') or 0)
-    with transaction.atomic():
-        item = InventoryItem.objects.select_for_update().get(id=item_id)
-        item.qty_on_hand = max(0, item.qty_on_hand + delta)
-        item.save(update_fields=['qty_on_hand', 'updated_at'])
-        record_audit(request.user, 'inventory_adjusted', 'inventory_item', item.id, {'sku': item.sku, 'delta': delta, 'qty': item.qty_on_hand})
-    return Response(InventoryItemSerializer(item).data)
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_salesmen_daily_view(request):
-    date_str = (request.query_params.get('date') or timezone.now().astimezone(IST).date().isoformat()).strip()
-    target_date = parse_date(date_str) or timezone.now().astimezone(IST).date()
-    orders = SalesOrder.objects.select_related('salesman').filter(created_at__date=target_date)
-    grouped = {}
-    for o in orders:
-        if not o.salesman:
-            continue
-        uid = o.salesman.id
-        entry = grouped.setdefault(uid, {'salesman_id': uid, 'salesman_username': o.salesman.username, 'date': target_date.isoformat(), 'units_sold': 0, 'gross_sales': Decimal('0'), 'collected_cash': Decimal('0'), 'earned_commission': Decimal('0')})
-        entry['units_sold'] += 1
-        entry['gross_sales'] += max((o.gross_amount or Decimal('0')) - (o.discount_amount or Decimal('0')), Decimal('0'))
-        entry['collected_cash'] += o.paid_amount or Decimal('0')
-        entry['earned_commission'] += o.commission_earned or Decimal('0')
-    return Response({'date': target_date.isoformat(), 'salesmen': [{**v, 'gross_sales': str(v['gross_sales']), 'collected_cash': str(v['collected_cash']), 'earned_commission': str(v['earned_commission'])} for v in grouped.values()]})
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
-def admin_payouts_view(request):
-    if request.method == 'GET':
-        return Response(SalesmanPayoutSerializer(SalesmanPayout.objects.select_related('salesman', 'settled_by')[:200], many=True).data)
-    salesman = get_object_or_404(User, id=request.data.get('salesman_id'))
-    period_start = parse_date(str(request.data.get('period_start') or '')) or timezone.now().astimezone(IST).date()
-    period_end = parse_date(str(request.data.get('period_end') or '')) or period_start
-    orders = SalesOrder.objects.filter(salesman=salesman, created_at__date__gte=period_start, created_at__date__lte=period_end)
-    payout = SalesmanPayout.objects.create(
-        salesman=salesman,
-        period_start=period_start,
-        period_end=period_end,
-        units_sold=orders.count(),
-        earned_commission=orders.aggregate(v=Sum('commission_earned'))['v'] or Decimal('0'),
-        paid_amount=Decimal('0'),
-        status=SalesmanPayout.Status.PENDING,
-    )
-    return Response(SalesmanPayoutSerializer(payout).data, status=status.HTTP_201_CREATED)
-
-
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
-def admin_settle_payout_view(request, payout_id):
-    if not _has_admin_perm(request.user, 'can_settle_payouts'):
-        return Response({'detail': 'Payout settlement permission required.'}, status=status.HTTP_403_FORBIDDEN)
-    try:
-        amount = Decimal(str(request.data.get('amount') or '0'))
-    except (InvalidOperation, TypeError):
-        return Response({'detail': 'Invalid settlement amount.'}, status=status.HTTP_400_BAD_REQUEST)
-    if amount <= 0:
-        return Response({'detail': 'Amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
-    method = (request.data.get('payment_method') or PaymentTransaction.Method.UPI).upper()
-    utr_ref = (request.data.get('utr_ref') or '').strip() or None
-    notes = (request.data.get('notes') or '').strip()
-
-    try:
-        with transaction.atomic():
-            payout = SalesmanPayout.objects.select_for_update().select_related('salesman').get(id=payout_id)
-            remaining = max((payout.earned_commission or Decimal('0')) - (payout.paid_amount or Decimal('0')), Decimal('0'))
-            if remaining > 0 and amount > remaining:
-                return Response({'detail': f'Amount exceeds remaining due (₹{remaining}).'}, status=status.HTTP_400_BAD_REQUEST)
-            payout.paid_amount = (payout.paid_amount or Decimal('0')) + amount
-            payout.payment_method = method
-            if utr_ref:
-                payout.utr_ref = utr_ref
-            if notes:
-                payout.notes = notes
-            payout.paid_at = timezone.now()
-            payout.settled_by = request.user
-            payout.status = SalesmanPayout.Status.PAID if payout.paid_amount >= payout.earned_commission else SalesmanPayout.Status.APPROVED
-            payout.save()
-            record_audit(request.user, 'payout_settled', 'salesman_payout', payout.id, {'amount': str(amount), 'utr': utr_ref or ''})
-    except SalesmanPayout.DoesNotExist:
-        return Response({'detail': 'Payout not found.'}, status=status.HTTP_404_NOT_FOUND)
-    except IntegrityError:
-        return Response({'detail': 'Duplicate UTR reference.'}, status=status.HTTP_400_BAD_REQUEST)
-    return Response(SalesmanPayoutSerializer(payout).data)
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_finance_summary_view(request):
-    if not _has_admin_perm(request.user, 'can_view_finance'):
-        return Response({'detail': 'Finance view permission required.'}, status=status.HTTP_403_FORBIDDEN)
-    period_param = request.query_params.get('period') or 'month'
-    period, start_d, end_d, start_dt, end_dt = _ist_period_bounds(period_param, request.query_params.get('start', ''), request.query_params.get('end', ''))
-    city = (request.query_params.get('city') or '').strip()
-    basis = (request.query_params.get('basis') or 'cash').strip().lower()
-
-    orders_qs = SalesOrder.objects.select_related('shop', 'plan').prefetch_related('items__product')
-    txns_qs = PaymentTransaction.objects.all()
-    refunds_qs = RefundRecord.objects.all()
-    expenses_qs = Expense.objects.all()
-    if start_dt:
-        orders_qs = orders_qs.filter(created_at__gte=start_dt)
-        txns_qs = txns_qs.filter(paid_at__gte=start_dt)
-        refunds_qs = refunds_qs.filter(refunded_at__gte=start_dt)
-        expenses_qs = expenses_qs.filter(expense_date__gte=start_d)
-    if end_dt:
-        orders_qs = orders_qs.filter(created_at__lte=end_dt)
-        txns_qs = txns_qs.filter(paid_at__lte=end_dt)
-        refunds_qs = refunds_qs.filter(refunded_at__lte=end_dt)
-        expenses_qs = expenses_qs.filter(expense_date__lte=end_d)
-    if city:
-        orders_qs = orders_qs.filter(shop__city__iexact=city)
-        expenses_qs = expenses_qs.filter(city__iexact=city)
-
-    gross_revenue = max((orders_qs.aggregate(v=Sum('gross_amount'))['v'] or Decimal('0')) - (orders_qs.aggregate(v=Sum('discount_amount'))['v'] or Decimal('0')), Decimal('0'))
-    collected_cash = txns_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
-    refunded_amount = refunds_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
-    total_expenses = expenses_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
-    revenue_base = gross_revenue if basis == 'billed' else collected_cash
-    net_profit = revenue_base - refunded_amount - total_expenses
-    return Response({
-        'period': period,
-        'timezone': 'Asia/Kolkata',
-        'units_sold': orders_qs.count(),
-        'gross_revenue': str(gross_revenue),
-        'collected_cash': str(collected_cash),
-        'refunded_amount': str(refunded_amount),
-        'total_expenses': str(total_expenses),
-        'net_profit': str(net_profit),
-    })
-
-
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def admin_export_csv_view(request, export_type):
-    if not _has_admin_perm(request.user, 'can_export_csv'):
-        return Response({'detail': 'CSV export permission required.'}, status=status.HTTP_403_FORBIDDEN)
-    ip = _get_client_ip(request)
-    if not _cache_incr_limited(f'csv_exp:{request.user.id}:{ip}', 30, 60):
-        return Response({'detail': 'Export rate limit exceeded.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-
-    export_type = (export_type or '').strip().lower()
-    if export_type not in ('orders', 'expenses', 'payouts', 'batch-profit', 'qr-scans'):
-        return Response({'detail': 'Invalid export type.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    start_str = (request.query_params.get('start') or '').strip()
-    end_str = (request.query_params.get('end') or '').strip()
-    _, start_d, end_d, start_dt, end_dt = _ist_period_bounds('custom', start_str, end_str)
-
-    class _Echo:
-        def write(self, value):
-            return value
-
-    pseudo_buffer = _Echo()
-    writer = csv.writer(pseudo_buffer)
-
-    def _rows():
-        if export_type == 'orders':
-            yield writer.writerow(['order_id', 'shop', 'city', 'slot_code', 'plan', 'gross', 'paid', 'refunded', 'status', 'aging_bucket', 'hold', 'created_at'])
-            qs = SalesOrder.objects.select_related('shop', 'plan').order_by('-created_at')
-            if start_dt:
-                qs = qs.filter(created_at__gte=start_dt)
-            if end_dt:
-                qs = qs.filter(created_at__lte=end_dt)
-            for o in qs.iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (o.id, o.shop.name, o.shop.city, o.slot_code, o.plan.code, o.gross_amount, o.paid_amount, o.refunded_amount, o.payment_status, o.aging_bucket, o.payment_hold, o.created_at.isoformat())])
-        elif export_type == 'expenses':
-            yield writer.writerow(['id', 'category', 'city', 'amount', 'expense_date', 'vendor', 'notes'])
-            qs = Expense.objects.order_by('-expense_date')
-            if start_d:
-                qs = qs.filter(expense_date__gte=start_d)
-            if end_d:
-                qs = qs.filter(expense_date__lte=end_d)
-            for e in qs.iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (e.id, e.category, e.city, e.amount, e.expense_date.isoformat(), e.vendor, e.notes)])
-        elif export_type == 'payouts':
-            yield writer.writerow(['id', 'salesman', 'period_start', 'period_end', 'earned_commission', 'paid_amount', 'status', 'utr_ref'])
-            qs = SalesmanPayout.objects.select_related('salesman').order_by('-period_end')
-            for p in qs.iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (p.id, p.salesman.username, p.period_start, p.period_end, p.earned_commission, p.paid_amount, p.status, p.utr_ref or '')])
-        elif export_type == 'batch-profit':
-            yield writer.writerow(['prefix', 'start_num', 'end_num', 'city', 'total_cogs'])
-            for b in SlotBatchCost.objects.order_by('-created_at').iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (b.prefix, b.start_num, b.end_num, b.city, b.total_cost)])
-        else:
-            yield writer.writerow(['id', 'slot_code', 'shop', 'qr_kind', 'is_bot', 'is_unique_window', 'scanned_at'])
-            qs = QRScanEvent.objects.select_related('shop').order_by('-scanned_at')
-            if start_dt:
-                qs = qs.filter(scanned_at__gte=start_dt)
-            if end_dt:
-                qs = qs.filter(scanned_at__lte=end_dt)
-            for ev in qs.iterator(chunk_size=500):
-                yield writer.writerow([_safe_csv_cell(x) for x in (ev.id, ev.slot_code, ev.shop.name if ev.shop else '', ev.qr_kind, ev.is_bot, ev.is_unique_window, ev.scanned_at.isoformat())])
-
-    record_audit(request.user, 'csv_exported', 'export', export_type, {'streaming': True, 'start': start_str, 'end': end_str})
-    resp = StreamingHttpResponse(_rows(), content_type='text/csv; charset=utf-8')
-    resp['Content-Disposition'] = f'attachment; filename="parms-{export_type}.csv"'
-    return resp
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5"
+                    >
+                      {activeShop.review_url_locked ? (
+                        <Unlock className="h-3 w-3 text-amber-300" />
+                      ) : (
+                        <Lock className="h-3 w-3" />
+                      )}
+                      {activeShop.review_url_locked ? 'Unlock Review URL' : 'Lock Review URL'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQrShop(activeShop)}
+                      className="rounded-lg border border-slate-700 px-2.5 py-1.5"
+                    >
+                      Get QRs
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === activeShop.id}
+                      onClick={() =>
+                        handleShopAction(
+                          activeShop.id,
+                          `/admin/shops/${activeShop.id}/toggle-active/`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 px-2.5 py-1.5 text-amber-200"
+                    >
+                      <Power className="h-3 w-3" />{' '}
+                      {activeShop.status === 'active' ? 'Suspend' : 'Activate'}
+                    </button>
+                    {canDeleteShops && (
+                      <button
+                        type="button"
+                        disabled={busyId === activeShop.id}
+                        onClick={() => handleDeleteShop(activeShop)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-rose-200"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-slate-400">No claimed shops yet.</p>
+              )}
+            </section>
+
+            <section className="min-w-0 xl:col-span-4 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5 text-xs">
+              <h2 className="text-sm font-bold text-white">Plan &amp; Slot Distribution</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="flex flex-col items-center gap-1 rounded-xl bg-[#070D17] p-3">
+                  <DonutChart
+                    segments={[
+                      { label: 'Starter', value: planDist.starter, color: '#10b981' },
+                      { label: 'Growth', value: planDist.growth, color: '#f59e0b' },
+                    ]}
+                  />
+                  <span className="text-[11px] text-slate-300 tabular-nums text-center">
+                    Starter {planDist.starter} · Growth {planDist.growth}
+                  </span>
+                </div>
+                <div className="flex flex-col items-center gap-1 rounded-xl bg-[#070D17] p-3">
+                  <DonutChart
+                    segments={[
+                      { label: 'Active', value: slotDist.active, color: '#10b981' },
+                      { label: 'Reserved', value: slotDist.reserved, color: '#f59e0b' },
+                      { label: 'Unclaimed', value: slotDist.unclaimed, color: '#475569' },
+                    ]}
+                  />
+                  <span className="text-[11px] text-slate-300 tabular-nums text-center">
+                    Active {slotDist.active} · Unclaimed {slotDist.unclaimed}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section className="min-w-0 xl:col-span-3 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
+              <h2 className="text-sm font-bold text-white">Recent Operational Logs</h2>
+              {recentLogs.map((log) => (
+                <div key={log.id} className="rounded-lg bg-[#070D17] px-3 py-2">
+                  <div className="font-semibold text-emerald-300 truncate">{log.action}</div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {log.actor || log.actor_username}
+                  </div>
+                </div>
+              ))}
+            </section>
+          </div>
+        )}
+
+        {activeNav === 'shops' && (
+          <div className="space-y-2.5 text-xs">
+            {pendingShops.map((shop) => (
+              <div
+                key={shop.id}
+                className="rounded-xl border border-amber-500/40 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <span className="min-w-0 break-words">
+                  <strong className="text-amber-300">{shop.name}</strong> · Pending Slot
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={slotInputs[shop.id] ?? ''}
+                    onChange={(e) => setSlotInputs((p) => ({ ...p, [shop.id]: e.target.value }))}
+                    placeholder="pt-001"
+                    className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleShopAction(shop.id, `/admin/shops/${shop.id}/approve/`, {
+                        card_code: slotInputs[shop.id],
+                      })
+                    }
+                    className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950"
+                  >
+                    Assign
+                  </button>
+                </div>
+              </div>
+            ))}
+            {shops.map((s) => {
+              const linkedOrder = orders.find((o) => Number(o.shop) === Number(s.id));
+              return (
+                <div
+                  key={s.id}
+                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2"
+                >
+                  <span className="min-w-0 break-words">
+                    <strong>{s.name}</strong> · {s.card_code || '—'} · {s.status}
+                    {heldShopIds.has(Number(s.id)) && (
+                      <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-200">
+                        HOLD
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleOrderHold(linkedOrder?.id)}
+                      className="text-amber-300 underline"
+                    >
+                      Hold Sync
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedShopId(s.id);
+                        setSelectedQrShop(s);
+                      }}
+                      className="text-emerald-300 underline"
+                    >
+                      Get QRs
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {activeNav === 'staff' && isOwnerAccess && (
+          <form
+            onSubmit={handleAssignRole}
+            className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs max-w-lg"
+          >
+            <h2 className="text-sm font-bold text-white">Assign Admin Role</h2>
+            <input
+              type="text"
+              required
+              value={roleForm.username}
+              onChange={(e) => setRoleForm({ ...roleForm, username: e.target.value })}
+              placeholder="Username"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <select
+              value={roleForm.role}
+              onChange={(e) => setRoleForm({ ...roleForm, role: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            >
+              <option value="FINANCE_ADMIN">FINANCE_ADMIN</option>
+              <option value="CO_ADMIN">CO_ADMIN</option>
+              <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+              <option value="SALES_STAFF">SALES_STAFF</option>
+            </select>
+            <button
+              type="submit"
+              className="w-full sm:w-auto rounded-xl bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+            >
+              Save Role
+            </button>
+            <div className="space-y-1.5">
+              {roles.map((r) => (
+                <div key={r.id} className="rounded bg-[#070D17] px-3 py-2 break-all">
+                  {r.username} · {r.role} · v{r.role_version || 1}
+                </div>
+              ))}
+            </div>
+          </form>
+        )}
+
+        {activeNav === 'payouts' && (
+          <div className="space-y-2 text-xs">
+            {payouts.map((p) => (
+              <div
+                key={p.id}
+                className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2"
+              >
+                <span className="min-w-0 break-words">
+                  Payout #{p.id} · {p.salesman_username} · {p.status} · UTR: {p.utr_ref || '—'}
+                </span>
+                {p.status !== 'PAID' && canSettlePayouts && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettleDrawerPayout(p);
+                      setSettleForm({
+                        amount: String(Math.max(0, Number(p.earned_commission) - Number(p.paid_amount))),
+                        payment_method: 'UPI',
+                        utr_ref: '',
+                        notes: '',
+                      });
+                    }}
+                    className="w-fit shrink-0 rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950"
+                  >
+                    Settle
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeNav === 'inventory' && (
+          <div className="space-y-4 text-xs">
+            <form
+              onSubmit={handleSaveInventory}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2"
+            >
+              <input
+                type="text"
+                value={inventoryForm.sku}
+                onChange={(e) => setInventoryForm({ ...inventoryForm, sku: e.target.value })}
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                required
+              />
+              <input
+                type="text"
+                value={inventoryForm.name}
+                onChange={(e) => setInventoryForm({ ...inventoryForm, name: e.target.value })}
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                required
+              />
+              <input
+                type="number"
+                value={inventoryForm.qty_on_hand}
+                onChange={(e) => setInventoryForm({ ...inventoryForm, qty_on_hand: e.target.value })}
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+              />
+              <button type="submit" className="rounded-lg bg-emerald-500 py-2 font-bold text-slate-950">
+                Save Stock
+              </button>
+            </form>
+            {inventory.map((it) => (
+              <div
+                key={it.id}
+                className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-wrap justify-between items-center gap-2"
+              >
+                <span>
+                  {it.sku} · {it.qty_on_hand} {it.unit}
+                  {it.is_low_stock && <span className="ml-2 text-rose-300">LOW</span>}
+                </span>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustInventory(it.id, -1)}
+                    className="rounded border border-slate-700 px-2.5 py-1"
+                  >
+                    -
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustInventory(it.id, 10)}
+                    className="rounded bg-emerald-500 text-slate-950 px-2.5 py-1 font-bold"
+                  >
+                    +10
+                  </button>
+                </div>
+              </div>
+            ))}
+            <form
+              onSubmit={handleCreateExpense}
+              className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-col sm:flex-row gap-2"
+            >
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={expenseForm.amount}
+                onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })}
+                placeholder="Expense ₹"
+                className="flex-1 rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+              />
+              <button type="submit" className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950">
+                Log Expense
+              </button>
+            </form>
+            {expenses.slice(0, 5).map((e) => (
+              <div key={e.id} className="text-slate-400">
+                {e.category} · {formatInr(e.amount)}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeNav === 'audit' && isOwnerAccess && (
+          <div className="space-y-2 text-xs">
+            {auditLogs.map((log) => (
+              <div
+                key={log.id}
+                className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-2.5 flex flex-col sm:flex-row sm:justify-between gap-1"
+              >
+                <span className="break-all">
+                  <strong>{log.actor_username}</strong> · {log.action} ({log.target_type}:{log.target_id})
+                </span>
+                <span className="text-slate-500 shrink-0">
+                  {new Date(log.created_at).toLocaleString('en-IN')}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeNav === 'qr-grid' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 text-xs">
+            {sortedSlots.map((sl) => (
+              <div key={sl.code} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 uppercase truncate">
+                {sl.code}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeNav === 'pdf-gen' && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={pdfRange.start}
+                  onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
+                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={pdfRange.end}
+                  onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
+                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleExportRangePdf}
+                  className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+                >
+                  Print Custom Range
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={deleteSlotsWithBatch}
+                    onChange={(e) => setDeleteSlotsWithBatch(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-rose-400"
+                  />
+                  <span>Delete pe unclaimed dummy slots bhi hatao</span>
+                </label>
+                {batchHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearLocalBatches}
+                    className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-1.5 text-slate-300 hover:text-white"
+                  >
+                    Clear Cache
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h2 className="text-sm font-bold text-white">Generated Batches (Sequence Order)</h2>
+              {batchHistory.length === 0 ? (
+                <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-slate-400">
+                  Abhi koi batch history nahi hai. Batch generate karte hi yahan sequence mein aa jayega.
+                </div>
+              ) : (
+                batchHistory.map((b) => {
+                  const pad = Number(b.pad || batchForm.pad) || 3;
+                  const pfx = normalizePrefix(b.prefix || batchForm.prefix);
+                  return (
+                    <div
+                      key={`${pfx}-${b.start_num}-${b.end_num}-${b.id}`}
+                      className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-bold text-white tabular-nums">
+                          Batch #{b.id} · {pfx}
+                          {String(b.start_num).padStart(pad, '0')} → {pfx}
+                          {String(b.end_num).padStart(pad, '0')}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {b.city || 'Pune'} · {Number(b.end_num) - Number(b.start_num) + 1} slots
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleExportBatchPdf(b)}
+                          className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          Download / Print PDF
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingBatchId === b.id}
+                          onClick={() => handleDeleteBatch(b)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {deletingBatchId === b.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeNav === 'settings' && isOwnerAccess && (
+          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-xs break-words">
+            Orders: {orders.length} · Staff: {employees.length} · Requests: {requests.length} · Batches: {batchHistory.length} · Timezone: Asia/Kolkata
+          </div>
+        )}
+      </div>
+
+      {selectedQrShop && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 sm:p-5 space-y-3">
+            <div className="flex justify-between items-center">
+              <h3 className="text-sm font-bold text-white truncate">{selectedQrShop.name}</h3>
+              <button type="button" onClick={() => setSelectedQrShop(null)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <DualQRCard
+              shopName={selectedQrShop.name}
+              slotCode={(selectedQrShop.card_code || 'pt-001').toLowerCase()}
+              hubUrl={
+                selectedQrShop.public_hub_url ||
+                `${origin}/s/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}`
+              }
+              reviewUrl={
+                selectedQrShop.review_redirect_url ||
+                `${apiBase}/hub/${(selectedQrShop.card_code || 'pt-001').toLowerCase()}/review/`
+              }
+            />
+          </div>
+        </div>
+      )}
+
+      {settleDrawerPayout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={handleSettlePayout}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-5 text-xs"
+          >
+            <div className="flex justify-between">
+              <h2 className="font-bold text-white">Settle Payout #{settleDrawerPayout.id}</h2>
+              <button type="button" onClick={() => setSettleDrawerPayout(null)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              type="number"
+              step="0.01"
+              required
+              value={settleForm.amount}
+              onChange={(e) => setSettleForm({ ...settleForm, amount: e.target.value })}
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <input
+              type="text"
+              required
+              value={settleForm.utr_ref}
+              onChange={(e) => setSettleForm({ ...settleForm, utr_ref: e.target.value })}
+              placeholder="Unique UTR Ref"
+              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950"
+            >
+              Confirm Settlement
+            </button>
+          </form>
+        </div>
+      )}
+
+      {showPrintGrid && (
+        <div className="fixed inset-0 z-40 overflow-auto bg-[#070D17]/95 p-4 sm:p-6">
+          <div className="mx-auto max-w-4xl space-y-3">
+            <div className="flex justify-between items-center">
+              <span className="text-sm font-bold">Grid ({rangedSlots.length})</span>
+              <button
+                type="button"
+                onClick={() => setShowPrintGrid(false)}
+                className="rounded border border-slate-700 px-3 py-1 text-xs"
+              >
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {rangedSlots.map((sl) => (
+                <div
+                  key={sl.code}
+                  className="rounded bg-white p-3 text-black text-xs font-bold uppercase truncate"
+                >
+                  {sl.code}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
