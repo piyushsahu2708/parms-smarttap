@@ -1002,6 +1002,8 @@ def public_feedback_create(request):
     return Response({'id': obj.id, 'ok': True}, status=status.HTTP_201_CREATED)
 
 
+# --- Owner & Employee Endpoints ---
+
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def owner_shop_view(request):
@@ -1309,6 +1311,8 @@ def employee_request_slots_view(request):
     record_audit(request.user, 'slot_batch_requested', 'change_request', req_obj.id, {'quantity': quantity, 'city': city})
     return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
 
+
+# --- Admin Endpoints ---
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
@@ -1684,7 +1688,11 @@ def admin_delete_shop(request, shop_id):
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def admin_employee_list(request):
-    profiles = UserProfile.objects.select_related('user').filter(role='employee').order_by('-created_at')
+    status_filter = (request.query_params.get('status') or '').strip().lower()
+    qs = UserProfile.objects.select_related('user', 'approved_by').filter(role='employee')
+    if status_filter in ('pending', 'approved', 'rejected', 'suspended'):
+        qs = qs.filter(approval_status=status_filter)
+    profiles = qs.order_by('-created_at')
     return Response(UserProfileSerializer(profiles, many=True).data)
 
 
@@ -1711,7 +1719,13 @@ def admin_employee_action(request, profile_id, action_name):
         else:
             return Response({'detail': 'Invalid employee action.'}, status=status.HTTP_400_BAD_REQUEST)
         profile.save(update_fields=['approval_status', 'approved_by', 'approved_at'])
-        record_audit(request.user, f'employee_{action_name}', 'profile', profile.id, {'username': profile.user.username})
+        record_audit(
+            request.user,
+            f'employee_{action_name}',
+            'profile',
+            profile.id,
+            {'username': profile.user.username, 'approval_status': profile.approval_status},
+        )
     return Response(UserProfileSerializer(profile).data)
 
 
