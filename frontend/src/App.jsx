@@ -1,9 +1,11 @@
 import { Component, Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Toaster } from '@/components/ui/sonner';
 import api from './api';
 import InstallBanner from './components/InstallBanner';
 
 const PublicHub = lazy(() => import('./pages/PublicHub'));
+const ReviewHelper = lazy(() => import('./pages/ReviewHelper'));
 const Login = lazy(() => import('./pages/Login'));
 const RegisterOwner = lazy(() => import('./pages/RegisterOwner'));
 const RegisterEmployee = lazy(() => import('./pages/RegisterEmployee'));
@@ -191,6 +193,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
+        <Toaster richColors position="top-center" />
         <Suspense
           fallback={
             <div className="min-h-screen bg-slate-950 p-6 text-slate-300">
@@ -201,6 +204,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/s/:code" element={<PublicHub />} />
+            <Route path="/r/:code" element={<ReviewHelper />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register/owner" element={<RegisterOwner />} />
             <Route path="/register/employee" element={<RegisterEmployee />} />

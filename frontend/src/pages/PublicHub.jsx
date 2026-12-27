@@ -226,38 +226,27 @@ export default function PublicHub() {
     fetchHub(false);
   }, [fetchHub]);
 
+  const branding = shop?.branding || {};
   const shopName = shop?.name || 'Omkar — Pune';
   const category = shop?.business_category || shop?.category || 'Specialty & Services';
   const city = shop?.city || 'Pune';
-  const offerBanner = shop?.offer_banner || '';
-  const showBranding = shop?.show_parms_branding !== false;
+  const offerBanner = branding.promo_text || shop?.offer_banner || '';
+  const bannerUrl = normalizeHttpUrl(branding.banner_url || shop?.banner_url);
+  const logoUrl = normalizeHttpUrl(branding.logo_url || shop?.logo_url);
+  const showBranding =
+    shop?.white_label_footer === true ? false : shop?.show_parms_branding !== false;
 
-  const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '');
-  const reviewHref =
-    shop?.review_redirect_url ||
-    shop?.google_review_url ||
-    `${apiBase}/hub/${slug}/review/`;
-
+  const reviewHref = `/r/${encodeURIComponent(slug)}`;
   const isSuspended = shop?.status === 'suspended';
 
   const handleReviewClick = useCallback(
-    async (e) => {
+    (e) => {
       if (isSuspended) {
         e.preventDefault();
         setHoldBanner('This shop hub is currently on hold due to pending payment/verification.');
-        return;
-      }
-      try {
-        const resp = await fetch(reviewHref, { method: 'HEAD', redirect: 'manual' }).catch(() => null);
-        if (resp && resp.status === 423) {
-          e.preventDefault();
-          setHoldBanner('This shop hub is currently on hold.');
-        }
-      } catch {
-        // fallback to normal navigation
       }
     },
-    [isSuspended, reviewHref]
+    [isSuspended]
   );
 
   const websiteHref = useMemo(() => normalizeHttpUrl(shop?.website_url), [shop?.website_url]);
@@ -422,13 +411,13 @@ export default function PublicHub() {
         priority: 1,
         visible: true,
         render: () => (
-          <a
+          <Link
             key="google_review"
-            href={isSuspended ? undefined : reviewHref}
+            to={isSuspended ? '#' : reviewHref}
             onClick={handleReviewClick}
             aria-disabled={isSuspended}
             className={`flex items-center justify-between gap-2.5 rounded-2xl border border-[#D4A72C]/50 bg-[#0D291D]/75 p-3.5 backdrop-blur-md transition ${
-              isSuspended ? 'opacity-60 cursor-not-allowed' : 'hover:border-[#F2D16B]'
+              isSuspended ? 'opacity-60 cursor-not-allowed pointer-events-none' : 'hover:border-[#F2D16B]'
             }`}
           >
             <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -440,15 +429,15 @@ export default function PublicHub() {
                 <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-[#EBD07D]">
                   <span>5.0</span>
                   <span className="tracking-tighter">★★★★★</span>
-                  <span className="text-[#C7D6CC]">(Google Review)</span>
+                  <span className="text-[#C7D6CC]">(Review Helper)</span>
                 </div>
-                <div className="text-[11px] text-[#B3C4B8]">Your feedback helps us grow!</div>
+                <div className="text-[11px] text-[#B3C4B8]">Tap templates, copy &amp; post on Google</div>
               </div>
             </div>
             <span className="shrink-0 whitespace-nowrap rounded-xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-3 py-2 text-[11px] font-extrabold text-[#0A1A12] shadow">
               {isSuspended ? 'On Hold' : 'Review Now'}
             </span>
-          </a>
+          </Link>
         ),
       },
       {
@@ -848,8 +837,26 @@ export default function PublicHub() {
           <GoldFiligree className="left-0 top-0 h-16 w-28" />
           <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
 
-          <div className="relative mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-2xl border-2 border-[#D4A72C] bg-[#071B13]/90 shadow-lg shadow-black/50">
-            <ParmsLogoMark className="h-14 w-14" />
+          {bannerUrl && (
+            <div className="relative mb-3 aspect-[3/1] w-full overflow-hidden rounded-2xl border border-[#D4A72C]/45 bg-black/40">
+              <img
+                src={bannerUrl}
+                alt={`${shopName} banner`}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
+
+          <div className="relative mx-auto mb-3 flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#D4A72C] bg-[#071B13]/90 shadow-lg shadow-black/50">
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={`${shopName} logo`}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <ParmsLogoMark className="h-14 w-14" />
+            )}
           </div>
 
           <div className="relative inline-flex items-center justify-center gap-1.5">
