@@ -820,7 +820,7 @@ export default function AdminDashboard() {
       prefix: batch.prefix,
       pad: batch.pad || batchForm.pad,
       startNum: batch.start_num,
-      endNum: batch.end_num,
+      end_num: batch.end_num,
       labelPrefix: `Parms SmartTap Batch #${batch.id}`,
     });
   };
