@@ -156,7 +156,7 @@ CSRF_TRUSTED_ORIGINS = _split_env_list(
 # Production HTTPS settings behind Render reverse proxy
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 if not DEBUG:
-    SECURE_SSL_REDIRECT = _env_bool('SECURE_SSL_REDIRECT', True)
+    SECURE_SSL_REDIRECT = _env_bool('SECURE_SSL_REDIRECT', False)
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
 

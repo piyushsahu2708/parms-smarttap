@@ -4,6 +4,7 @@ import {
   Bell,
   Camera,
   Check,
+  Clock,
   Copy,
   Crown,
   Download,
@@ -32,9 +33,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import api from '../api';
 import ParmsLogoMark from '../components/ParmsLogoMark';
 import DualQRCard from '../components/DualQRCard';
+import BrandingEditor from '@/components/owner/BrandingEditor';
+import FollowupDueList from '@/components/owner/FollowupDueList';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
 
 function resolvePath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
@@ -207,7 +213,7 @@ export default function OwnerDashboard() {
     };
   }, [navigate]);
 
-  const rawSlotCode = (shop?.card_code || '').trim().toLowerCase();
+  const rawSlotCode = (shop?.card_code || shop?.code || '').trim().toLowerCase();
   const hasAssignedSlot = Boolean(rawSlotCode);
   const slotCode = rawSlotCode || 'unassigned';
   const reviewLocked = shop?.review_url_locked !== false;
@@ -218,6 +224,7 @@ export default function OwnerDashboard() {
   const publicHubUrl = hasAssignedSlot
     ? shop?.public_hub_url || `${origin}/s/${rawSlotCode}`
     : '';
+  const reviewHelperUrl = hasAssignedSlot ? `${origin}/r/${rawSlotCode}` : '';
   const reviewUrl = hasAssignedSlot
     ? shop?.review_redirect_url || `${apiBase}/hub/${rawSlotCode}/review/`
     : '';
@@ -230,6 +237,23 @@ export default function OwnerDashboard() {
   const hubViews = Number(shop?.hub_views_count ?? shop?.hub_views ?? 0);
   const reviewClicks = Number(shop?.review_clicks_count ?? shop?.review_clicks ?? 0);
   const conversionRate = hubViews > 0 ? Math.round((reviewClicks / hubViews) * 100) : 0;
+
+  const activeShopPayload = {
+    ...(shop || {}),
+    code: hasAssignedSlot ? rawSlotCode : 'pt-003',
+    name: form.name || shop?.name || 'Shop Owner',
+    category: form.business_category || shop?.category || 'Local Business',
+    google_review_url: form.google_review_url,
+    offer_banner: form.offer_banner,
+    branding: {
+      ...(shop?.branding || {}),
+      banner_url: shop?.branding?.banner_url || shop?.banner_url || '',
+      logo_url: shop?.branding?.logo_url || shop?.logo_url || '',
+      promo_text: shop?.branding?.promo_text || form.offer_banner || '',
+      review_templates: shop?.branding?.review_templates || [],
+      require_phone_on_review: Boolean(shop?.branding?.require_phone_on_review),
+    },
+  };
 
   const handleField = (key) => (e) => {
     const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
@@ -252,15 +276,45 @@ export default function OwnerDashboard() {
       const res = await api.patch(resolvePath('/owner/shop/'), payload, { headers });
       syncShopState(res.data);
       setStatusMsg('Changes saved & live stand updated.');
+      toast.success('Changes saved & live stand updated.');
     } catch (err) {
       if (err?.response?.status === 401) {
         handleLogout();
         return;
       }
-      setErrorMsg(err?.response?.data?.detail || 'Save karne mein error aaya.');
+      const msg = err?.response?.data?.detail || 'Save karne mein error aaya.';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleBrandingSaved = (updated) => {
+    setShop((prev) => {
+      const next = {
+        ...(prev || {}),
+        ...(updated || {}),
+        branding: {
+          ...(prev?.branding || {}),
+          ...(updated?.branding || {}),
+        },
+      };
+      if (updated?.name) {
+        setForm((f) => ({
+          ...f,
+          name: updated.name,
+          business_category: updated.category || f.business_category,
+          google_review_url: updated.google_review_url ?? f.google_review_url,
+          offer_banner: updated?.branding?.promo_text ?? f.offer_banner,
+          show_parms_branding:
+            typeof updated?.white_label_footer === 'boolean'
+              ? !updated.white_label_footer
+              : f.show_parms_branding,
+        }));
+      }
+      return next;
+    });
   };
 
   const handleSubmitReviewRequest = async (e) => {
@@ -283,13 +337,16 @@ export default function OwnerDashboard() {
       setReviewReqReason('');
       setShowReviewModal(false);
       setStatusMsg('Google Review URL change request admin ko bhej di gayi hai.');
+      toast.success('Review URL change request sent to admin.');
       await loadOwnerRequests(headers);
     } catch (err) {
       if (err?.response?.status === 401) {
         handleLogout();
         return;
       }
-      setErrorMsg(err?.response?.data?.detail || 'Request submit nahi ho payi.');
+      const msg = err?.response?.data?.detail || 'Request submit nahi ho payi.';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSubmittingReq(false);
     }
@@ -300,6 +357,7 @@ export default function OwnerDashboard() {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
+      toast.success('Link copied to clipboard.');
       window.setTimeout(() => setCopiedKey(''), 1800);
     } catch {
       // ignore clipboard errors
@@ -326,6 +384,7 @@ export default function OwnerDashboard() {
         records: [{ recordType: 'url', data: publicHubUrl }],
       });
       setStatusMsg(`NTAG213 tag written with ${publicHubUrl}`);
+      toast.success('NTAG213 tag written successfully.');
     } catch (err) {
       setErrorMsg(err?.message || 'NFC write cancel ya fail ho gaya. Tag ko phone ke paas rakho.');
     } finally {
@@ -357,7 +416,7 @@ export default function OwnerDashboard() {
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 pb-24">
-      <div className="mx-auto max-w-md px-4 pt-4 space-y-4">
+      <div className="mx-auto max-w-5xl px-4 pt-4 space-y-4">
         <header className="flex items-center justify-between rounded-2xl border border-slate-800/90 bg-[#0D1624]/95 px-4 py-3 backdrop-blur">
           <div className="flex items-center gap-2.5">
             <ParmsLogoMark className="h-9 w-9" />
@@ -371,6 +430,12 @@ export default function OwnerDashboard() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Badge
+              variant="outline"
+              className="hidden sm:inline-flex border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+            >
+              Slot: {slotCode}
+            </Badge>
             <button
               type="button"
               onClick={() => setActiveTab('analytics')}
@@ -426,7 +491,7 @@ export default function OwnerDashboard() {
         )}
 
         {activeTab === 'home' && (
-          <div className="space-y-4">
+          <div className="mx-auto max-w-md space-y-4">
             <section className="rounded-2xl border border-slate-800/90 bg-gradient-to-br from-[#122033] via-[#0E1726] to-[#0A111D] p-4 shadow-xl">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -447,14 +512,22 @@ export default function OwnerDashboard() {
                   </p>
                 </div>
                 {hasAssignedSlot ? (
-                  <a
-                    href={publicHubUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300"
-                  >
-                    Live Hub <ExternalLink className="h-3 w-3" />
-                  </a>
+                  <div className="flex flex-col items-end gap-1.5">
+                    <a
+                      href={publicHubUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300"
+                    >
+                      Live Hub <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <Link
+                      to={`/r/${rawSlotCode}`}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#D4A72C]/35 bg-[#D4A72C]/10 px-2.5 py-1 text-[10px] font-semibold text-[#F2D16B]"
+                    >
+                      Review Helper
+                    </Link>
+                  </div>
                 ) : (
                   <span className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] text-slate-400">
                     Pending Slot
@@ -526,7 +599,7 @@ export default function OwnerDashboard() {
                   onClick={() => setActiveTab('links')}
                   className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#121E30] px-3 py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
                 >
-                  <Link2 className="h-4 w-4 text-emerald-400" /> Edit Links
+                  <Link2 className="h-4 w-4 text-emerald-400" /> Edit Links &amp; Brand
                 </button>
                 <button
                   type="button"
@@ -537,12 +610,12 @@ export default function OwnerDashboard() {
                 </button>
                 {hasAssignedSlot ? (
                   <a
-                    href={publicHubUrl}
+                    href={reviewHelperUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#121E30] px-3 py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
                   >
-                    <ExternalLink className="h-4 w-4 text-emerald-400" /> Test Tag
+                    <ExternalLink className="h-4 w-4 text-emerald-400" /> Test Review Page
                   </a>
                 ) : (
                   <button
@@ -558,7 +631,7 @@ export default function OwnerDashboard() {
                   onClick={() => setActiveTab('analytics')}
                   className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#121E30] px-3 py-2.5 text-xs font-semibold text-white hover:border-emerald-400/50"
                 >
-                  <BarChart3 className="h-4 w-4 text-[#F2D16B]" /> Analytics
+                  <Clock className="h-4 w-4 text-[#F2D16B]" /> Follow-Ups &amp; Stats
                 </button>
               </div>
             </section>
@@ -566,7 +639,7 @@ export default function OwnerDashboard() {
         )}
 
         {activeTab === 'qr' && (
-          <div className="space-y-4">
+          <div className="mx-auto max-w-md space-y-4">
             {!hasAssignedSlot ? (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
                 QR Kit slot assign hone ke baad generate hoga.
@@ -667,365 +740,393 @@ export default function OwnerDashboard() {
         )}
 
         {activeTab === 'links' && (
-          <div className="space-y-4">
+          <Tabs defaultValue="links" className="w-full space-y-4">
+            <TabsList className="grid w-full max-w-md grid-cols-2 bg-[#0D1624] border border-slate-800">
+              <TabsTrigger value="links">Instant Links</TabsTrigger>
+              <TabsTrigger value="branding">Branding &amp; Templates</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="links" className="space-y-4">
+              <div className="mx-auto max-w-md space-y-4">
+                <form
+                  onSubmit={handleSave}
+                  className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3.5"
+                >
+                  <div>
+                    <h1 className="text-lg font-bold text-white">Instant Link Management</h1>
+                    <p className="text-xs text-slate-400">
+                      Updates live on your stand immediately (priority order).
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-[#F2D16B]">
+                        <Star className="h-3.5 w-3.5" /> 1. Google Review URL
+                      </span>
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingReviewReq)}
+                        onClick={() => {
+                          setReviewReqUrl(form.google_review_url || '');
+                          setShowReviewModal(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-950/30 px-2.5 py-1 text-[11px] font-semibold text-amber-200 disabled:opacity-60"
+                      >
+                        <Lock className="h-3 w-3" />
+                        {pendingReviewReq ? 'Request Pending' : 'Request Change'}
+                      </button>
+                    </div>
+                    <input
+                      type="url"
+                      value={form.google_review_url}
+                      readOnly={reviewLocked}
+                      placeholder="https://g.page/r/..."
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17]/80 px-3 py-2.5 text-sm text-slate-300 focus:outline-none"
+                    />
+                    <p className="text-[11px] text-slate-400">
+                      Google Review URL directly edit nahi hota — change ke liye Admin approval request bhejein.
+                    </p>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-cyan-300">
+                      <Globe className="h-3.5 w-3.5" /> 2. Website URL
+                    </span>
+                    <input
+                      type="url"
+                      value={form.website_url}
+                      onChange={handleField('website_url')}
+                      placeholder="https://yourbusiness.com"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                      <MessageCircle className="h-3.5 w-3.5" /> 3. WhatsApp Business Number
+                    </span>
+                    <input
+                      type="text"
+                      value={form.whatsapp_number}
+                      onChange={handleField('whatsapp_number')}
+                      placeholder="919876543210"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-sky-400">
+                      <Wallet className="h-3.5 w-3.5" /> 4. UPI Payment Link
+                    </span>
+                    <input
+                      type="text"
+                      value={form.upi_link}
+                      onChange={handleField('upi_link')}
+                      placeholder="upi://pay?pa=shop@okaxis&pn=Shop"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-pink-400">
+                      <Camera className="h-3.5 w-3.5" /> 5. Instagram Profile
+                    </span>
+                    <input
+                      type="url"
+                      value={form.instagram_url}
+                      onChange={handleField('instagram_url')}
+                      placeholder="https://instagram.com/yourshop"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-blue-400">
+                      <Share2 className="h-3.5 w-3.5" /> 6. LinkedIn Profile
+                    </span>
+                    <input
+                      type="url"
+                      value={form.linkedin_url}
+                      onChange={handleField('linkedin_url')}
+                      placeholder="https://linkedin.com/company/yourshop"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-red-400">
+                      <Video className="h-3.5 w-3.5" /> 7. YouTube Channel
+                    </span>
+                    <input
+                      type="url"
+                      value={form.youtube_url}
+                      onChange={handleField('youtube_url')}
+                      placeholder="https://youtube.com/@yourshop"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-indigo-300">
+                      <Globe className="h-3.5 w-3.5" /> 8. Facebook Page
+                    </span>
+                    <input
+                      type="url"
+                      value={form.facebook_url}
+                      onChange={handleField('facebook_url')}
+                      placeholder="https://facebook.com/yourshop"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                      <ExternalLink className="h-3.5 w-3.5" /> 9. X (Twitter) Profile
+                    </span>
+                    <input
+                      type="url"
+                      value={form.x_url}
+                      onChange={handleField('x_url')}
+                      placeholder="https://x.com/yourshop"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-rose-400">
+                      <MapPin className="h-3.5 w-3.5" /> 10. Google Maps Location
+                    </span>
+                    <input
+                      type="url"
+                      value={form.maps_url}
+                      onChange={handleField('maps_url')}
+                      placeholder="https://maps.app.goo.gl/..."
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-60"
+                  >
+                    <Save className="h-4 w-4" />
+                    {saving ? 'Saving...' : 'Save Changes & Update Stand'}
+                  </button>
+                </form>
+
+                {ownerRequests.length > 0 && (
+                  <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-2.5">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Change Request Status
+                    </h2>
+                    {ownerRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="rounded-xl border border-slate-800 bg-[#070D17] p-3 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-white">Review URL Request #{req.id}</span>
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-emerald-300">
+                            {req.status}
+                          </span>
+                        </div>
+                        <p className="text-slate-300 break-all">{req.requested_value}</p>
+                      </div>
+                    ))}
+                  </section>
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="branding">
+              <BrandingEditor shop={activeShopPayload} onSaved={handleBrandingSaved} />
+            </TabsContent>
+          </Tabs>
+        )}
+
+        {activeTab === 'analytics' && (
+          <Tabs defaultValue="stats" className="w-full space-y-4">
+            <TabsList className="grid w-full max-w-md grid-cols-2 bg-[#0D1624] border border-slate-800">
+              <TabsTrigger value="stats">Insights &amp; Taps</TabsTrigger>
+              <TabsTrigger value="followups">30-Day Follow-Ups</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="stats" className="space-y-4">
+              <div className="mx-auto max-w-md space-y-4">
+                <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-4">
+                  <div>
+                    <h1 className="text-lg font-bold text-white">Insights &amp; Engagement</h1>
+                    <p className="text-xs text-slate-400">Real-time hub taps &amp; review redirects</p>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
+                      <div className="text-[10px] text-slate-400">Taps</div>
+                      <div className="mt-1 text-lg font-extrabold text-white">{hubViews}</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
+                      <div className="text-[10px] text-slate-400">Reviews</div>
+                      <div className="mt-1 text-lg font-extrabold text-[#F2D16B]">{reviewClicks}</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
+                      <div className="text-[10px] text-slate-400">CTR</div>
+                      <div className="mt-1 text-lg font-extrabold text-emerald-400">
+                        {conversionRate}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3.5">
+                    <div className="mb-3 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-white">Weekly Activity</span>
+                      <span className="text-emerald-300">Slot {slotCode}</span>
+                    </div>
+                    <div className="flex h-36 items-end justify-between gap-2 pt-2">
+                      {weeklyBars.map((b) => (
+                        <div key={b.day} className="flex flex-1 flex-col items-center gap-1.5">
+                          <div className="flex w-full items-end justify-center gap-1 h-28">
+                            <div
+                              style={{ height: `${Math.max(12, (b.taps / maxBar) * 100)}%` }}
+                              className="w-2.5 rounded-t bg-emerald-400"
+                            />
+                            <div
+                              style={{ height: `${Math.max(8, (b.clicks / maxBar) * 100)}%` }}
+                              className="w-2 rounded-t bg-[#0F4C9C]"
+                            />
+                          </div>
+                          <span className="text-[10px] text-slate-400">{b.day}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="followups">
+              <FollowupDueList shop={activeShopPayload} />
+            </TabsContent>
+          </Tabs>
+        )}
+
+        {activeTab === 'settings' && (
+          <div className="mx-auto max-w-md">
             <form
               onSubmit={handleSave}
               className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3.5"
             >
-              <div>
-                <h1 className="text-lg font-bold text-white">Instant Link Management</h1>
-                <p className="text-xs text-slate-400">
-                  Updates live on your stand immediately (priority order).
-                </p>
-              </div>
+              <h1 className="text-lg font-bold text-white">Shop &amp; Plan Settings</h1>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-xs font-medium text-[#F2D16B]">
-                    <Star className="h-3.5 w-3.5" /> 1. Google Review URL
-                  </span>
-                  <button
-                    type="button"
-                    disabled={Boolean(pendingReviewReq)}
-                    onClick={() => {
-                      setReviewReqUrl(form.google_review_url || '');
-                      setShowReviewModal(true);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-950/30 px-2.5 py-1 text-[11px] font-semibold text-amber-200 disabled:opacity-60"
-                  >
-                    <Lock className="h-3 w-3" />
-                    {pendingReviewReq ? 'Request Pending' : 'Request Change'}
-                  </button>
-                </div>
-                <input
-                  type="url"
-                  value={form.google_review_url}
-                  readOnly={reviewLocked}
-                  placeholder="https://g.page/r/..."
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17]/80 px-3 py-2.5 text-sm text-slate-300 focus:outline-none"
-                />
-                <p className="text-[11px] text-slate-400">
-                  Google Review URL directly edit nahi hota — change ke liye Admin approval request bhejein.
-                </p>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs text-slate-400">Login Username</span>
+                  <input
+                    type="text"
+                    value={form.username}
+                    disabled
+                    className="w-full rounded-xl border border-slate-800 bg-[#070D17]/70 px-3 py-2.5 text-sm text-slate-400"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs text-slate-400">Recovery Email</span>
+                  <input
+                    type="email"
+                    value={form.account_email}
+                    onChange={handleField('account_email')}
+                    placeholder="owner@shop.com"
+                    className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                  />
+                </label>
               </div>
+              <p className="text-[11px] text-slate-400 -mt-1.5">
+                Forgot Password reset link isi email par bheja jayega.
+              </p>
 
               <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-cyan-300">
-                  <Globe className="h-3.5 w-3.5" /> 2. Website URL
-                </span>
-                <input
-                  type="url"
-                  value={form.website_url}
-                  onChange={handleField('website_url')}
-                  placeholder="https://yourbusiness.com"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                  <MessageCircle className="h-3.5 w-3.5" /> 3. WhatsApp Business Number
-                </span>
+                <span className="text-xs text-slate-400">Shop Name</span>
                 <input
                   type="text"
-                  value={form.whatsapp_number}
-                  onChange={handleField('whatsapp_number')}
-                  placeholder="919876543210"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                  value={form.name}
+                  onChange={handleField('name')}
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
                 />
               </label>
 
-              <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-sky-400">
-                  <Wallet className="h-3.5 w-3.5" /> 4. UPI Payment Link
-                </span>
-                <input
-                  type="text"
-                  value={form.upi_link}
-                  onChange={handleField('upi_link')}
-                  placeholder="upi://pay?pa=shop@okaxis&pn=Shop"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs text-slate-400">Category</span>
+                  <input
+                    type="text"
+                    value={form.business_category}
+                    onChange={handleField('business_category')}
+                    className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs text-slate-400">City</span>
+                  <input
+                    type="text"
+                    value={form.city}
+                    onChange={handleField('city')}
+                    className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
+                  />
+                </label>
+              </div>
 
               <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-pink-400">
-                  <Camera className="h-3.5 w-3.5" /> 5. Instagram Profile
-                </span>
-                <input
-                  type="url"
-                  value={form.instagram_url}
-                  onChange={handleField('instagram_url')}
-                  placeholder="https://instagram.com/yourshop"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
+                <span className="text-xs text-slate-400">Plan Tier</span>
+                <select
+                  value={form.plan_tier}
+                  onChange={handleField('plan_tier')}
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
+                >
+                  <option value="starter">Starter (₹2,000 one-time)</option>
+                  <option value="growth">Growth (₹499–₹799/mo)</option>
+                </select>
               </label>
 
-              <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-blue-400">
-                  <Share2 className="h-3.5 w-3.5" /> 6. LinkedIn Profile
-                </span>
-                <input
-                  type="url"
-                  value={form.linkedin_url}
-                  onChange={handleField('linkedin_url')}
-                  placeholder="https://linkedin.com/company/yourshop"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </label>
+              {form.plan_tier === 'growth' && (
+                <label className="block space-y-1">
+                  <span className="text-xs text-emerald-300">Offer Banner</span>
+                  <input
+                    type="text"
+                    value={form.offer_banner}
+                    onChange={handleField('offer_banner')}
+                    placeholder="10% off on your next visit with Google Review"
+                    className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
+                  />
+                </label>
+              )}
 
-              <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-red-400">
-                  <Video className="h-3.5 w-3.5" /> 7. YouTube Channel
-                </span>
+              <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#121E30] px-3.5 py-2.5 text-xs text-slate-200">
+                <span>Show Parms Group Company branding on hub</span>
                 <input
-                  type="url"
-                  value={form.youtube_url}
-                  onChange={handleField('youtube_url')}
-                  placeholder="https://youtube.com/@yourshop"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-indigo-300">
-                  <Globe className="h-3.5 w-3.5" /> 8. Facebook Page
-                </span>
-                <input
-                  type="url"
-                  value={form.facebook_url}
-                  onChange={handleField('facebook_url')}
-                  placeholder="https://facebook.com/yourshop"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                  <ExternalLink className="h-3.5 w-3.5" /> 9. X (Twitter) Profile
-                </span>
-                <input
-                  type="url"
-                  value={form.x_url}
-                  onChange={handleField('x_url')}
-                  placeholder="https://x.com/yourshop"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-rose-400">
-                  <MapPin className="h-3.5 w-3.5" /> 10. Google Maps Location
-                </span>
-                <input
-                  type="url"
-                  value={form.maps_url}
-                  onChange={handleField('maps_url')}
-                  placeholder="https://maps.app.goo.gl/..."
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                  type="checkbox"
+                  checked={form.show_parms_branding}
+                  onChange={handleField('show_parms_branding')}
+                  className="h-4 w-4 accent-emerald-400"
                 />
               </label>
 
               <button
                 type="submit"
                 disabled={saving}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-60"
+                className="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
               >
-                <Save className="h-4 w-4" />
-                {saving ? 'Saving...' : 'Save Changes & Update Stand'}
+                {saving ? 'Saving...' : 'Save Settings'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/30 py-2.5 text-xs font-semibold text-rose-300"
+              >
+                <LogOut className="h-4 w-4" /> Sign Out
               </button>
             </form>
-
-            {ownerRequests.length > 0 && (
-              <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-2.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Change Request Status
-                </h2>
-                {ownerRequests.map((req) => (
-                  <div
-                    key={req.id}
-                    className="rounded-xl border border-slate-800 bg-[#070D17] p-3 text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-white">Review URL Request #{req.id}</span>
-                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-emerald-300">
-                        {req.status}
-                      </span>
-                    </div>
-                    <p className="text-slate-300 break-all">{req.requested_value}</p>
-                  </div>
-                ))}
-              </section>
-            )}
           </div>
-        )}
-
-        {activeTab === 'analytics' && (
-          <div className="space-y-4">
-            <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-4">
-              <div>
-                <h1 className="text-lg font-bold text-white">Insights &amp; Engagement</h1>
-                <p className="text-xs text-slate-400">Real-time hub taps &amp; review redirects</p>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
-                  <div className="text-[10px] text-slate-400">Taps</div>
-                  <div className="mt-1 text-lg font-extrabold text-white">{hubViews}</div>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
-                  <div className="text-[10px] text-slate-400">Reviews</div>
-                  <div className="mt-1 text-lg font-extrabold text-[#F2D16B]">{reviewClicks}</div>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
-                  <div className="text-[10px] text-slate-400">CTR</div>
-                  <div className="mt-1 text-lg font-extrabold text-emerald-400">
-                    {conversionRate}%
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3.5">
-                <div className="mb-3 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-white">Weekly Activity</span>
-                  <span className="text-emerald-300">Slot {slotCode}</span>
-                </div>
-                <div className="flex h-36 items-end justify-between gap-2 pt-2">
-                  {weeklyBars.map((b) => (
-                    <div key={b.day} className="flex flex-1 flex-col items-center gap-1.5">
-                      <div className="flex w-full items-end justify-center gap-1 h-28">
-                        <div
-                          style={{ height: `${Math.max(12, (b.taps / maxBar) * 100)}%` }}
-                          className="w-2.5 rounded-t bg-emerald-400"
-                        />
-                        <div
-                          style={{ height: `${Math.max(8, (b.clicks / maxBar) * 100)}%` }}
-                          className="w-2 rounded-t bg-[#0F4C9C]"
-                        />
-                      </div>
-                      <span className="text-[10px] text-slate-400">{b.day}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {activeTab === 'settings' && (
-          <form
-            onSubmit={handleSave}
-            className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3.5"
-          >
-            <h1 className="text-lg font-bold text-white">Shop &amp; Plan Settings</h1>
-
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-xs text-slate-400">Login Username</span>
-                <input
-                  type="text"
-                  value={form.username}
-                  disabled
-                  className="w-full rounded-xl border border-slate-800 bg-[#070D17]/70 px-3 py-2.5 text-sm text-slate-400"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-slate-400">Recovery Email</span>
-                <input
-                  type="email"
-                  value={form.account_email}
-                  onChange={handleField('account_email')}
-                  placeholder="owner@shop.com"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </label>
-            </div>
-            <p className="text-[11px] text-slate-400 -mt-1.5">
-              Forgot Password reset link isi email par bheja jayega.
-            </p>
-
-            <label className="block space-y-1">
-              <span className="text-xs text-slate-400">Shop Name</span>
-              <input
-                type="text"
-                value={form.name}
-                onChange={handleField('name')}
-                className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
-              />
-            </label>
-
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-xs text-slate-400">Category</span>
-                <input
-                  type="text"
-                  value={form.business_category}
-                  onChange={handleField('business_category')}
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-slate-400">City</span>
-                <input
-                  type="text"
-                  value={form.city}
-                  onChange={handleField('city')}
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
-                />
-              </label>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="text-xs text-slate-400">Plan Tier</span>
-              <select
-                value={form.plan_tier}
-                onChange={handleField('plan_tier')}
-                className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
-              >
-                <option value="starter">Starter (₹2,000 one-time)</option>
-                <option value="growth">Growth (₹499–₹799/mo)</option>
-              </select>
-            </label>
-
-            {form.plan_tier === 'growth' && (
-              <label className="block space-y-1">
-                <span className="text-xs text-emerald-300">Offer Banner</span>
-                <input
-                  type="text"
-                  value={form.offer_banner}
-                  onChange={handleField('offer_banner')}
-                  placeholder="10% off on your next visit with Google Review"
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
-                />
-              </label>
-            )}
-
-            <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#121E30] px-3.5 py-2.5 text-xs text-slate-200">
-              <span>Show Parms Group Company branding on hub</span>
-              <input
-                type="checkbox"
-                checked={form.show_parms_branding}
-                onChange={handleField('show_parms_branding')}
-                className="h-4 w-4 accent-emerald-400"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save Settings'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/30 py-2.5 text-xs font-semibold text-rose-300"
-            >
-              <LogOut className="h-4 w-4" /> Sign Out
-            </button>
-          </form>
         )}
       </div>
 

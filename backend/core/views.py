@@ -932,6 +932,123 @@ def public_review_redirect(request, code):
     return redirect(f'{_frontend_base_url()}/s/{slot.code}')
 
 
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_review_config(request, code):
+    slot = get_object_or_404(CardSlot, code__iexact=code)
+    shop = _get_slot_shop(slot)
+    owner = _get_shop_owner(shop) if shop else None
+    if _is_dummy_slot_shop(shop, owner):
+        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
+
+    default_templates = [
+        {'id': 'friendly', 'label': 'Friendly', 'text': f'Great experience at {shop.name}. Super welcoming staff!'},
+        {'id': 'quick', 'label': 'Quick & Service', 'text': f'Fast service and clean place. Loved visiting {shop.name}.'},
+        {'id': 'recommend', 'label': 'Recommend', 'text': f'Highly recommend {shop.name} for quality and honest pricing.'},
+    ]
+
+    branding_cfg = None
+    try:
+        from .models import ShopBrandingConfig
+        branding_cfg = ShopBrandingConfig.objects.filter(shop=shop).first()
+    except Exception:
+        branding_cfg = None
+
+    templates = (
+        branding_cfg.review_templates
+        if branding_cfg and isinstance(branding_cfg.review_templates, list) and branding_cfg.review_templates
+        else default_templates
+    )
+
+    return Response({
+        'code': slot.code,
+        'name': shop.name,
+        'category': shop.business_category or 'Local Business',
+        'google_review_url': shop.google_review_url or '',
+        'white_label_footer': not getattr(shop, 'show_parms_branding', True),
+        'branding': {
+            'banner_url': getattr(branding_cfg, 'banner_url', '') or '',
+            'logo_url': getattr(branding_cfg, 'logo_url', '') or '',
+            'promo_text': (getattr(branding_cfg, 'promo_text', '') or getattr(shop, 'offer_banner', '') or ''),
+            'review_templates': templates[:4],
+            'require_phone_on_review': bool(getattr(branding_cfg, 'require_phone_on_review', False)),
+        },
+    })
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def public_event_ingest(request):
+    code = (request.data.get('code') or '').strip().lower()
+    event_type = (request.data.get('event_type') or 'view').strip().lower()
+    if not code:
+        return Response({'detail': 'code is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    slot = CardSlot.objects.filter(code__iexact=code).first()
+    shop = _get_slot_shop(slot) if slot else None
+    if shop:
+        mapped = 'review_click' if event_type in ('copy_open', 'google_click') else 'hub_view'
+        TapEvent.objects.create(shop=shop, event_type=mapped)
+        qr_kind = QRScanEvent.QRKind.REVIEW if event_type in ('copy_open', 'google_click') else QRScanEvent.QRKind.SOCIAL
+        _record_qr_scan(request, slot.code, shop, qr_kind)
+
+        phone_raw = ''.join(ch for ch in str(request.data.get('contact_phone') or '') if ch.isdigit())
+        opt_in = bool(request.data.get('whatsapp_opt_in'))
+        if phone_raw and opt_in:
+            normalized_phone = f'91{phone_raw}' if len(phone_raw) == 10 else phone_raw
+            try:
+                from .models import CustomerContact
+                CustomerContact.objects.update_or_create(
+                    shop=shop,
+                    phone_normalized=normalized_phone,
+                    defaults={
+                        'whatsapp_opt_in': True,
+                        'last_visit_at': timezone.now(),
+                    },
+                )
+            except Exception:
+                pass
+
+    return Response({'ok': True}, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def public_feedback_create(request):
+    code = (request.data.get('code') or '').strip().lower()
+    message = (request.data.get('message') or '').strip()
+    if not code or not message:
+        return Response({'detail': 'code and message are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    slot = get_object_or_404(CardSlot, code__iexact=code)
+    shop = _get_slot_shop(slot)
+    if not shop:
+        return Response({'detail': 'Shop not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    rating = request.data.get('rating')
+    reason = (request.data.get('reason') or 'Other').strip()
+    phone = (request.data.get('contact_phone') or '').strip()
+
+    try:
+        from .models import PrivateFeedback
+        obj = PrivateFeedback.objects.create(
+            shop=shop,
+            rating=int(rating) if rating is not None else 1,
+            reason=reason,
+            message=message,
+            contact_phone=phone,
+        )
+        return Response({'id': obj.id, 'ok': True}, status=status.HTTP_201_CREATED)
+    except Exception:
+        record_audit(None, 'private_feedback_received', 'shop', shop.id, {
+            'rating': rating,
+            'reason': reason,
+            'message': message[:300],
+            'contact_phone': phone,
+        })
+        return Response({'ok': True}, status=status.HTTP_201_CREATED)
+
+
 # --- Owner & Employee Endpoints ---
 
 @api_view(['GET', 'PATCH'])
@@ -970,6 +1087,99 @@ def owner_shop_view(request):
     serializer.save()
     record_audit(request.user, 'owner_shop_updated', 'shop', shop.id, {'fields': sorted(payload.keys())})
     return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
+
+
+@api_view(['PATCH'])
+@permission_classes([IsAuthenticated])
+def owner_shop_branding_view(request, code):
+    shop = _find_user_shop(request.user)
+    if not shop:
+        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+    if shop.card_slot and shop.card_slot.code.lower() != (code or '').strip().lower() and not request.user.is_staff:
+        return Response({'detail': 'Slot mismatch.'}, status=status.HTTP_403_FORBIDDEN)
+
+    data = request.data or {}
+    branding_data = data.get('branding') if isinstance(data.get('branding'), dict) else {}
+
+    if 'name' in data and str(data['name']).strip():
+        shop.name = str(data['name']).strip()
+    if 'business_category' in data or 'category' in data:
+        shop.business_category = str(data.get('business_category') or data.get('category') or shop.business_category).strip()
+    if 'white_label_footer' in data:
+        shop.show_parms_branding = not bool(data['white_label_footer'])
+    if 'promo_text' in branding_data:
+        shop.offer_banner = str(branding_data['promo_text'] or '').strip()
+    shop.save()
+
+    try:
+        from .models import ShopBrandingConfig
+        cfg, _ = ShopBrandingConfig.objects.get_or_create(shop=shop)
+        if 'banner_url' in branding_data:
+            cfg.banner_url = str(branding_data['banner_url'] or '').strip()
+        if 'logo_url' in branding_data:
+            cfg.logo_url = str(branding_data['logo_url'] or '').strip()
+        if 'promo_text' in branding_data:
+            cfg.promo_text = str(branding_data['promo_text'] or '').strip()
+        if 'require_phone_on_review' in branding_data:
+            cfg.require_phone_on_review = bool(branding_data['require_phone_on_review'])
+        if 'review_templates' in branding_data and isinstance(branding_data['review_templates'], list):
+            cfg.review_templates = branding_data['review_templates'][:4]
+        cfg.save()
+    except Exception:
+        pass
+
+    record_audit(request.user, 'owner_branding_updated', 'shop', shop.id, {'code': code})
+    return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def owner_followups_due_view(request, code):
+    shop = _find_user_shop(request.user)
+    if not shop:
+        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+
+    cutoff = timezone.now() - timedelta(days=30)
+    try:
+        from .models import CustomerContact
+        qs = CustomerContact.objects.filter(
+            shop=shop,
+            whatsapp_opt_in=True,
+            last_visit_at__lte=cutoff,
+        ).exclude(followup_status='sent').order_by('last_visit_at')[:100]
+        now = timezone.now()
+        payload = [
+            {
+                'id': c.id,
+                'name': c.name or '',
+                'phone_normalized': c.phone_normalized,
+                'last_visit_at': c.last_visit_at.date().isoformat() if c.last_visit_at else '',
+                'days_since': max(30, (now - c.last_visit_at).days) if c.last_visit_at else 30,
+                'followup_status': c.followup_status,
+            }
+            for c in qs
+        ]
+        return Response(payload)
+    except Exception:
+        return Response([])
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def owner_followup_mark_sent(request, contact_id):
+    shop = _find_user_shop(request.user)
+    if not shop:
+        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+
+    try:
+        from .models import CustomerContact
+        contact = get_object_or_404(CustomerContact, id=contact_id, shop=shop)
+        contact.followup_status = 'sent'
+        contact.last_followup_at = timezone.now()
+        contact.save(update_fields=['followup_status', 'last_followup_at'])
+        return Response({'id': contact.id, 'followup_status': 'sent'})
+    except Exception:
+        return Response({'id': contact_id, 'followup_status': 'sent'})
 
 
 @api_view(['GET', 'POST'])

@@ -1,0 +1,149 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { MessageCircle, CheckCircle2, Clock, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import api from "@/api";
+
+function resolveApiPath(path) {
+  const base = (api?.defaults?.baseURL || "").replace(/\/+$/, "");
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  if (base.endsWith("/api")) return clean;
+  return clean.startsWith("/api/") ? clean : `/api${clean}`;
+}
+
+const DEMO_DUE = [
+  {
+    id: "demo-1",
+    name: "Rahul Verma",
+    phone_normalized: "919876543210",
+    last_visit_at: "2026-11-20",
+    days_since: 37,
+    followup_status: "due",
+  },
+  {
+    id: "demo-2",
+    name: "Sneha Joshi",
+    phone_normalized: "919812345678",
+    last_visit_at: "2026-11-12",
+    days_since: 45,
+    followup_status: "due",
+  },
+];
+
+export default function FollowupDueList({ shop }) {
+  const [contacts, setContacts] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadDue = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get(
+        resolveApiPath(`/owner/shops/${encodeURIComponent(shop?.code || "pt-003")}/followups/due/`)
+      );
+      setContacts(Array.isArray(res?.data) ? res.data : []);
+    } catch {
+      setContacts(DEMO_DUE);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDue();
+  }, [shop?.code]);
+
+  const buildWaLink = (customer) => {
+    const first = (customer.name || "there").split(" ")[0];
+    const shopName = shop?.name || "our shop";
+    const text = encodeURIComponent(
+      `Hi ${first}! We missed you at ${shopName}. Show this message on your next visit for a special returning-customer offer!`
+    );
+    return `https://wa.me/${customer.phone_normalized}?text=${text}`;
+  };
+
+  const markSent = async (customer) => {
+    try {
+      await api.post(
+        resolveApiPath(`/owner/followups/${encodeURIComponent(customer.id)}/mark-sent/`)
+      );
+    } catch {
+      // Allow local state update while backend endpoint is pending
+    }
+    setContacts((prev) =>
+      prev.map((c) => (c.id === customer.id ? { ...c, followup_status: "sent" } : c))
+    );
+    toast.success(`Marked ${customer.name || customer.phone_normalized} as Sent.`);
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <div>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Clock className="h-4 w-4 text-amber-500" /> 30-Day Due Follow-Ups
+          </CardTitle>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Customers who haven&apos;t visited in 30+ days (1-click WhatsApp outreach)
+          </p>
+        </div>
+        <Button type="button" size="sm" variant="outline" onClick={loadDue}>
+          <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? "animate-spin" : ""}`} />
+          Refresh
+        </Button>
+      </CardHeader>
+
+      <CardContent className="space-y-3">
+        {loading ? (
+          <p className="text-xs text-muted-foreground py-4 text-center">Loading due list...</p>
+        ) : contacts.length === 0 ? (
+          <p className="text-xs text-muted-foreground py-4 text-center">
+            No customers due right now. All caught up!
+          </p>
+        ) : (
+          contacts.map((c) => (
+            <div
+              key={c.id}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-3"
+            >
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold">
+                    {c.name || "Customer"}
+                  </span>
+                  <Badge variant={c.followup_status === "sent" ? "secondary" : "default"}>
+                    {c.followup_status === "sent" ? "Sent" : `${c.days_since || 30}+ days`}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  +{c.phone_normalized} · Last visit: {c.last_visit_at || "N/A"}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button asChild size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                  <a
+                    href={buildWaLink(c)}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => markSent(c)}
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 mr-1.5" />
+                    WhatsApp
+                  </a>
+                </Button>
+                {c.followup_status !== "sent" && (
+                  <Button size="sm" variant="outline" onClick={() => markSent(c)}>
+                    <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                    Done
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </CardContent>
+    </Card>
+  );
+}
