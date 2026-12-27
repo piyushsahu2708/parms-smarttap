@@ -51,6 +51,14 @@ function resolvePath(path) {
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
+function normalizeUrlInput(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (/^(upi:|mailto:|tel:)/i.test(trimmed)) return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
 function decodeJwtPayload(token) {
   try {
     const payloadPart = token?.split('.')[1];
@@ -326,10 +334,23 @@ export default function OwnerDashboard() {
     try {
       const token = localStorage.getItem('parms_access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const { google_review_url: _ignoredReviewUrl, ...restForm } = form;
+      const { google_review_url: _ignoredReviewUrl, username: _ignoredUser, ...restForm } = form;
       const payload = {
         ...restForm,
+        name: (form.name || '').trim(),
+        city: (form.city || '').trim(),
+        business_category: (form.business_category || '').trim(),
         account_email: (form.account_email || '').trim(),
+        whatsapp_number: (form.whatsapp_number || '').trim(),
+        upi_link: (form.upi_link || '').trim(),
+        offer_banner: (form.offer_banner || '').trim(),
+        website_url: normalizeUrlInput(form.website_url),
+        instagram_url: normalizeUrlInput(form.instagram_url),
+        linkedin_url: normalizeUrlInput(form.linkedin_url),
+        youtube_url: normalizeUrlInput(form.youtube_url),
+        facebook_url: normalizeUrlInput(form.facebook_url),
+        x_url: normalizeUrlInput(form.x_url),
+        maps_url: normalizeUrlInput(form.maps_url),
       };
       const res = await api.patch(resolvePath('/owner/shop/'), payload, { headers });
       syncShopState(res.data);
@@ -340,7 +361,14 @@ export default function OwnerDashboard() {
         handleLogout();
         return;
       }
-      const msg = err?.response?.data?.detail || 'Save karne mein error aaya.';
+      const data = err?.response?.data;
+      const msg =
+        data?.detail ||
+        (typeof data === 'object' && data
+          ? Object.entries(data)
+              .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+              .join(' | ')
+          : 'Save karne mein error aaya.');
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
@@ -386,7 +414,7 @@ export default function OwnerDashboard() {
       await api.post(
         resolvePath('/owner/requests/'),
         {
-          requested_value: reviewReqUrl.trim(),
+          requested_value: normalizeUrlInput(reviewReqUrl),
           reason: reviewReqReason.trim(),
         },
         { headers }
@@ -858,7 +886,7 @@ export default function OwnerDashboard() {
                       <Globe className="h-3.5 w-3.5" /> 2. Website URL
                     </span>
                     <input
-                      type="url"
+                      type="text"
                       value={form.website_url}
                       onChange={handleField('website_url')}
                       placeholder="https://yourbusiness.com"
@@ -897,7 +925,7 @@ export default function OwnerDashboard() {
                       <Camera className="h-3.5 w-3.5" /> 5. Instagram Profile
                     </span>
                     <input
-                      type="url"
+                      type="text"
                       value={form.instagram_url}
                       onChange={handleField('instagram_url')}
                       placeholder="https://instagram.com/yourshop"
@@ -910,7 +938,7 @@ export default function OwnerDashboard() {
                       <Share2 className="h-3.5 w-3.5" /> 6. LinkedIn Profile
                     </span>
                     <input
-                      type="url"
+                      type="text"
                       value={form.linkedin_url}
                       onChange={handleField('linkedin_url')}
                       placeholder="https://linkedin.com/company/yourshop"
@@ -923,7 +951,7 @@ export default function OwnerDashboard() {
                       <Video className="h-3.5 w-3.5" /> 7. YouTube Channel
                     </span>
                     <input
-                      type="url"
+                      type="text"
                       value={form.youtube_url}
                       onChange={handleField('youtube_url')}
                       placeholder="https://youtube.com/@yourshop"
@@ -936,7 +964,7 @@ export default function OwnerDashboard() {
                       <Globe className="h-3.5 w-3.5" /> 8. Facebook Page
                     </span>
                     <input
-                      type="url"
+                      type="text"
                       value={form.facebook_url}
                       onChange={handleField('facebook_url')}
                       placeholder="https://facebook.com/yourshop"
@@ -949,7 +977,7 @@ export default function OwnerDashboard() {
                       <ExternalLink className="h-3.5 w-3.5" /> 9. X (Twitter) Profile
                     </span>
                     <input
-                      type="url"
+                      type="text"
                       value={form.x_url}
                       onChange={handleField('x_url')}
                       placeholder="https://x.com/yourshop"
@@ -962,7 +990,7 @@ export default function OwnerDashboard() {
                       <MapPin className="h-3.5 w-3.5" /> 10. Google Maps Location
                     </span>
                     <input
-                      type="url"
+                      type="text"
                       value={form.maps_url}
                       onChange={handleField('maps_url')}
                       placeholder="https://maps.app.goo.gl/..."
@@ -1320,7 +1348,7 @@ export default function OwnerDashboard() {
               </button>
             </div>
             <input
-              type="url"
+              type="text"
               required
               value={reviewReqUrl}
               onChange={(e) => setReviewReqUrl(e.target.value)}
