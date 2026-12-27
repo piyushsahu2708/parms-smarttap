@@ -930,9 +930,7 @@ def public_review_redirect(request, code):
         return Response({'detail': 'This shop hub is currently on payment hold.'}, status=status.HTTP_423_LOCKED)
     TapEvent.objects.create(shop=shop, event_type='review_click')
     _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
-    if shop.google_review_url:
-        return redirect(shop.google_review_url)
-    return redirect(f'{_frontend_base_url()}/s/{slot.code}')
+    return redirect(f'{_frontend_base_url()}/r/{slot.code}')
 
 
 @api_view(['GET'])
