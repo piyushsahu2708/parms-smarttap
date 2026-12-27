@@ -4,6 +4,7 @@ import {
   Bell,
   Camera,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Crown,
@@ -16,7 +17,9 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  MessageSquareWarning,
   Nfc,
+  Phone,
   QrCode,
   Radio,
   Save,
@@ -78,6 +81,9 @@ export default function OwnerDashboard() {
   const [copiedKey, setCopiedKey] = useState('');
 
   const [ownerRequests, setOwnerRequests] = useState([]);
+  const [feedbackList, setFeedbackList] = useState([]);
+  const [loadingFeedback, setLoadingFeedback] = useState(false);
+  const [resolvingId, setResolvingId] = useState(null);
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [reviewReqUrl, setReviewReqUrl] = useState('');
   const [reviewReqReason, setReviewReqReason] = useState('');
@@ -137,6 +143,47 @@ export default function OwnerDashboard() {
     }
   };
 
+  const loadFeedbackInbox = async (slotCodeForApi) => {
+    const code = (slotCodeForApi || '').trim().toLowerCase();
+    if (!code) return;
+    setLoadingFeedback(true);
+    try {
+      const token = localStorage.getItem('parms_access_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await api.get(resolvePath(`/owner/shops/${code}/feedback/`), { headers });
+      setFeedbackList(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      setFeedbackList([]);
+    } finally {
+      setLoadingFeedback(false);
+    }
+  };
+
+  const handleToggleResolveFeedback = async (item) => {
+    if (!item?.id) return;
+    setResolvingId(item.id);
+    try {
+      const token = localStorage.getItem('parms_access_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const nextResolved = !item.is_resolved;
+      const res = await api.post(
+        resolvePath(`/owner/feedback/${item.id}/resolve/`),
+        { is_resolved: nextResolved },
+        { headers }
+      );
+      const updatedState =
+        typeof res?.data?.is_resolved === 'boolean' ? res.data.is_resolved : nextResolved;
+      setFeedbackList((prev) =>
+        prev.map((fb) => (fb.id === item.id ? { ...fb, is_resolved: updatedState } : fb))
+      );
+      toast.success(updatedState ? 'Feedback resolved.' : 'Feedback reopened.');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Feedback update nahi ho paya.');
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
   const handleLogout = () => {
     localStorage.removeItem('parms_access_token');
     localStorage.removeItem('parms_refresh_token');
@@ -179,6 +226,10 @@ export default function OwnerDashboard() {
         if (!active) return;
         syncShopState(res.data);
         await loadOwnerRequests(headers);
+        const code = (res.data?.card_code || res.data?.code || '').trim().toLowerCase();
+        if (code) {
+          await loadFeedbackInbox(code);
+        }
       } catch (err) {
         if (!active) return;
         const statusCode = err?.response?.status;
@@ -237,6 +288,7 @@ export default function OwnerDashboard() {
   const hubViews = Number(shop?.hub_views_count ?? shop?.hub_views ?? 0);
   const reviewClicks = Number(shop?.review_clicks_count ?? shop?.review_clicks ?? 0);
   const conversionRate = hubViews > 0 ? Math.round((reviewClicks / hubViews) * 100) : 0;
+  const openFeedbackCount = feedbackList.filter((fb) => !fb.is_resolved).length;
 
   const activeShopPayload = {
     ...(shop || {}),
@@ -443,7 +495,9 @@ export default function OwnerDashboard() {
               aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
-              <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              {openFeedbackCount > 0 && (
+                <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-amber-400" />
+              )}
             </button>
             <button
               type="button"
@@ -948,8 +1002,11 @@ export default function OwnerDashboard() {
 
         {activeTab === 'analytics' && (
           <Tabs defaultValue="stats" className="w-full space-y-4">
-            <TabsList className="grid w-full max-w-md grid-cols-2 bg-[#0D1624] border border-slate-800">
-              <TabsTrigger value="stats">Insights &amp; Taps</TabsTrigger>
+            <TabsList className="grid w-full max-w-lg grid-cols-3 bg-[#0D1624] border border-slate-800">
+              <TabsTrigger value="stats">Insights</TabsTrigger>
+              <TabsTrigger value="feedback">
+                Feedback{openFeedbackCount > 0 ? ` (${openFeedbackCount})` : ''}
+              </TabsTrigger>
               <TabsTrigger value="followups">30-Day Follow-Ups</TabsTrigger>
             </TabsList>
 
@@ -1001,6 +1058,108 @@ export default function OwnerDashboard() {
                       ))}
                     </div>
                   </div>
+                </section>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="feedback" className="space-y-4">
+              <div className="mx-auto max-w-md space-y-3">
+                <section className="rounded-2xl border border-slate-800/90 bg-[#0E1726] p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="flex items-center gap-1.5 text-base font-bold text-white">
+                        <MessageSquareWarning className="h-4 w-4 text-amber-400" /> Private Feedback Inbox
+                      </h2>
+                      <p className="text-xs text-slate-400">
+                        1–3★ customer issues resolved privately before Google.
+                      </p>
+                    </div>
+                    {hasAssignedSlot && (
+                      <button
+                        type="button"
+                        onClick={() => loadFeedbackInbox(rawSlotCode)}
+                        className="rounded-lg border border-slate-700 bg-[#121E30] px-2.5 py-1 text-[11px] text-emerald-300 hover:bg-[#18283F]"
+                      >
+                        Refresh
+                      </button>
+                    )}
+                  </div>
+
+                  {!hasAssignedSlot ? (
+                    <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-center text-xs text-slate-400">
+                      Slot assign hone ke baad feedback inbox active hoga.
+                    </div>
+                  ) : loadingFeedback ? (
+                    <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-center text-xs text-slate-400">
+                      Loading feedback...
+                    </div>
+                  ) : feedbackList.length === 0 ? (
+                    <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-center text-xs text-slate-400">
+                      Abhi tak koi private feedback nahi aaya hai.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {feedbackList.map((fb) => (
+                        <div
+                          key={fb.id}
+                          className={`rounded-xl border p-3 text-xs space-y-2 ${
+                            fb.is_resolved
+                              ? 'border-slate-800/70 bg-[#070D17]/70 opacity-80'
+                              : 'border-amber-500/35 bg-[#121E30]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
+                                {fb.rating || 1}★
+                              </span>
+                              <span className="font-semibold text-white">{fb.reason || 'Issue'}</span>
+                            </div>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                fb.is_resolved
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-rose-500/15 text-rose-300'
+                              }`}
+                            >
+                              {fb.is_resolved ? 'Resolved' : 'Open'}
+                            </span>
+                          </div>
+
+                          <p className="text-slate-200 leading-relaxed">{fb.message}</p>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            {fb.contact_phone ? (
+                              <a
+                                href={`https://wa.me/${String(fb.contact_phone).replace(/\D/g, '')}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:underline"
+                              >
+                                <Phone className="h-3 w-3" /> {fb.contact_phone}
+                              </a>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">No phone shared</span>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={resolvingId === fb.id}
+                              onClick={() => handleToggleResolveFeedback(fb)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1 text-[11px] font-semibold text-white hover:border-emerald-400/50 disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                              {resolvingId === fb.id
+                                ? 'Updating...'
+                                : fb.is_resolved
+                                ? 'Reopen'
+                                : 'Mark Resolved'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
               </div>
             </TabsContent>
