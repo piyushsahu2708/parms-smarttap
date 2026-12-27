@@ -94,6 +94,75 @@ class Shop(models.Model):
         return self.name
 
 
+class ShopBrandingConfig(models.Model):
+    shop = models.OneToOneField(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name='branding_config',
+    )
+    banner_url = models.URLField(max_length=500, blank=True, default='')
+    logo_url = models.URLField(max_length=500, blank=True, default='')
+    promo_text = models.CharField(max_length=255, blank=True, default='')
+    review_templates = models.JSONField(default=list, blank=True)
+    require_phone_on_review = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Branding({self.shop.name})"
+
+
+class CustomerContact(models.Model):
+    FOLLOWUP_STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('sent', 'Sent'),
+        ('opted_out', 'Opted Out'),
+    ]
+
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name='customer_contacts',
+    )
+    name = models.CharField(max_length=120, blank=True, default='')
+    phone_normalized = models.CharField(max_length=20)
+    whatsapp_opt_in = models.BooleanField(default=True)
+    last_visit_at = models.DateTimeField(default=timezone.now)
+    followup_status = models.CharField(
+        max_length=20,
+        choices=FOLLOWUP_STATUS_CHOICES,
+        default='pending',
+    )
+    last_followup_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('shop', 'phone_normalized')
+        ordering = ['last_visit_at']
+
+    def __str__(self):
+        return f"{self.shop.name} - {self.phone_normalized}"
+
+
+class PrivateFeedback(models.Model):
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.CASCADE,
+        related_name='private_feedbacks',
+    )
+    rating = models.PositiveSmallIntegerField(default=1)
+    reason = models.CharField(max_length=100, blank=True, default='Other')
+    message = models.TextField()
+    contact_phone = models.CharField(max_length=25, blank=True, default='')
+    is_resolved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.shop.name} ({self.rating}★) - {self.reason}"
+
+
 class TapEvent(models.Model):
     EVENT_TYPES = [
         ('hub_view', 'Hub View'),
