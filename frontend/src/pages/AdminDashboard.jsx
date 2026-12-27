@@ -477,7 +477,11 @@ export default function AdminDashboard() {
       const nextHistory = sortBatchesSequential(batchHistory.filter((b) => Number(b.id) !== Number(batch.id)));
       setBatchHistory(nextHistory);
       saveStoredBatches(nextHistory);
-      setErrorMsg(extractApiError(err, 'Server batch delete failed (local entry removed)'));
+      if (err?.response?.status === 404) {
+        setStatusMsg(`Batch #${batch.id} UI se hata diya gaya (backend deploy pending).`);
+      } else {
+        setErrorMsg(extractApiError(err, 'Server batch delete failed (local entry removed)'));
+      }
     } finally {
       setDeletingBatchId(null);
     }
