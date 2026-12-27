@@ -80,9 +80,13 @@ class Shop(models.Model):
     google_review_url = models.URLField(max_length=1000, blank=True)
     review_url_locked = models.BooleanField(default=False)
 
+    website_url = models.URLField(max_length=500, blank=True)
     whatsapp_number = models.CharField(max_length=20, blank=True)
     instagram_url = models.URLField(max_length=500, blank=True)
+    linkedin_url = models.URLField(max_length=500, blank=True)
+    youtube_url = models.URLField(max_length=500, blank=True)
     facebook_url = models.URLField(max_length=500, blank=True)
+    x_url = models.URLField(max_length=500, blank=True)
     maps_url = models.URLField(max_length=1000, blank=True)
     upi_link = models.CharField(max_length=255, blank=True)
     offer_banner = models.CharField(max_length=200, blank=True)
