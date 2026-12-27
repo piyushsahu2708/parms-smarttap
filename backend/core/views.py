@@ -1017,17 +1017,12 @@ def public_feedback_create(request):
         return Response({'detail': 'Shop not found.'}, status=status.HTTP_404_NOT_FOUND)
 
     rating = request.data.get('rating')
-    try:
-        rating_val = max(1, min(5, int(rating))) if rating is not None else 1
-    except (TypeError, ValueError):
-        rating_val = 1
-
     reason = (request.data.get('reason') or 'Other').strip()
     phone = (request.data.get('contact_phone') or '').strip()
 
     obj = PrivateFeedback.objects.create(
         shop=shop,
-        rating=rating_val,
+        rating=int(rating) if rating is not None else 1,
         reason=reason,
         message=message,
         contact_phone=phone,
@@ -1502,6 +1497,25 @@ def admin_slot_list(request):
     return Response(result)
 
 
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_slot_batches_view(request):
+    batches = SlotBatch.objects.order_by('prefix', 'start_num', 'id')
+    return Response([
+        {
+            'id': b.id,
+            'prefix': b.prefix,
+            'start_num': b.start_num,
+            'end_num': b.end_num,
+            'city': b.city,
+            'qrs_per_slot': b.qrs_per_slot,
+            'unit_cogs_inr': str(b.unit_cogs_inr),
+            'created_at': b.created_at.isoformat() if b.created_at else '',
+        }
+        for b in batches
+    ])
+
+
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_create_slots_batch(request):
@@ -1518,8 +1532,8 @@ def admin_create_slots_batch(request):
     except (TypeError, ValueError, InvalidOperation):
         return Response({'detail': 'Invalid start/end/pad/cogs values.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    if start < 1 or end < start or (end - start) > 250:
-        return Response({'detail': 'Provide valid start/end range (max 250 slots per batch).'}, status=status.HTTP_400_BAD_REQUEST)
+    if start < 1 or end < start or (end - start) > 5000:
+        return Response({'detail': 'Provide valid start/end range (max 5000 slots per batch).'}, status=status.HTTP_400_BAD_REQUEST)
 
     codes = [f'{prefix}{str(i).zfill(pad)}' for i in range(start, end + 1)]
     created, skipped = [], []
@@ -1560,7 +1574,17 @@ def admin_create_slots_batch(request):
         return Response({'detail': f'Batch creation error: {exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     return Response(
-        {'batch_id': batch_obj.id, 'created_count': len(created), 'skipped_count': len(skipped), 'created': created, 'skipped': skipped},
+        {
+            'batch_id': batch_obj.id,
+            'prefix': prefix,
+            'start_num': start,
+            'end_num': end,
+            'city': city,
+            'created_count': len(created),
+            'skipped_count': len(skipped),
+            'created': created,
+            'skipped': skipped,
+        },
         status=status.HTTP_201_CREATED,
     )
 
@@ -1763,18 +1787,12 @@ def admin_request_review(request, req_id, decision):
     if decision not in ('approve', 'reject'):
         return Response({'detail': 'Invalid decision.'}, status=status.HTTP_400_BAD_REQUEST)
     now = timezone.now()
-    requested_val = (change_req.requested_value or '').strip()
-    if decision == 'approve' and change_req.request_type == 'review_url_change':
-        if not requested_val.startswith(('http://', 'https://')):
-            return Response({'detail': 'Invalid review URL.'}, status=status.HTTP_400_BAD_REQUEST)
-        if len(requested_val) > 1000:
-            return Response({'detail': 'Review URL is too long (max 1000 chars).'}, status=status.HTTP_400_BAD_REQUEST)
     with transaction.atomic():
         change_req.status = 'approved' if decision == 'approve' else 'rejected'
         change_req.reviewed_by = request.user
         change_req.reviewed_at = now
         if decision == 'approve' and change_req.request_type == 'review_url_change' and change_req.shop:
-            change_req.shop.google_review_url = requested_val
+            change_req.shop.google_review_url = change_req.requested_value.strip()
             change_req.shop.save(update_fields=['google_review_url'])
         change_req.save()
         record_audit(request.user, f'request_{decision}d', 'change_request', change_req.id, {'type': change_req.request_type})

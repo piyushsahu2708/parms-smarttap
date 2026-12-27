@@ -30,6 +30,8 @@ import { useNavigate } from 'react-router-dom';
 import api, { clearAuthStorage } from '../api';
 import DualQRCard from '../components/DualQRCard';
 
+const BATCH_HISTORY_KEY = 'parms_slot_batch_history_v1';
+
 function resolvePath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
   if (base.endsWith('/api')) return path;
@@ -58,6 +60,49 @@ function parseSlotNumber(code, prefix) {
   if (!cleanCode.startsWith(cleanPrefix)) return null;
   const rest = cleanCode.slice(cleanPrefix.length);
   return /^\d+$/.test(rest) ? Number(rest) : null;
+}
+
+function sortSlotsSequential(list) {
+  return [...list].sort((a, b) => {
+    const codeA = String(a?.code || '').toLowerCase();
+    const codeB = String(b?.code || '').toLowerCase();
+    const mA = codeA.match(/^([a-z-]+?)(\d+)$/);
+    const mB = codeB.match(/^([a-z-]+?)(\d+)$/);
+    if (mA && mB) {
+      const pCmp = mA[1].localeCompare(mB[1]);
+      if (pCmp !== 0) return pCmp;
+      return Number(mA[2]) - Number(mB[2]);
+    }
+    return codeA.localeCompare(codeB);
+  });
+}
+
+function sortBatchesSequential(list) {
+  return [...list].sort((a, b) => {
+    const pCmp = normalizePrefix(a.prefix).localeCompare(normalizePrefix(b.prefix));
+    if (pCmp !== 0) return pCmp;
+    const sCmp = (Number(a.start_num) || 0) - (Number(b.start_num) || 0);
+    if (sCmp !== 0) return sCmp;
+    return (Number(a.id) || 0) - (Number(b.id) || 0);
+  });
+}
+
+function loadStoredBatches() {
+  try {
+    const raw = localStorage.getItem(BATCH_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredBatches(list) {
+  try {
+    localStorage.setItem(BATCH_HISTORY_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function escapeHtml(value) {
@@ -125,6 +170,7 @@ export default function AdminDashboard() {
   const [shops, setShops] = useState([]);
   const [pendingShops, setPendingShops] = useState([]);
   const [slots, setSlots] = useState([]);
+  const [batchHistory, setBatchHistory] = useState(() => sortBatchesSequential(loadStoredBatches()));
   const [employees, setEmployees] = useState([]);
   const [roles, setRoles] = useState([]);
   const [me, setMe] = useState(null);
@@ -178,7 +224,7 @@ export default function AdminDashboard() {
 
   const [showPrintGrid, setShowPrintGrid] = useState(false);
   const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(true);
-  const [pdfRange, setPdfRange] = useState({ start: 161, end: 170 });
+  const [pdfRange, setPdfRange] = useState({ start: 1, end: 10 });
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [selectedQrShop, setSelectedQrShop] = useState(null);
@@ -187,8 +233,8 @@ export default function AdminDashboard() {
   const [batchForm, setBatchForm] = useState({
     prefix: 'pt-',
     addCount: 10,
-    start: 161,
-    end: 170,
+    start: 1,
+    end: 10,
     pad: 3,
     city: 'Pune',
     plan_tier: 'starter',
@@ -206,17 +252,19 @@ export default function AdminDashboard() {
     navigate('/login', { replace: true });
   };
 
+  const sortedSlots = useMemo(() => sortSlotsSequential(slots), [slots]);
+
   const nextStartNumber = useMemo(() => {
     const prefix = normalizePrefix(batchForm.prefix);
     let maxNum = 0;
-    for (const s of slots) {
+    for (const s of sortedSlots) {
       const n = parseSlotNumber(s.code, prefix);
       if (n !== null && n > maxNum) maxNum = n;
     }
     return maxNum + 1;
-  }, [slots, batchForm.prefix]);
+  }, [sortedSlots, batchForm.prefix]);
 
-  const syncNextRangeFromCount = (nextPrefix, nextCount, currentSlots = slots) => {
+  const syncNextRangeFromCount = (nextPrefix, nextCount, currentSlots = sortedSlots) => {
     const prefix = normalizePrefix(nextPrefix);
     let maxNum = 0;
     for (const s of currentSlots) {
@@ -224,7 +272,7 @@ export default function AdminDashboard() {
       if (n !== null && n > maxNum) maxNum = n;
     }
     const start = maxNum + 1;
-    const count = Math.max(1, Math.min(250, Number(nextCount) || 1));
+    const count = Math.max(1, Math.min(5000, Number(nextCount) || 1));
     setBatchForm((prev) => ({
       ...prev,
       prefix: nextPrefix,
@@ -232,6 +280,7 @@ export default function AdminDashboard() {
       start,
       end: start + count - 1,
     }));
+    setPdfRange({ start, end: start + count - 1 });
   };
 
   const loadSummary = async (period = analyticsPeriod) => {
@@ -274,6 +323,7 @@ export default function AdminDashboard() {
         shopsData,
         pendingData,
         slotsData,
+        batchesData,
         empData,
         reqData,
         auditData,
@@ -287,6 +337,7 @@ export default function AdminDashboard() {
         safeGet('/admin/shops/', []),
         safeGet('/admin/shops/pending/', []),
         safeGet('/admin/slots/', []),
+        safeGet('/admin/slots/batches/', []),
         safeGet('/admin/employees/', []),
         safeGet('/admin/requests/', []),
         safeGet('/admin/audit-logs/', []),
@@ -313,7 +364,18 @@ export default function AdminDashboard() {
       pendingList.forEach((s) => { nextInputs[s.id] = s.card_code || ''; });
       setSlotInputs(nextInputs);
 
-      setSlots(Array.isArray(slotsData) ? slotsData : []);
+      const orderedSlots = sortSlotsSequential(Array.isArray(slotsData) ? slotsData : []);
+      setSlots(orderedSlots);
+
+      const dbBatches = Array.isArray(batchesData) ? batchesData : [];
+      const localBatches = loadStoredBatches();
+      const mergedBatches = sortBatchesSequential([
+        ...dbBatches,
+        ...localBatches.filter((lb) => !dbBatches.some((db) => Number(db.id) === Number(lb.id))),
+      ]);
+      setBatchHistory(mergedBatches);
+      saveStoredBatches(mergedBatches);
+
       setEmployees(Array.isArray(empData) ? empData : []);
       setRoles(Array.isArray(rolesData) ? rolesData : []);
       setRequests(Array.isArray(reqData) ? reqData : []);
@@ -366,7 +428,7 @@ export default function AdminDashboard() {
       { id: 'requests', label: 'Requests & Approvals', icon: Inbox, count: pendingRequestsCount, show: true },
       { id: 'shops', label: 'Shops & Directory', icon: Store, count: shops.length, show: true },
       { id: 'qr-grid', label: 'QR Grid & Stands', icon: QrCode, show: true },
-      { id: 'pdf-gen', label: 'Range PDF Generator', icon: Printer, show: true },
+      { id: 'pdf-gen', label: 'Range PDF Generator', icon: Printer, count: batchHistory.length, show: true },
       { id: 'staff', label: 'Staff Management', icon: Users, count: employees.length, show: isOwnerAccess },
       { id: 'payouts', label: 'Payouts', icon: Wallet, count: pendingPayoutsCount, show: canViewFinance || canSettlePayouts },
       { id: 'inventory', label: 'Stock & Inventory', icon: Package, count: lowStockCount, show: canManageExpenses },
@@ -374,7 +436,7 @@ export default function AdminDashboard() {
       { id: 'settings', label: 'System Settings', icon: Settings, show: isOwnerAccess },
     ];
     return items.filter((i) => i.show);
-  }, [pendingRequestsCount, shops.length, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
+  }, [pendingRequestsCount, shops.length, batchHistory.length, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
 
   useEffect(() => {
     if (navItems.length > 0 && !navItems.some((n) => n.id === activeNav)) {
@@ -419,8 +481,8 @@ export default function AdminDashboard() {
     setBatchBusy(true);
     clearBanners();
     const prefix = normalizePrefix(batchForm.prefix);
-    const start = Math.max(1, Number(batchForm.start) || nextStartNumber);
-    const count = Math.max(1, Math.min(250, Number(batchForm.addCount) || 1));
+    const start = Math.max(1, Number(batchForm.start) || 1);
+    const count = Math.max(1, Math.min(5000, Number(batchForm.addCount) || 1));
     const end = Math.max(start, Number(batchForm.end) || start + count - 1);
     try {
       const res = await api.post(
@@ -437,6 +499,26 @@ export default function AdminDashboard() {
         },
         { headers: getAuthHeaders(), timeout: 60000 }
       );
+
+      const createdEntry = {
+        id: res.data.batch_id,
+        prefix,
+        start_num: start,
+        end_num: end,
+        pad: Number(batchForm.pad) || 3,
+        city: batchForm.city.trim() || 'Pune',
+        created_count: res.data.created_count,
+        created_at: new Date().toISOString(),
+      };
+      setBatchHistory((prev) => {
+        const merged = sortBatchesSequential([
+          ...prev.filter((b) => Number(b.id) !== Number(createdEntry.id)),
+          createdEntry,
+        ]);
+        saveStoredBatches(merged);
+        return merged;
+      });
+
       setPdfRange({ start, end });
       setStatusMsg(`Batch #${res.data.batch_id}: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`);
       await loadAll();
@@ -597,38 +679,73 @@ export default function AdminDashboard() {
     const prefix = normalizePrefix(batchForm.prefix);
     const minN = Math.min(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
     const maxN = Math.max(Number(pdfRange.start) || 1, Number(pdfRange.end) || 1);
-    return slots.filter((slot) => {
+    return sortedSlots.filter((slot) => {
       if (onlyUnclaimedPrint && (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))) return false;
       const num = parseSlotNumber(slot.code, prefix);
       return num !== null && num >= minN && num <= maxN;
     });
-  }, [slots, batchForm.prefix, pdfRange.start, pdfRange.end, onlyUnclaimedPrint]);
+  }, [sortedSlots, batchForm.prefix, pdfRange.start, pdfRange.end, onlyUnclaimedPrint]);
 
-  const handleExportRangePdf = () => {
+  const openPdfWindowForRange = ({ prefix, pad, startNum, endNum, labelPrefix }) => {
     clearBanners();
-    if (rangedSlots.length === 0) return setErrorMsg(`Range ${pdfRange.start}-${pdfRange.end} mein koi slot nahi mila.`);
-    const prefix = normalizePrefix(batchForm.prefix);
-    const pad = Number(batchForm.pad) || 3;
-    const title = `Parms SmartTap QRs (${prefix}${String(pdfRange.start).padStart(pad, '0')} to ${prefix}${String(pdfRange.end).padStart(pad, '0')})`;
-    const cardsHtml = rangedSlots.map((slot) => {
-      const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
-      const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
-      const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
-      const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
-      return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
-    }).join('');
+    const cleanPrefix = normalizePrefix(prefix || batchForm.prefix);
+    const cleanPad = Number(pad || batchForm.pad) || 3;
+    const minN = Math.min(Number(startNum) || 1, Number(endNum) || 1);
+    const maxN = Math.max(Number(startNum) || 1, Number(endNum) || 1);
+
+    const targetSlots = sortedSlots.filter((slot) => {
+      if (onlyUnclaimedPrint && (slot.is_claimed || (slot.is_assigned && slot.status === 'active'))) return false;
+      const num = parseSlotNumber(slot.code, cleanPrefix);
+      return num !== null && num >= minN && num <= maxN;
+    });
+
+    if (targetSlots.length === 0) {
+      return setErrorMsg(`Range ${cleanPrefix}${minN}-${maxN} mein koi slot nahi mila.`);
+    }
+
+    const title = `${labelPrefix} (${cleanPrefix}${String(minN).padStart(cleanPad, '0')} to ${cleanPrefix}${String(maxN).padStart(cleanPad, '0')})`;
+    const cardsHtml = targetSlots
+      .map((slot) => {
+        const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
+        const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
+        const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
+        const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
+        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
+      })
+      .join('');
+
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return setErrorMsg('Popup block hua hai.');
     win.document.write(
-      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${rangedSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${targetSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
     );
     win.document.close();
   };
 
+  const handleExportRangePdf = () => {
+    openPdfWindowForRange({
+      prefix: batchForm.prefix,
+      pad: batchForm.pad,
+      startNum: pdfRange.start,
+      endNum: pdfRange.end,
+      labelPrefix: 'Parms SmartTap QRs',
+    });
+  };
+
+  const handleExportBatchPdf = (batch) => {
+    openPdfWindowForRange({
+      prefix: batch.prefix,
+      pad: batch.pad || batchForm.pad,
+      startNum: batch.start_num,
+      endNum: batch.end_num,
+      labelPrefix: `Parms SmartTap Batch #${batch.id}`,
+    });
+  };
+
   const kpis = summary?.kpis || {
     active_shops: shops.length,
-    total_slots: slots.length,
-    dual_qrs: slots.length * 2,
+    total_slots: sortedSlots.length,
+    dual_qrs: sortedSlots.length * 2,
     low_stock_items: lowStockCount,
     payouts_due_inr: '0',
   };
@@ -669,7 +786,7 @@ export default function AdminDashboard() {
   const slotDist = summary?.slot_distribution || {
     active: shops.length,
     reserved: 0,
-    unclaimed: Math.max(0, slots.length - shops.length),
+    unclaimed: Math.max(0, sortedSlots.length - shops.length),
   };
 
   const activeShop = useMemo(
@@ -985,8 +1102,8 @@ export default function AdminDashboard() {
                 </h2>
                 <span className="rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[11px] text-amber-300 tabular-nums">
                   {normalizePrefix(batchForm.prefix)}
-                  {batchForm.start} → {normalizePrefix(batchForm.prefix)}
-                  {batchForm.end}
+                  {String(batchForm.start).padStart(batchForm.pad || 3, '0')} → {normalizePrefix(batchForm.prefix)}
+                  {String(batchForm.end).padStart(batchForm.pad || 3, '0')}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
@@ -1004,7 +1121,7 @@ export default function AdminDashboard() {
                   <input
                     type="number"
                     min={1}
-                    max={250}
+                    max={5000}
                     value={batchForm.addCount}
                     onChange={(e) => syncNextRangeFromCount(batchForm.prefix, e.target.value)}
                     className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
@@ -1354,7 +1471,7 @@ export default function AdminDashboard() {
                     type="text"
                     value={slotInputs[shop.id] ?? ''}
                     onChange={(e) => setSlotInputs((p) => ({ ...p, [shop.id]: e.target.value }))}
-                    placeholder="pt-161"
+                    placeholder="pt-001"
                     className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-white"
                   />
                   <button
@@ -1585,7 +1702,7 @@ export default function AdminDashboard() {
 
         {activeNav === 'qr-grid' && (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 text-xs">
-            {slots.slice(0, 24).map((sl) => (
+            {sortedSlots.map((sl) => (
               <div key={sl.code} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 uppercase truncate">
                 {sl.code}
               </div>
@@ -1594,32 +1711,74 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'pdf-gen' && (
-          <div className="flex flex-wrap gap-2 text-xs">
-            <input
-              type="number"
-              value={pdfRange.start}
-              onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
-              className="w-24 rounded-lg border border-slate-700 bg-[#0E1726] px-2.5 py-2 text-white"
-            />
-            <input
-              type="number"
-              value={pdfRange.end}
-              onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
-              className="w-24 rounded-lg border border-slate-700 bg-[#0E1726] px-2.5 py-2 text-white"
-            />
-            <button
-              type="button"
-              onClick={handleExportRangePdf}
-              className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950"
-            >
-              Print
-            </button>
+          <div className="space-y-4 text-xs">
+            <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                value={pdfRange.start}
+                onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
+                className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
+              />
+              <input
+                type="number"
+                min={1}
+                value={pdfRange.end}
+                onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
+                className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
+              />
+              <button
+                type="button"
+                onClick={handleExportRangePdf}
+                className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+              >
+                Print Custom Range
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <h2 className="text-sm font-bold text-white">Generated Batches (Sequence Order)</h2>
+              {batchHistory.length === 0 ? (
+                <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-slate-400">
+                  Abhi koi batch history nahi hai. Batch generate karte hi yahan sequence mein aa jayega.
+                </div>
+              ) : (
+                batchHistory.map((b) => {
+                  const pad = Number(b.pad || batchForm.pad) || 3;
+                  const pfx = normalizePrefix(b.prefix || batchForm.prefix);
+                  return (
+                    <div
+                      key={`${pfx}-${b.start_num}-${b.end_num}-${b.id}`}
+                      className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-bold text-white tabular-nums">
+                          Batch #{b.id} · {pfx}
+                          {String(b.start_num).padStart(pad, '0')} → {pfx}
+                          {String(b.end_num).padStart(pad, '0')}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {b.city || 'Pune'} · {Number(b.end_num) - Number(b.start_num) + 1} slots
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleExportBatchPdf(b)}
+                        className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
+                      >
+                        Download / Print PDF
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         )}
 
         {activeNav === 'settings' && isOwnerAccess && (
           <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-xs break-words">
-            Orders: {orders.length} · Staff: {employees.length} · Requests: {requests.length} · Timezone: Asia/Kolkata
+            Orders: {orders.length} · Staff: {employees.length} · Requests: {requests.length} · Batches: {batchHistory.length} · Timezone: Asia/Kolkata
           </div>
         )}
       </div>
