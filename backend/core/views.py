@@ -1002,8 +1002,6 @@ def public_feedback_create(request):
     return Response({'id': obj.id, 'ok': True}, status=status.HTTP_201_CREATED)
 
 
-# --- Owner & Employee Endpoints ---
-
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def owner_shop_view(request):
@@ -1285,6 +1283,67 @@ def employee_shops_view(request):
     return Response([_serialize_shop_with_user(shop) for shop in qs])
 
 
+@api_view(['GET', 'PATCH'])
+@permission_classes([IsApprovedEmployeeOrAdmin])
+def employee_shop_urls_view(request, shop_id):
+    shop = get_object_or_404(Shop.objects.select_related('card_slot', 'owner', 'onboarded_by'), id=shop_id)
+    is_admin_user = bool(request.user.is_staff or request.user.is_superuser or _is_super_admin(request.user))
+    if not is_admin_user and shop.onboarded_by_id != request.user.id:
+        return Response({'detail': 'You can only manage shops onboarded by you.'}, status=status.HTTP_403_FORBIDDEN)
+
+    if request.method == 'GET':
+        return Response(_serialize_shop_with_user(shop))
+
+    data = request.data or {}
+    shop_fields = _shop_field_names()
+    link_fields = (
+        'website_url',
+        'whatsapp_number',
+        'upi_link',
+        'instagram_url',
+        'linkedin_url',
+        'youtube_url',
+        'facebook_url',
+        'x_url',
+        'maps_url',
+    )
+    updated_fields = []
+    for field in link_fields:
+        if field in data and field in shop_fields:
+            setattr(shop, field, (data.get(field) or '').strip())
+            updated_fields.append(field)
+
+    if 'google_review_url' in data and 'google_review_url' in shop_fields:
+        new_review_url = (data.get('google_review_url') or '').strip()
+        if new_review_url != (shop.google_review_url or '').strip():
+            role_obj = _get_active_role_obj(request.user)
+            can_own_review = bool(is_admin_user or getattr(role_obj, 'can_edit_own_review_url', False))
+            if not can_own_review:
+                return Response(
+                    {'detail': 'Google Review URL edit permission is not enabled for your account.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if shop.review_url_locked and not is_admin_user:
+                return Response(
+                    {'detail': 'Review URL is locked by Admin. Ask Admin to unlock or approve.'},
+                    status=status.HTTP_423_LOCKED,
+                )
+            shop.google_review_url = new_review_url
+            updated_fields.append('google_review_url')
+
+    if updated_fields:
+        shop.save(update_fields=updated_fields)
+        record_audit(
+            request.user,
+            'employee_shop_urls_updated',
+            'shop',
+            shop.id,
+            {'fields': updated_fields, 'card_code': shop.card_slot.code if shop.card_slot else ''},
+        )
+
+    return Response(_serialize_shop_with_user(shop))
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def employee_payouts_view(request):
@@ -1311,8 +1370,6 @@ def employee_request_slots_view(request):
     record_audit(request.user, 'slot_batch_requested', 'change_request', req_obj.id, {'quantity': quantity, 'city': city})
     return Response(ChangeRequestSerializer(req_obj).data, status=status.HTTP_201_CREATED)
 
-
-# --- Admin Endpoints ---
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])

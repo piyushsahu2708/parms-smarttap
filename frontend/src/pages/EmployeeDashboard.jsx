@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogOut, PlusCircle, QrCode, RefreshCw } from 'lucide-react';
+import { LogOut, Pencil, PlusCircle, QrCode, RefreshCw, Save, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 
@@ -39,6 +39,21 @@ const INITIAL_ONBOARD_FORM = {
   maps_url: '',
 };
 
+function buildUrlDraft(shop) {
+  return {
+    google_review_url: shop.google_review_url || '',
+    website_url: shop.website_url || '',
+    whatsapp_number: shop.whatsapp_number || '',
+    upi_link: shop.upi_link || '',
+    instagram_url: shop.instagram_url || '',
+    linkedin_url: shop.linkedin_url || '',
+    youtube_url: shop.youtube_url || '',
+    facebook_url: shop.facebook_url || '',
+    x_url: shop.x_url || '',
+    maps_url: shop.maps_url || '',
+  };
+}
+
 export default function EmployeeDashboard() {
   const navigate = useNavigate();
   const [slots, setSlots] = useState([]);
@@ -47,6 +62,10 @@ export default function EmployeeDashboard() {
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const [editingShopId, setEditingShopId] = useState(null);
+  const [urlDraft, setUrlDraft] = useState(buildUrlDraft({}));
+  const [savingShopId, setSavingShopId] = useState(null);
 
   const [form, setForm] = useState(INITIAL_ONBOARD_FORM);
   const [quotaReq, setQuotaReq] = useState({ quantity: 25, city: 'Pune', reason: '' });
@@ -90,6 +109,31 @@ export default function EmployeeDashboard() {
       setErrMsg(err?.response?.data?.detail || 'Onboarding failed.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openEditUrls = (shop) => {
+    setErrMsg('');
+    setMsg('');
+    setEditingShopId(shop.id);
+    setUrlDraft(buildUrlDraft(shop));
+  };
+
+  const handleSaveShopUrls = async (shopId) => {
+    setSavingShopId(shopId);
+    setErrMsg('');
+    setMsg('');
+    try {
+      const res = await api.patch(resolvePath(`/employee/shops/${shopId}/urls/`), urlDraft, {
+        headers: getAuthHeaders(),
+      });
+      setMyShops((prev) => prev.map((s) => (s.id === shopId ? res.data : s)));
+      setEditingShopId(null);
+      setMsg(`URLs updated for "${res.data.name}".`);
+    } catch (err) {
+      setErrMsg(err?.response?.data?.detail || 'URL update failed.');
+    } finally {
+      setSavingShopId(null);
     }
   };
 
@@ -379,17 +423,121 @@ export default function EmployeeDashboard() {
 
         <section className="space-y-2.5">
           <h2 className="text-sm font-bold text-white">My Onboarded Shops ({myShops.length})</h2>
-          {myShops.map((shop) => (
-            <div key={shop.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs flex items-center justify-between">
-              <div>
-                <p className="font-bold text-white">{shop.name}</p>
-                <p className="text-slate-400">Slot: {shop.card_code} · {shop.city}</p>
+          {myShops.map((shop) => {
+            const isEditing = editingShopId === shop.id;
+            return (
+              <div key={shop.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-white">{shop.name}</p>
+                    <p className="text-slate-400">
+                      Slot: {shop.card_code} · {shop.city}
+                      {shop.review_url_locked ? ' · Review Locked' : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => (isEditing ? setEditingShopId(null) : openEditUrls(shop))}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1 text-emerald-300 hover:border-emerald-500/50"
+                    >
+                      {isEditing ? <X className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
+                      {isEditing ? 'Cancel' : 'Edit URLs'}
+                    </button>
+                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-emerald-300">
+                      <QrCode className="h-3.5 w-3.5" /> {shop.status}
+                    </span>
+                  </div>
+                </div>
+
+                {isEditing && (
+                  <div className="rounded-xl border border-slate-800 bg-[#070D17] p-3 space-y-2.5">
+                    <input
+                      type="url"
+                      placeholder="Google Review URL (https://...)"
+                      value={urlDraft.google_review_url}
+                      onChange={(e) => setUrlDraft({ ...urlDraft, google_review_url: e.target.value })}
+                      className="w-full rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="url"
+                        placeholder="Website URL"
+                        value={urlDraft.website_url}
+                        onChange={(e) => setUrlDraft({ ...urlDraft, website_url: e.target.value })}
+                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="WhatsApp number"
+                        value={urlDraft.whatsapp_number}
+                        onChange={(e) => setUrlDraft({ ...urlDraft, whatsapp_number: e.target.value })}
+                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="UPI Link"
+                        value={urlDraft.upi_link}
+                        onChange={(e) => setUrlDraft({ ...urlDraft, upi_link: e.target.value })}
+                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="url"
+                        placeholder="Instagram URL"
+                        value={urlDraft.instagram_url}
+                        onChange={(e) => setUrlDraft({ ...urlDraft, instagram_url: e.target.value })}
+                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="url"
+                        placeholder="LinkedIn URL"
+                        value={urlDraft.linkedin_url}
+                        onChange={(e) => setUrlDraft({ ...urlDraft, linkedin_url: e.target.value })}
+                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="url"
+                        placeholder="YouTube URL"
+                        value={urlDraft.youtube_url}
+                        onChange={(e) => setUrlDraft({ ...urlDraft, youtube_url: e.target.value })}
+                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="url"
+                        placeholder="Facebook URL"
+                        value={urlDraft.facebook_url}
+                        onChange={(e) => setUrlDraft({ ...urlDraft, facebook_url: e.target.value })}
+                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="url"
+                        placeholder="X (Twitter) URL"
+                        value={urlDraft.x_url}
+                        onChange={(e) => setUrlDraft({ ...urlDraft, x_url: e.target.value })}
+                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      />
+                    </div>
+                    <input
+                      type="url"
+                      placeholder="Google Maps URL"
+                      value={urlDraft.maps_url}
+                      onChange={(e) => setUrlDraft({ ...urlDraft, maps_url: e.target.value })}
+                      className="w-full rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingShopId === shop.id}
+                      onClick={() => handleSaveShopUrls(shop.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 disabled:opacity-60"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {savingShopId === shop.id ? 'Saving...' : 'Save URLs'}
+                    </button>
+                  </div>
+                )}
               </div>
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-emerald-300">
-                <QrCode className="h-3.5 w-3.5" /> {shop.status}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </section>
       </div>
     </div>
