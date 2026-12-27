@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileDown,
+  Inbox,
   Layers,
   LayoutDashboard,
   Lock,
@@ -26,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import api from '../api';
+import api, { clearAuthStorage } from '../api';
 import DualQRCard from '../components/DualQRCard';
 
 function resolvePath(path) {
@@ -144,6 +145,7 @@ export default function AdminDashboard() {
   });
 
   const [requests, setRequests] = useState([]);
+  const [requestBusyId, setRequestBusyId] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [slotInputs, setSlotInputs] = useState({});
   const [loading, setLoading] = useState(true);
@@ -199,6 +201,11 @@ export default function AdminDashboard() {
     setStatusMsg('');
   };
 
+  const handleLogout = () => {
+    clearAuthStorage();
+    navigate('/login', { replace: true });
+  };
+
   const nextStartNumber = useMemo(() => {
     const prefix = normalizePrefix(batchForm.prefix);
     let maxNum = 0;
@@ -239,33 +246,61 @@ export default function AdminDashboard() {
     setLoading(true);
     clearBanners();
     const headers = getAuthHeaders();
-    try {
-      const [meRes, sumRes, shopsRes, pendingRes, slotsRes, empRes, reqRes, auditRes, rolesRes, ordersRes, expRes, invRes, payRes] =
-        await Promise.all([
-          api.get(resolvePath('/auth/me/'), { headers }).catch(() => ({ data: null })),
-          api.get(resolvePath(`/admin/dashboard/summary/?city=Pune&period=${encodeURIComponent(period)}`), { headers }).catch(() => ({ data: null })),
-          api.get(resolvePath('/admin/shops/'), { headers }),
-          api.get(resolvePath('/admin/shops/pending/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/slots/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/employees/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/requests/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/audit-logs/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/roles/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/orders/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/expenses/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/inventory/'), { headers }).catch(() => ({ data: [] })),
-          api.get(resolvePath('/admin/payouts/'), { headers }).catch(() => ({ data: [] })),
-        ]);
+    if (!headers.Authorization) {
+      handleLogout();
+      return;
+    }
 
+    try {
+      const meRes = await api.get(resolvePath('/auth/me/'), { headers });
       const meData = meRes.data || null;
       setMe(meData);
       if (meData?.role_version !== undefined && meData?.role_version !== null) {
         localStorage.setItem('parms_role_version', String(meData.role_version));
       }
-      if (sumRes.data) setSummary(sumRes.data);
 
-      const shopList = Array.isArray(shopsRes.data) ? shopsRes.data : [];
-      const pendingList = Array.isArray(pendingRes.data) ? pendingRes.data : [];
+      const safeGet = async (path, fallback) => {
+        try {
+          const r = await api.get(resolvePath(path), { headers });
+          return r.data;
+        } catch (e) {
+          if (e?.response?.status === 401) throw e;
+          return fallback;
+        }
+      };
+
+      const [
+        sumData,
+        shopsData,
+        pendingData,
+        slotsData,
+        empData,
+        reqData,
+        auditData,
+        rolesData,
+        ordersData,
+        expData,
+        invData,
+        payData,
+      ] = await Promise.all([
+        safeGet(`/admin/dashboard/summary/?city=Pune&period=${encodeURIComponent(period)}`, null),
+        safeGet('/admin/shops/', []),
+        safeGet('/admin/shops/pending/', []),
+        safeGet('/admin/slots/', []),
+        safeGet('/admin/employees/', []),
+        safeGet('/admin/requests/', []),
+        safeGet('/admin/audit-logs/', []),
+        safeGet('/admin/roles/', []),
+        safeGet('/admin/orders/', []),
+        safeGet('/admin/expenses/', []),
+        safeGet('/admin/inventory/', []),
+        safeGet('/admin/payouts/', []),
+      ]);
+
+      if (sumData) setSummary(sumData);
+
+      const shopList = Array.isArray(shopsData) ? shopsData : [];
+      const pendingList = Array.isArray(pendingData) ? pendingData : [];
       setShops(shopList);
       setPendingShops(pendingList);
 
@@ -278,20 +313,18 @@ export default function AdminDashboard() {
       pendingList.forEach((s) => { nextInputs[s.id] = s.card_code || ''; });
       setSlotInputs(nextInputs);
 
-      setSlots(Array.isArray(slotsRes.data) ? slotsRes.data : []);
-      setEmployees(Array.isArray(empRes.data) ? empRes.data : []);
-      setRoles(Array.isArray(rolesRes.data) ? rolesRes.data : []);
-      setRequests(Array.isArray(reqRes.data) ? reqRes.data : []);
-      setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
-      setOrders(Array.isArray(ordersRes.data) ? ordersRes.data : []);
-      setExpenses(Array.isArray(expRes.data) ? expRes.data : []);
-      setInventory(Array.isArray(invRes.data) ? invRes.data : []);
-      setPayouts(Array.isArray(payRes.data) ? payRes.data : []);
+      setSlots(Array.isArray(slotsData) ? slotsData : []);
+      setEmployees(Array.isArray(empData) ? empData : []);
+      setRoles(Array.isArray(rolesData) ? rolesData : []);
+      setRequests(Array.isArray(reqData) ? reqData : []);
+      setAuditLogs(Array.isArray(auditData) ? auditData : []);
+      setOrders(Array.isArray(ordersData) ? ordersData : []);
+      setExpenses(Array.isArray(expData) ? expData : []);
+      setInventory(Array.isArray(invData) ? invData : []);
+      setPayouts(Array.isArray(payData) ? payData : []);
     } catch (err) {
       if (err?.response?.status === 401) {
-        localStorage.clear();
-        sessionStorage.clear();
-        navigate('/login', { replace: true });
+        handleLogout();
         return;
       }
       setErrorMsg(extractApiError(err, 'Admin data load nahi ho paya'));
@@ -312,6 +345,10 @@ export default function AdminDashboard() {
   const canSettlePayouts = Boolean(isOwnerAccess || me?.permissions?.can_settle_payouts);
   const canExportCsv = Boolean(isOwnerAccess || me?.permissions?.can_export_csv);
 
+  const pendingRequestsCount = useMemo(
+    () => requests.filter((r) => r.status === 'pending').length,
+    [requests]
+  );
   const lowStockCount = useMemo(() => inventory.filter((i) => i.is_low_stock).length, [inventory]);
   const pendingPayoutsCount = payouts.filter((p) => p.status !== 'PAID').length;
 
@@ -326,6 +363,7 @@ export default function AdminDashboard() {
   const navItems = useMemo(() => {
     const items = [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, show: true },
+      { id: 'requests', label: 'Requests & Approvals', icon: Inbox, count: pendingRequestsCount, show: true },
       { id: 'shops', label: 'Shops & Directory', icon: Store, count: shops.length, show: true },
       { id: 'qr-grid', label: 'QR Grid & Stands', icon: QrCode, show: true },
       { id: 'pdf-gen', label: 'Range PDF Generator', icon: Printer, show: true },
@@ -336,13 +374,39 @@ export default function AdminDashboard() {
       { id: 'settings', label: 'System Settings', icon: Settings, show: isOwnerAccess },
     ];
     return items.filter((i) => i.show);
-  }, [shops.length, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
+  }, [pendingRequestsCount, shops.length, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
 
   useEffect(() => {
     if (navItems.length > 0 && !navItems.some((n) => n.id === activeNav)) {
       setActiveNav(navItems[0].id);
     }
   }, [navItems, activeNav]);
+
+  const handleReviewRequest = async (reqId, decision) => {
+    setRequestBusyId(reqId);
+    clearBanners();
+    try {
+      await api.post(
+        resolvePath(`/admin/requests/${reqId}/${decision}/`),
+        {},
+        { headers: getAuthHeaders() }
+      );
+      setStatusMsg(
+        decision === 'approve'
+          ? `Request #${reqId} approved — Google Review URL updated.`
+          : `Request #${reqId} rejected.`
+      );
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, 'Request review failed'));
+    } finally {
+      setRequestBusyId(null);
+    }
+  };
 
   const handlePeriodChange = async (nextPeriod) => {
     clearBanners();
@@ -526,12 +590,6 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleLogout = () => {
-    localStorage.clear();
-    sessionStorage.clear();
-    navigate('/login', { replace: true });
-  };
-
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
 
@@ -669,7 +727,13 @@ export default function AdminDashboard() {
                   <span className="truncate">{item.label}</span>
                 </span>
                 {typeof item.count === 'number' && (
-                  <span className="ml-2 shrink-0 rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 tabular-nums">
+                  <span
+                    className={`ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] tabular-nums ${
+                      item.id === 'requests' && item.count > 0
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
                     {item.count}
                   </span>
                 )}
@@ -699,25 +763,19 @@ export default function AdminDashboard() {
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#070D17] text-slate-100 flex">
-      {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
         {renderSidebarContent()}
       </aside>
 
-      {/* Mobile Slide-Over Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/70"
-            onClick={() => setMobileMenuOpen(false)}
-          />
+          <div className="fixed inset-0 bg-black/70" onClick={() => setMobileMenuOpen(false)} />
           <aside className="relative z-10 flex w-72 max-w-[82vw] flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
             {renderSidebarContent(() => setMobileMenuOpen(false))}
           </aside>
         </div>
       )}
 
-      {/* Main Content */}
       <div className="flex-1 min-w-0 p-3 sm:p-4 lg:p-6 space-y-4 sm:space-y-5">
         <header className="flex flex-col gap-3">
           <div className="flex items-start justify-between gap-2.5">
@@ -739,9 +797,17 @@ export default function AdminDashboard() {
                 </p>
               </div>
             </div>
+            {pendingRequestsCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveNav('requests')}
+                className="shrink-0 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+              >
+                {pendingRequestsCount} Pending Requests
+              </button>
+            )}
           </div>
 
-          {/* Action Toolbar: horizontal scroll on mobile, clean wrap on sm+ */}
           <div className="-mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto pb-1">
             <div className="flex w-max sm:w-auto sm:flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
               {canExportCsv &&
@@ -792,7 +858,6 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* KPI Cards */}
         <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-[11px] text-slate-400">Total Active Shops</div>
@@ -809,13 +874,11 @@ export default function AdminDashboard() {
             <div className="mt-1 text-[11px] text-slate-400">{kpis.dual_qrs} Dual QRs</div>
           </div>
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
-            <div className="text-[11px] text-slate-400">Low Stock Alerts</div>
-            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
-              {kpis.low_stock_items} Items
+            <div className="text-[11px] text-slate-400">Pending Requests</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-amber-300 tabular-nums">
+              {pendingRequestsCount}
             </div>
-            <div className="mt-1 text-[11px] text-amber-300">
-              {kpis.low_stock_items > 0 ? 'Reorder Needed' : 'All Stock Healthy'}
-            </div>
+            <div className="mt-1 text-[11px] text-slate-400">Review URL &amp; Slot Approvals</div>
           </div>
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-[11px] text-slate-400">Total Payouts Due</div>
@@ -825,6 +888,90 @@ export default function AdminDashboard() {
             <div className="mt-1 text-[11px] text-slate-400">Commission Ledger</div>
           </div>
         </section>
+
+        {activeNav === 'requests' && (
+          <section className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-white">Change Requests &amp; Approvals</h2>
+                <p className="text-[11px] text-slate-400">
+                  Approve karne par shop ka Google Review URL turant update ho jayega.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadAll(analyticsPeriod)}
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-1.5 text-emerald-300"
+              >
+                Reload
+              </button>
+            </div>
+
+            {requests.length === 0 ? (
+              <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-slate-400">
+                Abhi koi change request nahi aayi hai.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {requests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="rounded-xl border border-slate-800 bg-[#070D17] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white">
+                          #{req.id} · {req.request_type}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            req.status === 'pending'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : req.status === 'approved'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-rose-500/20 text-rose-300'
+                          }`}
+                        >
+                          {req.status}
+                        </span>
+                        {req.shop_name && (
+                          <span className="text-slate-400">Shop: {req.shop_name}</span>
+                        )}
+                      </div>
+                      <div className="text-slate-300 break-all">
+                        New URL: <span className="text-emerald-300">{req.requested_value}</span>
+                      </div>
+                      {req.reason && (
+                        <div className="text-[11px] text-slate-400">Reason: {req.reason}</div>
+                      )}
+                    </div>
+
+                    {req.status === 'pending' && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={requestBusyId === req.id}
+                          onClick={() => handleReviewRequest(req.id, 'approve')}
+                          className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={requestBusyId === req.id}
+                          onClick={() => handleReviewRequest(req.id, 'reject')}
+                          className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {activeNav === 'dashboard' && (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">

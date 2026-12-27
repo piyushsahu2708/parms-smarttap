@@ -19,6 +19,14 @@ api.interceptors.request.use((config) => {
 
 let refreshPromise = null;
 
+export function clearAuthStorage() {
+  localStorage.removeItem('parms_access_token');
+  localStorage.removeItem('parms_refresh_token');
+  localStorage.removeItem('parms_role');
+  localStorage.removeItem('parms_role_version');
+  sessionStorage.removeItem('parms_admin_verified_token');
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -28,7 +36,7 @@ api.interceptors.response.use(
       originalRequest?.url?.includes('/token/') ||
       originalRequest?.url?.includes('/token/refresh/');
 
-    if (status === 401 && !originalRequest?._retry && !isAuthUrl) {
+    if (status === 401 && originalRequest && !originalRequest._retry && !isAuthUrl) {
       const refreshToken = localStorage.getItem('parms_refresh_token');
       if (!refreshToken) {
         return Promise.reject(error);
@@ -51,14 +59,12 @@ api.interceptors.response.use(
         if (!newAccess) throw new Error('Refresh response missing access token');
 
         localStorage.setItem('parms_access_token', newAccess);
+        originalRequest.headers = originalRequest.headers || {};
         originalRequest.headers.Authorization = `Bearer ${newAccess}`;
         return api(originalRequest);
       } catch (refreshErr) {
         refreshPromise = null;
-        localStorage.removeItem('parms_access_token');
-        localStorage.removeItem('parms_refresh_token');
-        localStorage.removeItem('parms_role');
-        localStorage.removeItem('parms_role_version');
+        clearAuthStorage();
         return Promise.reject(refreshErr);
       }
     }
