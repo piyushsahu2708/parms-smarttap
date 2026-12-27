@@ -171,6 +171,8 @@ export default function AdminDashboard() {
   const [pendingShops, setPendingShops] = useState([]);
   const [slots, setSlots] = useState([]);
   const [batchHistory, setBatchHistory] = useState(() => sortBatchesSequential(loadStoredBatches()));
+  const [deletingBatchId, setDeletingBatchId] = useState(null);
+  const [deleteSlotsWithBatch, setDeleteSlotsWithBatch] = useState(false);
   const [employees, setEmployees] = useState([]);
   const [roles, setRoles] = useState([]);
   const [me, setMe] = useState(null);
@@ -337,7 +339,7 @@ export default function AdminDashboard() {
         safeGet('/admin/shops/', []),
         safeGet('/admin/shops/pending/', []),
         safeGet('/admin/slots/', []),
-        safeGet('/admin/slots/batches/', []),
+        safeGet('/admin/slots/batches/', null),
         safeGet('/admin/employees/', []),
         safeGet('/admin/requests/', []),
         safeGet('/admin/audit-logs/', []),
@@ -367,14 +369,13 @@ export default function AdminDashboard() {
       const orderedSlots = sortSlotsSequential(Array.isArray(slotsData) ? slotsData : []);
       setSlots(orderedSlots);
 
-      const dbBatches = Array.isArray(batchesData) ? batchesData : [];
-      const localBatches = loadStoredBatches();
-      const mergedBatches = sortBatchesSequential([
-        ...dbBatches,
-        ...localBatches.filter((lb) => !dbBatches.some((db) => Number(db.id) === Number(lb.id))),
-      ]);
-      setBatchHistory(mergedBatches);
-      saveStoredBatches(mergedBatches);
+      if (Array.isArray(batchesData)) {
+        const orderedDb = sortBatchesSequential(batchesData);
+        setBatchHistory(orderedDb);
+        saveStoredBatches(orderedDb);
+      } else {
+        setBatchHistory(sortBatchesSequential(loadStoredBatches()));
+      }
 
       setEmployees(Array.isArray(empData) ? empData : []);
       setRoles(Array.isArray(rolesData) ? rolesData : []);
@@ -443,6 +444,51 @@ export default function AdminDashboard() {
       setActiveNav(navItems[0].id);
     }
   }, [navItems, activeNav]);
+
+  const handleDeleteBatch = async (batch) => {
+    if (!batch?.id) return;
+    const label = `${normalizePrefix(batch.prefix)}${batch.start_num} → ${normalizePrefix(batch.prefix)}${batch.end_num}`;
+    const confirmText = deleteSlotsWithBatch
+      ? `Batch #${batch.id} (${label}) aur uske unclaimed dummy slots delete karein?`
+      : `Batch #${batch.id} (${label}) history se delete karein?`;
+    if (!window.confirm(confirmText)) return;
+
+    setDeletingBatchId(batch.id);
+    clearBanners();
+    try {
+      const query = deleteSlotsWithBatch ? '?delete_slots=true' : '?delete_slots=false';
+      const res = await api.delete(resolvePath(`/admin/slots/batches/${batch.id}/${query}`), {
+        headers: getAuthHeaders(),
+      });
+      const nextHistory = sortBatchesSequential(batchHistory.filter((b) => Number(b.id) !== Number(batch.id)));
+      setBatchHistory(nextHistory);
+      saveStoredBatches(nextHistory);
+      setStatusMsg(
+        deleteSlotsWithBatch
+          ? `Batch #${batch.id} deleted (${res?.data?.removed_slots ?? 0} unclaimed slots removed).`
+          : `Batch #${batch.id} deleted from history.`
+      );
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      const nextHistory = sortBatchesSequential(batchHistory.filter((b) => Number(b.id) !== Number(batch.id)));
+      setBatchHistory(nextHistory);
+      saveStoredBatches(nextHistory);
+      setErrorMsg(extractApiError(err, 'Server batch delete failed (local entry removed)'));
+    } finally {
+      setDeletingBatchId(null);
+    }
+  };
+
+  const handleClearLocalBatches = () => {
+    if (!window.confirm('Local browser batch cache clear karein?')) return;
+    setBatchHistory([]);
+    saveStoredBatches([]);
+    setStatusMsg('Local batch cache cleared.');
+  };
 
   const handleReviewRequest = async (reqId, decision) => {
     setRequestBusyId(reqId);
@@ -1712,28 +1758,51 @@ export default function AdminDashboard() {
 
         {activeNav === 'pdf-gen' && (
           <div className="space-y-4 text-xs">
-            <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center gap-2">
-              <input
-                type="number"
-                min={1}
-                value={pdfRange.start}
-                onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
-                className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
-              />
-              <input
-                type="number"
-                min={1}
-                value={pdfRange.end}
-                onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
-                className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
-              />
-              <button
-                type="button"
-                onClick={handleExportRangePdf}
-                className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950"
-              >
-                Print Custom Range
-              </button>
+            <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={pdfRange.start}
+                  onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
+                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={pdfRange.end}
+                  onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
+                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleExportRangePdf}
+                  className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+                >
+                  Print Custom Range
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={deleteSlotsWithBatch}
+                    onChange={(e) => setDeleteSlotsWithBatch(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-rose-400"
+                  />
+                  <span>Delete pe unclaimed dummy slots bhi hatao</span>
+                </label>
+                {batchHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearLocalBatches}
+                    className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-1.5 text-slate-300 hover:text-white"
+                  >
+                    Clear Cache
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -1761,13 +1830,24 @@ export default function AdminDashboard() {
                           {b.city || 'Pune'} · {Number(b.end_num) - Number(b.start_num) + 1} slots
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleExportBatchPdf(b)}
-                        className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
-                      >
-                        Download / Print PDF
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleExportBatchPdf(b)}
+                          className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          Download / Print PDF
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingBatchId === b.id}
+                          onClick={() => handleDeleteBatch(b)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {deletingBatchId === b.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                      </div>
                     </div>
                   );
                 })
