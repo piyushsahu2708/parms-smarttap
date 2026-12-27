@@ -53,6 +53,17 @@ function getAuthHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+function decodeJwtClaims(token) {
+  try {
+    const part = token?.split('.')[1];
+    if (!part) return null;
+    const norm = part.replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(norm));
+  } catch {
+    return null;
+  }
+}
+
 function parseSlotNumber(code, prefix) {
   if (!code || !prefix) return null;
   const cleanCode = String(code).trim().toLowerCase();
@@ -256,16 +267,6 @@ export default function AdminDashboard() {
 
   const sortedSlots = useMemo(() => sortSlotsSequential(slots), [slots]);
 
-  const nextStartNumber = useMemo(() => {
-    const prefix = normalizePrefix(batchForm.prefix);
-    let maxNum = 0;
-    for (const s of sortedSlots) {
-      const n = parseSlotNumber(s.code, prefix);
-      if (n !== null && n > maxNum) maxNum = n;
-    }
-    return maxNum + 1;
-  }, [sortedSlots, batchForm.prefix]);
-
   const syncNextRangeFromCount = (nextPrefix, nextCount, currentSlots = sortedSlots) => {
     const prefix = normalizePrefix(nextPrefix);
     let maxNum = 0;
@@ -296,15 +297,43 @@ export default function AdminDashboard() {
   const loadAll = async (period = analyticsPeriod) => {
     setLoading(true);
     clearBanners();
-    const headers = getAuthHeaders();
+    const rawToken =
+      localStorage.getItem('parms_access_token') ||
+      localStorage.getItem('access_token') ||
+      localStorage.getItem('access') ||
+      '';
+    const headers = rawToken ? { Authorization: `Bearer ${rawToken}` } : {};
     if (!headers.Authorization) {
       handleLogout();
       return;
     }
 
     try {
-      const meRes = await api.get(resolvePath('/auth/me/'), { headers });
-      const meData = meRes.data || null;
+      const jwtClaims = decodeJwtClaims(rawToken);
+      let meData = null;
+      let meFailed = false;
+      try {
+        const meRes = await api.get(resolvePath('/auth/me/'), { headers });
+        meData = meRes.data || null;
+      } catch (meErr) {
+        if (meErr?.response?.status === 401) throw meErr;
+        meFailed = true;
+        meData = {
+          username: jwtClaims?.username || 'Admin',
+          admin_role: jwtClaims?.admin_role || (jwtClaims?.is_superuser ? 'SUPER_ADMIN' : 'ADMIN'),
+          role_version: jwtClaims?.role_version || 1,
+          is_super_admin: Boolean(jwtClaims?.is_superuser),
+          is_superuser: Boolean(jwtClaims?.is_superuser),
+          permissions: {
+            can_view_finance: Boolean(jwtClaims?.is_superuser),
+            can_manage_expenses: Boolean(jwtClaims?.is_superuser),
+            can_delete_shops: Boolean(jwtClaims?.is_superuser),
+            can_settle_payouts: Boolean(jwtClaims?.is_superuser),
+            can_export_csv: Boolean(jwtClaims?.is_superuser),
+          },
+        };
+      }
+
       setMe(meData);
       if (meData?.role_version !== undefined && meData?.role_version !== null) {
         localStorage.setItem('parms_role_version', String(meData.role_version));
@@ -385,6 +414,10 @@ export default function AdminDashboard() {
       setExpenses(Array.isArray(expData) ? expData : []);
       setInventory(Array.isArray(invData) ? invData : []);
       setPayouts(Array.isArray(payData) ? payData : []);
+
+      if (meFailed && !sumData && shopList.length === 0 && orderedSlots.length === 0) {
+        setErrorMsg('Backend /auth/me/ temporarily unavailable (500). Using fallback session.');
+      }
     } catch (err) {
       if (err?.response?.status === 401) {
         handleLogout();
@@ -787,7 +820,7 @@ export default function AdminDashboard() {
       prefix: batch.prefix,
       pad: batch.pad || batchForm.pad,
       startNum: batch.start_num,
-      endNum: batch.end_num,
+      end_num: batch.end_num,
       labelPrefix: `Parms SmartTap Batch #${batch.id}`,
     });
   };
