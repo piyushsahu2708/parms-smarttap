@@ -77,13 +77,13 @@ class Shop(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     plan_tier = models.CharField(max_length=20, choices=PLAN_CHOICES, default='starter')
 
-    google_review_url = models.URLField(blank=True)
+    google_review_url = models.URLField(max_length=1000, blank=True)
     review_url_locked = models.BooleanField(default=False)
 
     whatsapp_number = models.CharField(max_length=20, blank=True)
-    instagram_url = models.URLField(blank=True)
-    facebook_url = models.URLField(blank=True)
-    maps_url = models.URLField(blank=True)
+    instagram_url = models.URLField(max_length=500, blank=True)
+    facebook_url = models.URLField(max_length=500, blank=True)
+    maps_url = models.URLField(max_length=1000, blank=True)
     upi_link = models.CharField(max_length=255, blank=True)
     offer_banner = models.CharField(max_length=200, blank=True)
 

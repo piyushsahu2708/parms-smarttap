@@ -1017,12 +1017,17 @@ def public_feedback_create(request):
         return Response({'detail': 'Shop not found.'}, status=status.HTTP_404_NOT_FOUND)
 
     rating = request.data.get('rating')
+    try:
+        rating_val = max(1, min(5, int(rating))) if rating is not None else 1
+    except (TypeError, ValueError):
+        rating_val = 1
+
     reason = (request.data.get('reason') or 'Other').strip()
     phone = (request.data.get('contact_phone') or '').strip()
 
     obj = PrivateFeedback.objects.create(
         shop=shop,
-        rating=int(rating) if rating is not None else 1,
+        rating=rating_val,
         reason=reason,
         message=message,
         contact_phone=phone,
@@ -1758,12 +1763,18 @@ def admin_request_review(request, req_id, decision):
     if decision not in ('approve', 'reject'):
         return Response({'detail': 'Invalid decision.'}, status=status.HTTP_400_BAD_REQUEST)
     now = timezone.now()
+    requested_val = (change_req.requested_value or '').strip()
+    if decision == 'approve' and change_req.request_type == 'review_url_change':
+        if not requested_val.startswith(('http://', 'https://')):
+            return Response({'detail': 'Invalid review URL.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(requested_val) > 1000:
+            return Response({'detail': 'Review URL is too long (max 1000 chars).'}, status=status.HTTP_400_BAD_REQUEST)
     with transaction.atomic():
         change_req.status = 'approved' if decision == 'approve' else 'rejected'
         change_req.reviewed_by = request.user
         change_req.reviewed_at = now
         if decision == 'approve' and change_req.request_type == 'review_url_change' and change_req.shop:
-            change_req.shop.google_review_url = change_req.requested_value.strip()
+            change_req.shop.google_review_url = requested_val
             change_req.shop.save(update_fields=['google_review_url'])
         change_req.save()
         record_audit(request.user, f'request_{decision}d', 'change_request', change_req.id, {'type': change_req.request_type})
