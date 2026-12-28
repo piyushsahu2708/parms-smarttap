@@ -1,0 +1,24 @@
+name: SmartTap Daily Followups
+
+on:
+  schedule:
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  run-followups:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch due 30-day followups
+        env:
+          API_BASE: https://parms-smarttap.onrender.com/api
+          AUTOMATION_KEY: ${{ secrets.AUTOMATION_API_KEY }}
+          WEBHOOK_URL: ${{ secrets.FOLLOWUP_WEBHOOK_URL }}
+        run: |
+          curl -fsSL -H "X-Automation-Key: $AUTOMATION_KEY" \
+            "$API_BASE/automation/followups/due/?days=30" -o /tmp/followups.json
+          cat /tmp/followups.json
+          if [ -n "$WEBHOOK_URL" ]; then
+            curl -fsSL -X POST -H "Content-Type: application/json" \
+              --data-binary @/tmp/followups.json "$WEBHOOK_URL"
+          fi
