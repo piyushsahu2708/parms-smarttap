@@ -214,3 +214,4 @@ BACKEND_PUBLIC_API_URL = os.environ.get(
 
 PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', '3600'))
 AUTOMATION_API_KEY = os.environ.get('AUTOMATION_API_KEY', 'change-this-automation-key')
+FEEDBACK_ALERT_WEBHOOK_URL = os.environ.get('FEEDBACK_ALERT_WEBHOOK_URL', '').strip()

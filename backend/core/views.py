@@ -552,6 +552,60 @@ def _deliver_otp_email(to_email: str, username: str, otp: str) -> bool:
         return ok_resend
 
 
+def _send_private_feedback_alert(shop, feedback_obj):
+    owner = _get_shop_owner(shop)
+    owner_email = (owner.email or '').strip() if owner else ''
+    payload = {
+        'event': 'private_feedback_created',
+        'feedback_id': feedback_obj.id,
+        'shop_id': shop.id,
+        'shop_name': shop.name,
+        'slot_code': shop.card_slot.code if shop.card_slot else '',
+        'rating': feedback_obj.rating,
+        'reason': feedback_obj.reason,
+        'message': feedback_obj.message,
+        'contact_phone': feedback_obj.contact_phone,
+        'owner_email': owner_email,
+    }
+
+    webhook_url = (getattr(settings, 'FEEDBACK_ALERT_WEBHOOK_URL', '') or '').strip()
+    if webhook_url:
+        try:
+            raw = json.dumps(payload).encode('utf-8')
+            headers = {'Content-Type': 'application/json'}
+            secret = (getattr(settings, 'AUTOMATION_API_KEY', '') or '').strip()
+            if secret:
+                headers['X-Automation-Key'] = secret
+            req = url_request.Request(webhook_url, data=raw, headers=headers, method='POST')
+            with url_request.urlopen(req, timeout=8):
+                pass
+        except Exception:
+            logger.exception('Feedback webhook alert failed for feedback_id=%s', feedback_obj.id)
+
+    if owner_email:
+        subject = f'⚠️ New {feedback_obj.rating}★ Feedback — {shop.name}'
+        body = (
+            f'Hi {shop.name} Team,\n\n'
+            f'A customer submitted private feedback:\n'
+            f'- Rating: {feedback_obj.rating}★\n'
+            f'- Reason: {feedback_obj.reason}\n'
+            f'- Message: {feedback_obj.message}\n'
+            f'- Contact: {feedback_obj.contact_phone or "Not shared"}\n\n'
+            f'Please check your SmartTap Owner Dashboard -> Analytics -> Feedback to resolve this quickly.\n'
+            f'— Parms SmartTap'
+        )
+        try:
+            send_mail(
+                subject=subject,
+                message=body,
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'),
+                recipient_list=[owner_email],
+                fail_silently=True,
+            )
+        except Exception:
+            _send_reset_email_via_resend(owner_email, subject, body)
+
+
 def _compute_commission(plan: ProductPlan, net_amount: Decimal) -> Decimal:
     if plan.commission_type == 'PCT':
         return (net_amount * (plan.commission_value or Decimal('0')) / Decimal('100')).quantize(Decimal('0.01'))
@@ -1062,6 +1116,7 @@ def public_feedback_create(request):
         message=message,
         contact_phone=phone,
     )
+    _send_private_feedback_alert(shop, obj)
     return Response({'id': obj.id, 'ok': True}, status=status.HTTP_201_CREATED)
 
 
