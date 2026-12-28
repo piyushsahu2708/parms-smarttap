@@ -57,7 +57,7 @@ class Shop(models.Model):
         ('other', 'Other'),
     ]
 
-    owner = models.OneToOneField(User, on_delete=models.CASCADE, related_name='shop')
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='shops')
     onboarded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -93,6 +93,13 @@ class Shop(models.Model):
 
     show_parms_branding = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['owner', 'id']),
+            models.Index(fields=['onboarded_by', '-created_at']),
+            models.Index(fields=['city', 'status']),
+        ]
 
     def __str__(self):
         return self.name

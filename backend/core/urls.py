@@ -21,6 +21,7 @@ urlpatterns = [
     path('public/review/<str:code>/', views.public_review_config, name='public_review_config'),
     path('public/events/', views.public_event_ingest, name='public_event_ingest'),
     path('public/feedback/', views.public_feedback_create, name='public_feedback_create'),
+    path('owner/shops/', views.owner_shops_view, name='owner_shops'),
     path('owner/shop/', views.owner_shop_view, name='owner_shop'),
     path('owner/shops/<str:code>/branding/', views.owner_shop_branding_view, name='owner_shop_branding'),
     path('owner/shops/<str:code>/feedback/', views.owner_feedback_list_view, name='owner_feedback_list'),

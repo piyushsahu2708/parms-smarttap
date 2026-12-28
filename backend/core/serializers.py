@@ -159,6 +159,9 @@ class QRScanEventSerializer(serializers.ModelSerializer):
 
 class ShopSerializer(serializers.ModelSerializer):
     card_code = serializers.CharField(source='card_slot.code', read_only=True, default='')
+    owner_username = serializers.CharField(source='owner.username', read_only=True, default='')
+    owner_email = serializers.EmailField(source='owner.email', read_only=True, default='')
+    onboarded_by_username = serializers.CharField(source='onboarded_by.username', read_only=True, default='')
 
     class Meta:
         model = Shop

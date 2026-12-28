@@ -333,25 +333,59 @@ def _set_shop_owner(kwargs, user):
         kwargs['user'] = user
 
 
-def _find_user_shop(user):
+def _find_user_shops(user):
     if not user or not getattr(user, 'is_authenticated', False):
-        return None
-    try:
-        direct = user.shop
-        if direct is not None:
-            return direct
-    except Shop.DoesNotExist:
-        pass
+        return []
     fields = _shop_field_names()
+    qs = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-id')
     if 'owner' in fields:
-        shop = Shop.objects.filter(owner=user).order_by('-id').first()
-        if shop is not None:
-            return shop
+        return list(qs.filter(owner=user))
     if 'user' in fields:
-        shop = Shop.objects.filter(user=user).order_by('-id').first()
-        if shop is not None:
-            return shop
-    return None
+        return list(qs.filter(user=user))
+    return []
+
+
+def _find_user_shop(user, shop_id=None):
+    shops = _find_user_shops(user)
+    if not shops:
+        return None
+    if shop_id is not None and str(shop_id).strip() != '':
+        try:
+            sid = int(shop_id)
+            return next((s for s in shops if s.id == sid), None)
+        except (TypeError, ValueError):
+            return None
+    active = next((s for s in shops if not _is_dummy_slot_shop(s, _get_shop_owner(s))), None)
+    return active or shops[0]
+
+
+def _resolve_owner_shop(request, code=None):
+    raw_shop_id = (
+        request.query_params.get('shop_id')
+        or request.headers.get('X-Shop-Id')
+        or (request.data.get('shop_id') if isinstance(request.data, dict) else None)
+    )
+    if raw_shop_id is not None and str(raw_shop_id).strip() != '':
+        shop = _find_user_shop(request.user, shop_id=raw_shop_id)
+        if not shop:
+            exists_elsewhere = Shop.objects.filter(id=raw_shop_id).exists() if str(raw_shop_id).isdigit() else False
+            if exists_elsewhere and not request.user.is_staff:
+                return None, Response({'detail': 'You do not own this shop.'}, status=status.HTTP_403_FORBIDDEN)
+            return None, Response({'detail': 'Shop not found for this account.'}, status=status.HTTP_404_NOT_FOUND)
+        if code and shop.card_slot and shop.card_slot.code.lower() != code.strip().lower() and not request.user.is_staff:
+            return None, Response({'detail': 'Slot mismatch for selected shop.'}, status=status.HTTP_403_FORBIDDEN)
+        return shop, None
+
+    if code:
+        shops = _find_user_shops(request.user)
+        matched = next((s for s in shops if s.card_slot and s.card_slot.code.lower() == code.strip().lower()), None)
+        if matched:
+            return matched, None
+
+    shop = _find_user_shop(request.user)
+    if not shop:
+        return None, Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+    return shop, None
 
 
 def _is_dummy_slot_shop(shop, owner):
@@ -634,6 +668,7 @@ def auth_me_view(request):
     except Exception:
         logger.exception('auth_me_view role read fallback')
 
+    shops = _find_user_shops(request.user)
     shop = _find_user_shop(request.user)
     role_version = getattr(role_obj, 'role_version', 1) if role_obj else 1
     return Response({
@@ -656,6 +691,7 @@ def auth_me_view(request):
         },
         'approval_status': profile.approval_status,
         'shop_id': shop.id if shop else None,
+        'shop_ids': [s.id for s in shops],
     })
 
 
@@ -831,31 +867,31 @@ def public_hub(request, code):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def claim_slot_view(request, code):
-    slot = get_object_or_404(CardSlot, code__iexact=code)
-    shop = _get_slot_shop(slot)
-    owner = _get_shop_owner(shop) if shop else None
-    if shop and not _is_dummy_slot_shop(shop, owner):
-        return Response({'detail': 'This slot is already claimed. Please sign in.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    data = request.data
-    shop_name = (data.get('shop_name') or '').strip()
-    username = (data.get('username') or '').strip()
-    email = _normalize_email(data.get('email'))
-    password = data.get('password') or ''
-    phone = (data.get('phone') or '').strip()
-    city = (data.get('city') or 'Pune').strip()
-    category = (data.get('business_category') or data.get('category') or 'other').strip()
-    google_review_url = (data.get('google_review_url') or '').strip()
-    whatsapp_number = (data.get('whatsapp_number') or '').strip()
-
-    if not shop_name or not username or not email or len(password) < 6:
-        return Response({'detail': 'shop_name, username, valid email, and password (min 6 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(username__iexact=username).exists():
-        return Response({'detail': 'Username already taken.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(email__iexact=email).exists():
-        return Response({'detail': 'Email already linked to an account.'}, status=status.HTTP_400_BAD_REQUEST)
-
     with transaction.atomic():
+        slot = get_object_or_404(CardSlot.objects.select_for_update(), code__iexact=code)
+        shop = _get_slot_shop(slot)
+        owner = _get_shop_owner(shop) if shop else None
+        if slot.is_assigned or (shop and not _is_dummy_slot_shop(shop, owner)):
+            return Response({'detail': 'This slot is already claimed. Please sign in.'}, status=status.HTTP_409_CONFLICT)
+
+        data = request.data
+        shop_name = (data.get('shop_name') or '').strip()
+        username = (data.get('username') or '').strip()
+        email = _normalize_email(data.get('email'))
+        password = data.get('password') or ''
+        phone = (data.get('phone') or '').strip()
+        city = (data.get('city') or 'Pune').strip()
+        category = (data.get('business_category') or data.get('category') or 'other').strip()
+        google_review_url = (data.get('google_review_url') or '').strip()
+        whatsapp_number = (data.get('whatsapp_number') or '').strip()
+
+        if not shop_name or not username or not email or len(password) < 6:
+            return Response({'detail': 'shop_name, username, valid email, and password (min 6 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if User.objects.filter(username__iexact=username).exists():
+            return Response({'detail': 'Username already taken.'}, status=status.HTTP_400_BAD_REQUEST)
+        if User.objects.filter(email__iexact=email).exists():
+            return Response({'detail': 'Email already linked to an account.'}, status=status.HTTP_400_BAD_REQUEST)
+
         old_owner = owner if (owner and owner.username.startswith('slot_') and not owner.is_staff) else None
         new_owner = User.objects.create_user(username=username, email=email, password=password, is_active=True)
         if not shop:
@@ -1002,12 +1038,21 @@ def public_feedback_create(request):
     return Response({'id': obj.id, 'ok': True}, status=status.HTTP_201_CREATED)
 
 
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def owner_shops_view(request):
+    shops = _find_user_shops(request.user)
+    claimed = [s for s in shops if not _is_dummy_slot_shop(s, _get_shop_owner(s))]
+    target_list = claimed or shops
+    return Response([_serialize_shop_with_user(s, fallback_user=request.user) for s in target_list])
+
+
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def owner_shop_view(request):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+    shop, err_resp = _resolve_owner_shop(request)
+    if err_resp:
+        return err_resp
     if request.method == 'GET':
         return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
 
@@ -1043,11 +1088,9 @@ def owner_shop_view(request):
 @api_view(['PATCH'])
 @permission_classes([IsAuthenticated])
 def owner_shop_branding_view(request, code):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-    if shop.card_slot and shop.card_slot.code.lower() != (code or '').strip().lower() and not request.user.is_staff:
-        return Response({'detail': 'Slot mismatch.'}, status=status.HTTP_403_FORBIDDEN)
+    shop, err_resp = _resolve_owner_shop(request, code=code)
+    if err_resp:
+        return err_resp
 
     data = request.data or {}
     branding_data = data.get('branding') if isinstance(data.get('branding'), dict) else {}
@@ -1082,11 +1125,9 @@ def owner_shop_branding_view(request, code):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def owner_feedback_list_view(request, code):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
-    if shop.card_slot and shop.card_slot.code.lower() != (code or '').strip().lower() and not request.user.is_staff:
-        return Response({'detail': 'Slot mismatch.'}, status=status.HTTP_403_FORBIDDEN)
+    shop, err_resp = _resolve_owner_shop(request, code=code)
+    if err_resp:
+        return err_resp
 
     qs = PrivateFeedback.objects.filter(shop=shop).order_by('is_resolved', '-created_at')[:100]
     return Response([
@@ -1106,11 +1147,10 @@ def owner_feedback_list_view(request, code):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def owner_feedback_resolve_view(request, feedback_id):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+    fb = get_object_or_404(PrivateFeedback.objects.select_related('shop'), id=feedback_id)
+    if fb.shop.owner_id != request.user.id and not request.user.is_staff:
+        return Response({'detail': 'You do not own this shop.'}, status=status.HTTP_403_FORBIDDEN)
 
-    fb = get_object_or_404(PrivateFeedback, id=feedback_id, shop=shop)
     fb.is_resolved = bool(request.data.get('is_resolved')) if 'is_resolved' in request.data else not fb.is_resolved
     fb.save(update_fields=['is_resolved'])
     record_audit(request.user, 'private_feedback_resolved', 'private_feedback', fb.id, {'is_resolved': fb.is_resolved})
@@ -1120,9 +1160,9 @@ def owner_feedback_resolve_view(request, feedback_id):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def owner_followups_due_view(request, code):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+    shop, err_resp = _resolve_owner_shop(request, code=code)
+    if err_resp:
+        return err_resp
 
     cutoff = timezone.now() - timedelta(days=30)
     qs = CustomerContact.objects.filter(
@@ -1147,11 +1187,10 @@ def owner_followups_due_view(request, code):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def owner_followup_mark_sent(request, contact_id):
-    shop = _find_user_shop(request.user)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+    contact = get_object_or_404(CustomerContact.objects.select_related('shop'), id=contact_id)
+    if contact.shop.owner_id != request.user.id and not request.user.is_staff:
+        return Response({'detail': 'You do not own this shop.'}, status=status.HTTP_403_FORBIDDEN)
 
-    contact = get_object_or_404(CustomerContact, id=contact_id, shop=shop)
     contact.followup_status = 'sent'
     contact.last_followup_at = timezone.now()
     contact.save(update_fields=['followup_status', 'last_followup_at'])
@@ -1161,12 +1200,16 @@ def owner_followup_mark_sent(request, contact_id):
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated])
 def owner_requests_view(request):
-    shop = _find_user_shop(request.user)
     if request.method == 'GET':
-        qs = ChangeRequest.objects.filter(requested_by=request.user).order_by('-created_at')
-        return Response(ChangeRequestSerializer(qs, many=True).data)
-    if not shop:
-        return Response({'detail': 'No shop linked to this account.'}, status=status.HTTP_404_NOT_FOUND)
+        qs = ChangeRequest.objects.select_related('shop').filter(requested_by=request.user)
+        raw_shop_id = request.query_params.get('shop_id') or request.headers.get('X-Shop-Id')
+        if raw_shop_id and str(raw_shop_id).isdigit():
+            qs = qs.filter(shop_id=int(raw_shop_id))
+        return Response(ChangeRequestSerializer(qs.order_by('-created_at'), many=True).data)
+
+    shop, err_resp = _resolve_owner_shop(request)
+    if err_resp:
+        return err_resp
 
     new_url = (request.data.get('requested_value') or request.data.get('google_review_url') or '').strip()
     reason = (request.data.get('reason') or '').strip()
@@ -1192,59 +1235,92 @@ def owner_requests_view(request):
 @permission_classes([IsApprovedEmployeeOrAdmin])
 def employee_available_slots(request):
     city = (request.query_params.get('city') or '').strip()
-    qs = Shop.objects.select_related('card_slot', 'owner').filter(
-        card_slot__isnull=False,
-        card_slot__is_assigned=False,
-        owner__username__startswith='slot_',
-    )
+    qs = CardSlot.objects.select_related('shop', 'shop__owner').filter(is_assigned=False)
     if city:
-        qs = qs.filter(city__iexact=city)
-    return Response([
-        {'slot_id': s.card_slot.id, 'code': s.card_slot.code, 'city': s.city, 'plan_tier': s.plan_tier}
-        for s in qs.order_by('card_slot__code')[:150]
-    ])
+        qs = qs.filter(shop__city__iexact=city)
+    result = []
+    for slot in qs.order_by('code')[:150]:
+        shop = _get_slot_shop(slot)
+        owner = _get_shop_owner(shop) if shop else None
+        if shop and not _is_dummy_slot_shop(shop, owner):
+            continue
+        result.append({
+            'slot_id': slot.id,
+            'code': slot.code,
+            'city': shop.city if shop else (city or 'Pune'),
+            'plan_tier': shop.plan_tier if shop else 'starter',
+        })
+    return Response(result)
 
 
 @api_view(['POST'])
 @permission_classes([IsApprovedEmployeeOrAdmin])
 def employee_onboard_shop(request):
-    card_code = (request.data.get('card_code') or '').strip().lower()
-    shop_name = (request.data.get('shop_name') or '').strip()
-    owner_username = (request.data.get('owner_username') or '').strip()
-    owner_email = _normalize_email(request.data.get('owner_email'))
-    owner_password = request.data.get('owner_password') or ''
-    phone = (request.data.get('phone') or '').strip()
-    city = (request.data.get('city') or 'Pune').strip()
-    category = (request.data.get('business_category') or 'other').strip()
-    google_review_url = (request.data.get('google_review_url') or '').strip()
-    whatsapp_number = (request.data.get('whatsapp_number') or '').strip()
-    website_url = (request.data.get('website_url') or '').strip()
-    instagram_url = (request.data.get('instagram_url') or '').strip()
-    linkedin_url = (request.data.get('linkedin_url') or '').strip()
-    youtube_url = (request.data.get('youtube_url') or '').strip()
-    facebook_url = (request.data.get('facebook_url') or '').strip()
-    x_url = (request.data.get('x_url') or request.data.get('twitter_url') or '').strip()
-    maps_url = (request.data.get('maps_url') or '').strip()
-    upi_link = (request.data.get('upi_link') or '').strip()
+    data = request.data or {}
+    card_code = (data.get('card_code') or '').strip().lower()
+    shop_name = (data.get('shop_name') or '').strip()
+    owner_mode = (data.get('owner_mode') or 'new').strip().lower()
+    owner_username = (data.get('owner_username') or '').strip()
+    owner_email = _normalize_email(data.get('owner_email'))
+    owner_password = data.get('owner_password') or ''
+    phone = (data.get('phone') or '').strip()
+    city = (data.get('city') or 'Pune').strip()
+    category = (data.get('business_category') or 'other').strip()
+    google_review_url = (data.get('google_review_url') or '').strip()
+    whatsapp_number = (data.get('whatsapp_number') or '').strip()
+    website_url = (data.get('website_url') or '').strip()
+    instagram_url = (data.get('instagram_url') or '').strip()
+    linkedin_url = (data.get('linkedin_url') or '').strip()
+    youtube_url = (data.get('youtube_url') or '').strip()
+    facebook_url = (data.get('facebook_url') or '').strip()
+    x_url = (data.get('x_url') or data.get('twitter_url') or '').strip()
+    maps_url = (data.get('maps_url') or '').strip()
+    upi_link = (data.get('upi_link') or '').strip()
 
-    if not card_code or not shop_name or not owner_username or not owner_email or len(owner_password) < 6:
-        return Response({'detail': 'Required fields missing.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(username__iexact=owner_username).exists():
-        return Response({'detail': 'Owner username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(email__iexact=owner_email).exists():
-        return Response({'detail': 'Owner email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+    if not card_code or not shop_name:
+        return Response({'detail': 'card_code and shop_name are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    slot = get_object_or_404(CardSlot, code__iexact=card_code)
-    shop = _get_slot_shop(slot)
-    if not shop or slot.is_assigned:
-        return Response({'detail': f'Slot {card_code} is not available.'}, status=status.HTTP_400_BAD_REQUEST)
+    existing_owner = None
+    if owner_mode == 'existing':
+        if owner_email:
+            existing_owner = User.objects.filter(email__iexact=owner_email, is_active=True).first()
+        if not existing_owner and owner_username:
+            existing_owner = User.objects.filter(username__iexact=owner_username, is_active=True).first()
+        if not existing_owner:
+            return Response({'detail': 'Existing owner not found for given email/username.'}, status=status.HTTP_404_NOT_FOUND)
+    else:
+        if not owner_username or not owner_email or len(owner_password) < 6:
+            return Response({'detail': 'Required fields missing.'}, status=status.HTTP_400_BAD_REQUEST)
+        if User.objects.filter(username__iexact=owner_username).exists():
+            return Response({'detail': 'Owner username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+        if User.objects.filter(email__iexact=owner_email).exists():
+            return Response({'detail': 'Owner email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
 
     with transaction.atomic():
-        old_owner = shop.owner if (shop.owner and shop.owner.username.startswith('slot_') and not shop.owner.is_staff) else None
-        owner = User.objects.create_user(username=owner_username, email=owner_email, password=owner_password, is_active=True)
-        UserProfile.objects.update_or_create(user=owner, defaults={'role': 'owner', 'approval_status': 'approved', 'phone': phone, 'city': city})
+        slot = CardSlot.objects.select_for_update().filter(code__iexact=card_code).first()
+        if not slot:
+            return Response({'detail': f'Slot {card_code} does not exist.'}, status=status.HTTP_404_NOT_FOUND)
+        slot_shop = _get_slot_shop(slot)
+        slot_owner = _get_shop_owner(slot_shop) if slot_shop else None
+        if slot.is_assigned or (slot_shop and not _is_dummy_slot_shop(slot_shop, slot_owner)):
+            return Response({'detail': f'Slot {card_code} is already assigned. Refresh slots.'}, status=status.HTTP_409_CONFLICT)
+
+        old_dummy_owner = slot_owner if (slot_owner and slot_owner.username.startswith('slot_') and not slot_owner.is_staff) else None
+        if owner_mode == 'existing':
+            owner = existing_owner
+        else:
+            owner = User.objects.create_user(username=owner_username, email=owner_email, password=owner_password, is_active=True)
+            UserProfile.objects.update_or_create(user=owner, defaults={'role': 'owner', 'approval_status': 'approved', 'phone': phone, 'city': city})
+
+        shop_fields = _shop_field_names()
+        if slot_shop and _is_dummy_slot_shop(slot_shop, slot_owner):
+            shop = slot_shop
+        else:
+            shop = Shop(card_slot=slot)
+
         shop.owner = owner
         shop.onboarded_by = request.user
+        shop.card_slot = slot
         shop.name = shop_name
         shop.phone = phone
         shop.city = city
@@ -1255,7 +1331,6 @@ def employee_onboard_shop(request):
         shop.facebook_url = facebook_url
         shop.maps_url = maps_url
         shop.upi_link = upi_link
-        shop_fields = _shop_field_names()
         for field_name, val in (
             ('website_url', website_url),
             ('linkedin_url', linkedin_url),
@@ -1267,11 +1342,18 @@ def employee_onboard_shop(request):
         shop.status = 'active'
         shop.review_url_locked = True
         shop.save()
-        if old_owner:
-            old_owner.delete()
+
+        if old_dummy_owner and old_dummy_owner.id != owner.id:
+            old_dummy_owner.delete()
         slot.is_assigned = True
         slot.save(update_fields=['is_assigned'])
-        record_audit(request.user, 'employee_onboarded_shop', 'shop', shop.id, {'card_code': slot.code, 'owner': owner.username})
+        record_audit(
+            request.user,
+            'employee_onboarded_shop',
+            'shop',
+            shop.id,
+            {'card_code': slot.code, 'owner': owner.username, 'owner_mode': owner_mode},
+        )
 
     return Response(_serialize_shop_with_user(shop), status=status.HTTP_201_CREATED)
 
@@ -1721,7 +1803,8 @@ def admin_delete_shop(request, shop_id):
         plan_tier = shop.plan_tier or 'starter'
         shop.delete()
         if delete_owner and owner and not owner.is_staff and not owner.is_superuser:
-            owner.delete()
+            if not Shop.objects.filter(owner=owner).exists():
+                owner.delete()
         if slot:
             _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
         record_audit(request.user, 'shop_deleted', 'shop', shop_id, {'name': shop_name, 'slot_code': slot_code, 'slot_reset': True})
@@ -2025,7 +2108,7 @@ def admin_record_payment_view(request, order_id):
     try:
         with transaction.atomic():
             order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
-            PaymentTransaction.objects.create(order=order, amount=amount, method=(request.data.get('method') or 'UPI').upper(), reference_no=(request.data.get('reference_no') or '').strip() or None, recorded_by=request.user)
+            PaymentTransaction.objects.create(order=order, amount=amount, method=(request.data.get('method') or 'UPI').upper(), reference_no=(data.get('reference_no') if (data := request.data) else '').strip() or None, recorded_by=request.user)
             order.paid_amount = (order.paid_amount or Decimal('0')) + amount
             _recalc_order_status(order)
             if order.payment_status == SalesOrder.PaymentStatus.PAID:
