@@ -150,7 +150,7 @@ export default function Login() {
             </p>
             <Link
               to="/register/owner"
-              className="flex w-full items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+              className="flex w-full items-center justify-center rounded-xl border border-primary/40 bg-primary/10 py-2.5 text-xs font-semibold text-primary hover:bg-primary/20 transition"
             >
               Business Owner Account
             </Link>

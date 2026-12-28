@@ -152,7 +152,7 @@ function EmployeeRoute({ children }) {
 
   if (state === 'checking') {
     return (
-      <div className="min-h-screen bg-background p-6 text-xs tracking-[0.2em] text-emerald-300">
+      <div className="min-h-screen bg-background p-6 text-xs tracking-[0.2em] text-primary">
         VERIFYING EMPLOYEE ACCESS...
       </div>
     );

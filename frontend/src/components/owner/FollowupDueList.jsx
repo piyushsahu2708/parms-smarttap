@@ -122,7 +122,7 @@ export default function FollowupDueList({ shop }) {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <Button asChild size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-foreground">
+                <Button asChild size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground">
                   <a
                     href={buildWaLink(c)}
                     target="_blank"

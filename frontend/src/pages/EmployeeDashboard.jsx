@@ -3,6 +3,7 @@ import { LogOut, Pencil, PlusCircle, QrCode, RefreshCw, Save, X } from 'lucide-r
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import api from '../api';
+import ParmsLogoMark from '../components/ParmsLogoMark';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -215,23 +216,28 @@ export default function EmployeeDashboard() {
   return (
     <div className="min-h-screen bg-background text-foreground px-4 py-6">
       <div className="mx-auto max-w-2xl space-y-5">
-        <header className="flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-emerald-300">Parms Sales Field Console</p>
-            <h1 className="text-xl font-bold text-foreground">Employee Onboarding</h1>
+        <header className="sticky top-3 z-30 flex items-center justify-between gap-3 rounded-xl border border-border bg-card/90 px-4 py-3 backdrop-blur-md shadow-lg shadow-black/25">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ParmsLogoMark className="h-9 w-9 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold tracking-[0.14em] text-primary uppercase">Sales Field Console</p>
+              <h1 className="truncate text-base font-bold text-foreground leading-tight">Employee Onboarding</h1>
+            </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <button
               type="button"
               onClick={() => loadData()}
-              className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-xs"
+              aria-label="Refresh"
+              className="inline-flex items-center gap-1 rounded-xl border border-border bg-secondary px-3 py-2 text-xs text-foreground hover:border-primary/40 transition"
             >
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+              <RefreshCw className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Refresh</span>
             </button>
             <button
               type="button"
               onClick={logout}
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+              aria-label="Logout"
+              className="inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive hover:bg-destructive/20 transition"
             >
               <LogOut className="h-3.5 w-3.5" /> Logout
             </button>
@@ -239,7 +245,7 @@ export default function EmployeeDashboard() {
         </header>
 
         {errMsg && <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 p-3 text-xs text-rose-200">{errMsg}</div>}
-        {msg && <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-3 text-xs text-emerald-200">{msg}</div>}
+        {msg && <div className="rounded-xl border border-success/40 bg-success/10 p-3 text-xs text-success">{msg}</div>}
 
         <section className="grid grid-cols-3 gap-2.5 text-xs">
           <div className="rounded-xl border border-border bg-card p-3">
@@ -248,7 +254,7 @@ export default function EmployeeDashboard() {
           </div>
           <div className="rounded-xl border border-border bg-card p-3">
             <div className="text-muted-foreground">Paid</div>
-            <div className="mt-1 text-base font-extrabold text-emerald-300 tabular-nums">{formatInr(paidTotal)}</div>
+            <div className="mt-1 text-base font-extrabold text-primary tabular-nums">{formatInr(paidTotal)}</div>
           </div>
           <div className="rounded-xl border border-border bg-card p-3">
             <div className="text-muted-foreground">Pending / Due</div>
@@ -259,7 +265,7 @@ export default function EmployeeDashboard() {
         <form onSubmit={handleOnboard} className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm shadow-black/20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-              <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot &amp; Initial Links
+              <PlusCircle className="h-4 w-4 text-primary" /> Bind Pre-Created Slot &amp; Initial Links
             </h2>
             <Tabs
               value={form.owner_mode}
@@ -277,7 +283,7 @@ export default function EmployeeDashboard() {
           </div>
 
           {isExistingOwner && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">
+            <div className="rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-xs text-success">
               Same owner ke multiple businesses (Hospital, Cloth Store, Restaurant) ke liye existing email/username daalein — naya slot aur dual QR bind hoga.
             </div>
           )}
@@ -471,7 +477,7 @@ export default function EmployeeDashboard() {
             <button
               type="submit"
               disabled={busy}
-              className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-xs font-semibold text-emerald-200"
+              className="rounded-xl border border-primary/40 bg-primary/15 text-xs font-semibold text-gold-soft"
             >
               Request Slots
             </button>
@@ -496,7 +502,7 @@ export default function EmployeeDashboard() {
                     {p.utr_ref ? ` · UTR: ${p.utr_ref}` : ''}
                   </p>
                 </div>
-                <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
+                <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary">
                   {p.status}
                 </Badge>
               </div>
@@ -522,12 +528,12 @@ export default function EmployeeDashboard() {
                     <button
                       type="button"
                       onClick={() => (isEditing ? setEditingShopId(null) : openEditUrls(shop))}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-emerald-300 hover:border-emerald-500/50"
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-primary hover:border-primary/50"
                     >
                       {isEditing ? <X className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
                       {isEditing ? 'Cancel' : 'Edit URLs'}
                     </button>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-emerald-300">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-primary">
                       <QrCode className="h-3.5 w-3.5" /> {shop.status}
                     </span>
                   </div>

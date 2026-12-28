@@ -34,8 +34,8 @@ export default function DualQRCard({
     {
       key: 'review',
       badge: 'QR 1 · Direct Google Review',
-      badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
-      btnClass: 'bg-emerald-500 text-primary-foreground hover:bg-emerald-400',
+      badgeClass: 'bg-primary/15 text-primary border-primary/35',
+      btnClass: 'bg-primary text-primary-foreground hover:bg-primary',
       url: safeReviewUrl,
       src: reviewQrSrc,
       fileName: `parms-${code}-review-qr.png`,
@@ -57,7 +57,7 @@ export default function DualQRCard({
         <div className="min-w-0">
           <div className="text-sm font-bold text-foreground truncate">Dual-QR Print Kit</div>
           <div className="text-xs text-muted-foreground truncate">
-            {shopName} · Slot <span className="text-emerald-300 font-semibold">{code}</span>
+            {shopName} · Slot <span className="text-primary font-semibold">{code}</span>
           </div>
         </div>
       </div>
@@ -96,7 +96,7 @@ export default function DualQRCard({
               >
                 {copied === item.key ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied
+                    <Check className="h-3.5 w-3.5 text-primary" /> Copied
                   </>
                 ) : (
                   <>

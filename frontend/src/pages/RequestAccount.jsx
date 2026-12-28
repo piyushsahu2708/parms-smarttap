@@ -64,7 +64,7 @@ export default function RequestAccount() {
       >
         <h1 className="text-xl font-bold text-foreground">Request Shop Account</h1>
         {error && <p className="text-sm text-rose-400 break-words">{error}</p>}
-        {success && <p className="text-sm text-emerald-400">{success}</p>}
+        {success && <p className="text-sm text-success">{success}</p>}
 
         <input
           name="shop_name"
@@ -131,14 +131,14 @@ export default function RequestAccount() {
 
         <button
           disabled={submitting}
-          className="w-full rounded-xl bg-emerald-500 py-2.5 font-semibold text-primary-foreground disabled:opacity-60"
+          className="w-full rounded-xl bg-primary py-2.5 font-semibold text-primary-foreground disabled:opacity-60"
         >
           {submitting ? 'Submitting...' : 'Submit for Approval'}
         </button>
 
         <p className="text-center text-xs text-muted-foreground">
           Already approved?{' '}
-          <Link to="/login" className="text-emerald-400 underline">
+          <Link to="/login" className="text-primary underline">
             Login
           </Link>
         </p>

@@ -1114,7 +1114,7 @@ export default function AdminDashboard() {
               setSelectedShopId(s.id);
               setSelectedQrShop(s);
             }}
-            className="text-emerald-300 underline"
+            className="text-primary underline"
           >
             Get QRs
           </button>
@@ -1325,7 +1325,7 @@ export default function AdminDashboard() {
                   <button
                     type="button"
                     onClick={() => setActiveNav('staff')}
-                    className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-sm font-medium text-emerald-300 hover:bg-emerald-500/20"
+                    className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/20"
                   >
                     {pendingEmployeesCount} Staff Pending
                   </button>
@@ -1351,7 +1351,7 @@ export default function AdminDashboard() {
                     key={t}
                     type="button"
                     onClick={() => handleDownloadCsv(t)}
-                    className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-2 text-emerald-200 hover:border-emerald-500/50"
+                    className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-2 text-gold-soft hover:border-primary/50"
                   >
                     <Download className="h-3.5 w-3.5" /> {t}
                   </button>
@@ -1361,12 +1361,12 @@ export default function AdminDashboard() {
                 onClick={() => setShowPrintGrid((p) => !p)}
                 className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 font-semibold text-foreground/90"
               >
-                <QrCode className="h-4 w-4 text-emerald-300" /> QR Grid
+                <QrCode className="h-4 w-4 text-primary" /> QR Grid
               </button>
               <button
                 type="button"
                 onClick={handleExportRangePdf}
-                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 font-semibold text-emerald-200"
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/15 px-3 py-2 font-semibold text-gold-soft"
               >
                 <FileDown className="h-4 w-4" /> Range PDF ({rangedSlots.length})
               </button>
@@ -1399,7 +1399,7 @@ export default function AdminDashboard() {
           </div>
         )}
         {statusMsg && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200 break-words">
+          <div className="rounded-xl border border-success/40 bg-success/10 px-4 py-2.5 text-xs text-success break-words">
             {statusMsg}
           </div>
         )}
@@ -1450,7 +1450,7 @@ export default function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => loadAll(analyticsPeriod)}
-                className="rounded-lg border border-border bg-background px-3 py-1.5 text-emerald-300"
+                className="rounded-lg border border-border bg-background px-3 py-1.5 text-primary"
               >
                 Reload
               </button>
@@ -1477,7 +1477,7 @@ export default function AdminDashboard() {
                             req.status === 'pending'
                               ? 'bg-amber-500/20 text-amber-300'
                               : req.status === 'approved'
-                              ? 'bg-emerald-500/20 text-emerald-300'
+                              ? 'bg-primary/20 text-primary'
                               : 'bg-rose-500/20 text-rose-300'
                           }`}
                         >
@@ -1488,7 +1488,7 @@ export default function AdminDashboard() {
                         )}
                       </div>
                       <div className="text-foreground/80 break-all">
-                        New URL: <span className="text-emerald-300">{req.requested_value}</span>
+                        New URL: <span className="text-primary">{req.requested_value}</span>
                       </div>
                       {req.reason && (
                         <div className="text-xs text-muted-foreground">Reason: {req.reason}</div>
@@ -1530,7 +1530,7 @@ export default function AdminDashboard() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
-                  <Layers className="h-4 w-4 text-emerald-400 shrink-0" /> Batch Generate Dummy Slots
+                  <Layers className="h-4 w-4 text-primary shrink-0" /> Batch Generate Dummy Slots
                 </h2>
                 <span className="rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-xs text-amber-300 tabular-nums">
                   {normalizePrefix(batchForm.prefix)}
@@ -1616,7 +1616,7 @@ export default function AdminDashboard() {
                   type="checkbox"
                   checked={onlyUnclaimedPrint}
                   onChange={(e) => setOnlyUnclaimedPrint(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-emerald-400"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-primary"
                 />
                 <span>PDF/grid mein sirf unclaimed/dummy slots dikhao ({rangedSlots.length})</span>
               </label>
@@ -1635,7 +1635,7 @@ export default function AdminDashboard() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="min-w-0">
                   <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
-                    <Activity className="h-4 w-4 text-emerald-400 shrink-0" /> Live Activity &amp; Tap Analytics
+                    <Activity className="h-4 w-4 text-primary shrink-0" /> Live Activity &amp; Tap Analytics
                   </h2>
                   <p className="text-xs text-muted-foreground truncate">
                     Asia/Kolkata · Bot-filtered
@@ -1643,7 +1643,7 @@ export default function AdminDashboard() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-emerald-400">● Total Taps</span>
+                  <span className="text-primary">● Total Taps</span>
                   <span className="text-amber-400">● Review Clicks</span>
                   <div className="flex rounded-lg border border-border bg-background p-0.5">
                     {['today', '7d', '30d'].map((p) => (
@@ -1652,7 +1652,7 @@ export default function AdminDashboard() {
                         type="button"
                         onClick={() => handlePeriodChange(p)}
                         className={`rounded-md px-2 py-0.5 font-semibold uppercase ${
-                          analyticsPeriod === p ? 'bg-emerald-500 text-primary-foreground' : 'text-muted-foreground'
+                          analyticsPeriod === p ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'
                         }`}
                       >
                         {p}
@@ -1726,7 +1726,7 @@ export default function AdminDashboard() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-extrabold text-foreground break-words">
                       {activeShop.name}{' '}
-                      <span className="text-emerald-300">({activeShop.card_code || '—'})</span>
+                      <span className="text-primary">({activeShop.card_code || '—'})</span>
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {heldShopIds.has(Number(activeShop.id)) && (
@@ -1734,7 +1734,7 @@ export default function AdminDashboard() {
                           PAYMENT HOLD
                         </span>
                       )}
-                      <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-xs font-semibold text-emerald-300">
+                      <span className="rounded bg-primary/15 border border-primary/35 px-2 py-0.5 text-xs font-semibold text-primary">
                         {activeShop.status}
                       </span>
                     </div>
@@ -1747,7 +1747,7 @@ export default function AdminDashboard() {
                       <button
                         type="button"
                         onClick={() => handleCopyEmail(activeShop.account_email, activeShop.id)}
-                        className="shrink-0 inline-flex items-center gap-1 text-emerald-300"
+                        className="shrink-0 inline-flex items-center gap-1 text-primary"
                       >
                         {copiedId === activeShop.id ? (
                           <Check className="h-3.5 w-3.5" />
@@ -1878,7 +1878,7 @@ export default function AdminDashboard() {
               <h2 className="text-sm font-bold text-foreground">Recent Operational Logs</h2>
               {recentLogs.map((log) => (
                 <div key={log.id} className="rounded-lg bg-background px-3 py-2">
-                  <div className="font-semibold text-emerald-300 truncate">{log.action}</div>
+                  <div className="font-semibold text-primary truncate">{log.action}</div>
                   <div className="text-xs text-muted-foreground truncate">
                     {log.actor || log.actor_username}
                   </div>
@@ -1915,7 +1915,7 @@ export default function AdminDashboard() {
                   onClick={() => setGroupByOwner((prev) => !prev)}
                   className={`rounded-xl border px-3 py-2 font-semibold ${
                     groupByOwner
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                      ? 'border-primary/40 bg-primary/15 text-gold-soft'
                       : 'border-border bg-background text-foreground/80'
                   }`}
                 >
@@ -1939,7 +1939,7 @@ export default function AdminDashboard() {
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-foreground">{own.username}</span>
-                          <Badge variant="outline" className="border-emerald-500/40 text-emerald-300">
+                          <Badge variant="outline" className="border-primary/40 text-primary">
                             {own.shops_count} {own.shops_count === 1 ? 'Shop' : 'Shops'}
                           </Badge>
                         </div>
@@ -1947,7 +1947,7 @@ export default function AdminDashboard() {
                           {own.email || 'No email'} · {own.phone || '—'} · {own.city || 'Pune'}
                         </div>
                         {own.shops?.length > 0 && (
-                          <div className="text-xs text-emerald-300">
+                          <div className="text-xs text-primary">
                             Shops: {own.shops.map((s) => `${s.name} (${s.card_code || '—'})`).join(', ')}
                           </div>
                         )}
@@ -2005,7 +2005,7 @@ export default function AdminDashboard() {
                     {groupedShops.map((grp) => (
                       <div key={grp.key} className="rounded-xl border border-border bg-secondary p-3 space-y-2">
                         <div className="flex items-center justify-between px-1">
-                          <span className="font-bold text-emerald-300 truncate">
+                          <span className="font-bold text-primary truncate">
                             {grp.ownerLabel} {grp.username ? `(${grp.username})` : ''}
                           </span>
                           <Badge variant="outline" className="border-border text-foreground/80">
@@ -2037,7 +2037,7 @@ export default function AdminDashboard() {
                 <button
                   type="button"
                   onClick={() => loadAll(analyticsPeriod)}
-                  className="rounded-lg border border-border bg-background px-3 py-1.5 text-emerald-300"
+                  className="rounded-lg border border-border bg-background px-3 py-1.5 text-primary"
                 >
                   Reload
                 </button>
@@ -2062,7 +2062,7 @@ export default function AdminDashboard() {
                               emp.approval_status === 'pending'
                                 ? 'bg-amber-500/20 text-amber-300'
                                 : emp.approval_status === 'approved'
-                                ? 'bg-emerald-500/20 text-emerald-300'
+                                ? 'bg-primary/20 text-primary'
                                 : 'bg-rose-500/20 text-rose-300'
                             }`}
                           >
@@ -2155,7 +2155,7 @@ export default function AdminDashboard() {
                       type="checkbox"
                       checked={Boolean(roleForm[key])}
                       onChange={(e) => setRoleForm({ ...roleForm, [key]: e.target.checked })}
-                      className="h-3.5 w-3.5 accent-emerald-400"
+                      className="h-3.5 w-3.5 accent-primary"
                     />
                     <span>{label}</span>
                   </label>
@@ -2212,7 +2212,7 @@ export default function AdminDashboard() {
                             disabled={busyId === r.id}
                             checked={Boolean(r[key])}
                             onChange={(e) => handleUpdateRole(r, { [key]: e.target.checked })}
-                            className="h-3 w-3 accent-emerald-400"
+                            className="h-3 w-3 accent-primary"
                           />
                           <span>{label}</span>
                         </label>
@@ -2523,7 +2523,7 @@ export default function AdminDashboard() {
 
       {selectedQrShop && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-emerald-500/40 bg-card p-4 sm:p-5 space-y-3 shadow-sm shadow-black/20">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-primary/40 bg-card p-4 sm:p-5 space-y-3 shadow-sm shadow-black/20">
             <div className="flex justify-between items-center">
               <h3 className="text-sm font-bold text-foreground truncate">{selectedQrShop.name}</h3>
               <button type="button" onClick={() => setSelectedQrShop(null)}>

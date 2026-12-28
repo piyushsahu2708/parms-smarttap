@@ -46,8 +46,8 @@ export default function RegisterEmployee() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       {submitted ? (
-        <div className="w-full max-w-sm space-y-4 rounded-2xl border border-emerald-500/40 bg-background p-6 text-center">
-          <h1 className="text-lg font-bold text-emerald-300">Approval Pending</h1>
+        <div className="w-full max-w-sm space-y-4 rounded-2xl border border-primary/40 bg-background p-6 text-center">
+          <h1 className="text-lg font-bold text-primary">Approval Pending</h1>
           <p className="text-xs text-foreground/80">
             Aapka sales employee account submit ho gaya hai. Parms Admin approve karne ke baad aap
             field setup console access kar sakoge.

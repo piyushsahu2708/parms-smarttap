@@ -87,8 +87,8 @@ function hasAdminClaims(token) {
 const TAB_TRIGGER_CLASS =
   'rounded-lg px-3 py-2 text-xs font-semibold text-foreground/80 transition ' +
   'data-[state=inactive]:text-foreground/80 data-[state=inactive]:hover:text-foreground ' +
-  'data-[state=active]:bg-emerald-500/18 data-[state=active]:text-emerald-300 ' +
-  'data-[state=active]:border data-[state=active]:border-emerald-400/40 data-[state=active]:shadow-none';
+  'data-[state=active]:bg-primary/18 data-[state=active]:text-primary ' +
+  'data-[state=active]:border data-[state=active]:border-primary/40 data-[state=active]:shadow-none';
 
 export default function OwnerDashboard() {
   const navigate = useNavigate();
@@ -554,7 +554,7 @@ export default function OwnerDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center text-emerald-300 text-sm tracking-wide">
+      <div className="min-h-screen bg-background flex items-center justify-center text-primary text-sm tracking-wide">
         Loading Parms SmartTap Owner Studio...
       </div>
     );
@@ -563,7 +563,7 @@ export default function OwnerDashboard() {
   return (
     <div className="min-h-screen bg-background text-foreground pb-24">
       <div className="mx-auto max-w-5xl px-4 pt-4 space-y-4">
-        <header className="flex items-center justify-between rounded-xl border border-border bg-card/95 px-4 py-3 backdrop-blur shadow-lg shadow-black/25">
+        <header className="sticky top-3 z-30 flex items-center justify-between rounded-xl border border-border bg-card/90 px-4 py-3 backdrop-blur-md shadow-lg shadow-black/25">
           <div className="flex items-center gap-2.5">
             <ParmsLogoMark className="h-9 w-9" />
             <div>
@@ -581,7 +581,7 @@ export default function OwnerDashboard() {
                 value={shop?.id || activeShopId || ''}
                 onChange={(e) => selectShopById(e.target.value)}
                 aria-label="Switch business"
-                className="rounded-xl border border-emerald-500/40 bg-secondary px-2.5 py-1.5 text-xs font-semibold text-emerald-200 focus:outline-none"
+                className="rounded-xl border border-primary/40 bg-secondary px-2.5 py-1.5 text-xs font-semibold text-gold-soft focus:outline-none"
               >
                 {ownedShops.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -592,14 +592,14 @@ export default function OwnerDashboard() {
             )}
             <Badge
               variant="outline"
-              className="hidden sm:inline-flex border-emerald-400/40 bg-emerald-500/12 text-emerald-300 font-medium"
+              className="hidden sm:inline-flex border-primary/40 bg-primary/12 text-primary font-medium"
             >
               Slot: {slotCode}
             </Badge>
             <button
               type="button"
               onClick={() => setActiveTab('analytics')}
-              className="relative rounded-xl border border-border bg-secondary p-2 text-emerald-300 hover:border-emerald-400/40 hover:bg-secondary"
+              className="relative rounded-xl border border-border bg-secondary p-2 text-primary hover:border-primary/40 hover:bg-secondary"
               aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
@@ -610,7 +610,7 @@ export default function OwnerDashboard() {
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-emerald-400/60 bg-secondary text-xs font-bold text-emerald-200 hover:border-emerald-300"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-primary/60 bg-secondary text-xs font-bold text-gold-soft hover:border-primary"
               title="Account Settings"
             >
               {(form.name || 'P').slice(0, 1).toUpperCase()}
@@ -638,7 +638,7 @@ export default function OwnerDashboard() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="rounded-lg border border-slate-600 px-3 py-1.5 text-foreground/90"
+                  className="rounded-lg border border-input px-3 py-1.5 text-foreground/90 hover:bg-secondary transition"
                 >
                   Sign Out
                 </button>
@@ -647,7 +647,7 @@ export default function OwnerDashboard() {
           </div>
         )}
         {statusMsg && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3.5 py-2.5 text-xs text-emerald-200">
+          <div className="rounded-xl border border-success/40 bg-success/10 px-3.5 py-2.5 text-xs text-success">
             {statusMsg}
           </div>
         )}
@@ -662,13 +662,13 @@ export default function OwnerDashboard() {
                   </h1>
                   <p className="text-xs text-foreground/80 mt-0.5">
                     Slot:{' '}
-                    <span className="text-emerald-300 font-semibold">{slotCode}</span> ·{' '}
+                    <span className="text-primary font-semibold">{slotCode}</span> ·{' '}
                     {form.city || 'Pune'}
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
                     Signed in as{' '}
                     <span className="text-foreground/90 font-medium">{form.username || '—'}</span> ·{' '}
-                    <span className={form.account_email ? 'text-emerald-300' : 'text-amber-300'}>
+                    <span className={form.account_email ? 'text-primary' : 'text-amber-300'}>
                       {form.account_email || 'No recovery email set'}
                     </span>
                   </p>
@@ -679,7 +679,7 @@ export default function OwnerDashboard() {
                       href={publicHubUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/12 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                      className="inline-flex items-center gap-1 rounded-xl border border-primary/40 bg-primary/12 px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20"
                     >
                       Live Hub <ExternalLink className="h-3 w-3" />
                     </a>
@@ -711,7 +711,7 @@ export default function OwnerDashboard() {
                         }}
                         className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold border transition ${
                           isSelected
-                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                            ? 'border-primary/60 bg-primary/20 text-gold-soft'
                             : 'border-border bg-card text-foreground/80 hover:text-foreground'
                         }`}
                       >
@@ -734,7 +734,7 @@ export default function OwnerDashboard() {
               )}
 
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/12 px-2.5 py-1 text-emerald-300 font-medium">
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-primary font-medium">
                   <Crown className="h-3 w-3" /> {shop?.status || 'pending'}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-1 text-teal-200 font-medium capitalize">
@@ -752,7 +752,7 @@ export default function OwnerDashboard() {
 
             <section className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm shadow-black/20">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-emerald-300 flex items-center gap-1.5">
+                <h2 className="text-sm font-semibold text-primary flex items-center gap-1.5">
                   <TrendingUp className="h-4 w-4" />{' '}
                   {allShopsSummary ? 'Combined Activity (All Shops)' : 'Live Activity & Stand Status'}
                 </h2>
@@ -763,7 +763,7 @@ export default function OwnerDashboard() {
                 <div className="rounded-xl border border-border bg-secondary p-3">
                   <div className="text-xs text-muted-foreground">Hub Taps</div>
                   <div className="mt-1 text-2xl font-extrabold text-foreground">{totalHubViews}</div>
-                  <div className="mt-1 text-xs text-emerald-400">Live NFC &amp; QR</div>
+                  <div className="mt-1 text-xs text-primary">Live NFC &amp; QR</div>
                 </div>
                 <div className="rounded-xl border border-border bg-secondary p-3">
                   <div className="text-xs text-muted-foreground">Google Reviews</div>
@@ -774,7 +774,7 @@ export default function OwnerDashboard() {
 
               <div className="flex items-center justify-between rounded-xl border border-teal-500/25 bg-gradient-to-r from-[#0F2433] to-secondary px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5">
-                  <Radio className="h-4 w-4 text-emerald-400" />
+                  <Radio className="h-4 w-4 text-primary" />
                   <div>
                     <div className="text-xs font-semibold text-foreground">NTAG213 Stand</div>
                     <div className="text-xs text-muted-foreground">
@@ -782,7 +782,7 @@ export default function OwnerDashboard() {
                     </div>
                   </div>
                 </div>
-                <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-2 py-1 text-xs font-semibold text-emerald-300">
+                <span className="rounded-lg border border-primary/40 bg-primary/12 px-2 py-1 text-xs font-semibold text-primary">
                   {hasAssignedSlot ? 'READY' : 'PENDING'}
                 </span>
               </div>
@@ -796,14 +796,14 @@ export default function OwnerDashboard() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('links')}
-                  className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2.5 text-xs font-semibold text-foreground hover:border-emerald-400/50"
+                  className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2.5 text-xs font-semibold text-foreground hover:border-primary/50"
                 >
-                  <Link2 className="h-4 w-4 text-emerald-400" /> Edit Links &amp; Brand
+                  <Link2 className="h-4 w-4 text-primary" /> Edit Links &amp; Brand
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('qr')}
-                  className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2.5 text-xs font-semibold text-foreground hover:border-emerald-400/50"
+                  className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2.5 text-xs font-semibold text-foreground hover:border-primary/50"
                 >
                   <QrCode className="h-4 w-4 text-teal-300" /> View QR Kit
                 </button>
@@ -812,9 +812,9 @@ export default function OwnerDashboard() {
                     href={reviewHelperUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2.5 text-xs font-semibold text-foreground hover:border-emerald-400/50"
+                    className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2.5 text-xs font-semibold text-foreground hover:border-primary/50"
                   >
-                    <ExternalLink className="h-4 w-4 text-emerald-400" /> Test Review Page
+                    <ExternalLink className="h-4 w-4 text-primary" /> Test Review Page
                   </a>
                 ) : (
                   <button
@@ -828,7 +828,7 @@ export default function OwnerDashboard() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('analytics')}
-                  className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2.5 text-xs font-semibold text-foreground hover:border-emerald-400/50"
+                  className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2.5 text-xs font-semibold text-foreground hover:border-primary/50"
                 >
                   <Clock className="h-4 w-4 text-gold-soft" /> Follow-Ups &amp; Stats
                 </button>
@@ -854,7 +854,7 @@ export default function OwnerDashboard() {
                     <button
                       type="button"
                       onClick={() => handleCopy(publicHubUrl, 'hub')}
-                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300"
+                      className="inline-flex items-center gap-1 rounded-xl border border-primary/40 bg-primary/15 px-3 py-1.5 text-xs font-semibold text-primary"
                     >
                       {copiedKey === 'hub' ? (
                         <Check className="h-3.5 w-3.5" />
@@ -904,10 +904,10 @@ export default function OwnerDashboard() {
                     <button
                       type="button"
                       onClick={() => handleCopy(publicHubUrl, 'nfc_hub')}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary py-2.5 text-xs font-semibold text-foreground hover:border-emerald-400/50"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary py-2.5 text-xs font-semibold text-foreground hover:border-primary/50"
                     >
                       {copiedKey === 'nfc_hub' ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        <Check className="h-3.5 w-3.5 text-primary" />
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}
@@ -917,9 +917,9 @@ export default function OwnerDashboard() {
                     <a
                       href={hubQrImageUrl}
                       download={`parms-${rawSlotCode}-hub-qr.png`}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary py-2.5 text-xs font-semibold text-foreground hover:border-emerald-400/50"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary py-2.5 text-xs font-semibold text-foreground hover:border-primary/50"
                     >
-                      <Download className="h-3.5 w-3.5 text-emerald-400" /> Download QR
+                      <Download className="h-3.5 w-3.5 text-primary" /> Download QR
                     </a>
                   </div>
 
@@ -1001,12 +1001,12 @@ export default function OwnerDashboard() {
                       value={form.website_url}
                       onChange={handleField('website_url')}
                       placeholder="https://yourbusiness.com"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-primary">
                       <MessageCircle className="h-3.5 w-3.5" /> 3. WhatsApp Business Number
                     </span>
                     <input
@@ -1014,7 +1014,7 @@ export default function OwnerDashboard() {
                       value={form.whatsapp_number}
                       onChange={handleField('whatsapp_number')}
                       placeholder="919876543210"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
@@ -1027,7 +1027,7 @@ export default function OwnerDashboard() {
                       value={form.upi_link}
                       onChange={handleField('upi_link')}
                       placeholder="upi://pay?pa=shop@okaxis&pn=Shop"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
@@ -1040,7 +1040,7 @@ export default function OwnerDashboard() {
                       value={form.instagram_url}
                       onChange={handleField('instagram_url')}
                       placeholder="https://instagram.com/yourshop"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
@@ -1053,7 +1053,7 @@ export default function OwnerDashboard() {
                       value={form.linkedin_url}
                       onChange={handleField('linkedin_url')}
                       placeholder="https://linkedin.com/company/yourshop"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
@@ -1066,7 +1066,7 @@ export default function OwnerDashboard() {
                       value={form.youtube_url}
                       onChange={handleField('youtube_url')}
                       placeholder="https://youtube.com/@yourshop"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
@@ -1079,7 +1079,7 @@ export default function OwnerDashboard() {
                       value={form.facebook_url}
                       onChange={handleField('facebook_url')}
                       placeholder="https://facebook.com/yourshop"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
@@ -1092,7 +1092,7 @@ export default function OwnerDashboard() {
                       value={form.x_url}
                       onChange={handleField('x_url')}
                       placeholder="https://x.com/yourshop"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
@@ -1105,14 +1105,14 @@ export default function OwnerDashboard() {
                       value={form.maps_url}
                       onChange={handleField('maps_url')}
                       placeholder="https://maps.app.goo.gl/..."
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                     />
                   </label>
 
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3 text-sm font-bold text-primary-foreground shadow-lg shadow-emerald-500/20 hover:brightness-105 disabled:opacity-60"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary to-teal-400 py-3 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 hover:brightness-105 disabled:opacity-60"
                   >
                     <Save className="h-4 w-4" />
                     {saving ? 'Saving...' : 'Save Changes & Update Stand'}
@@ -1131,7 +1131,7 @@ export default function OwnerDashboard() {
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-foreground">Review URL Request #{req.id}</span>
-                          <span className="rounded bg-accent px-2 py-0.5 text-xs uppercase text-emerald-300">
+                          <span className="rounded bg-accent px-2 py-0.5 text-xs uppercase text-primary">
                             {req.status}
                           </span>
                         </div>
@@ -1182,7 +1182,7 @@ export default function OwnerDashboard() {
                     </div>
                     <div className="rounded-xl border border-border bg-secondary p-3 text-center">
                       <div className="text-xs text-muted-foreground">CTR</div>
-                      <div className="mt-1 text-lg font-extrabold text-emerald-400">
+                      <div className="mt-1 text-lg font-extrabold text-primary">
                         {conversionRate}%
                       </div>
                     </div>
@@ -1191,7 +1191,7 @@ export default function OwnerDashboard() {
                   <div className="rounded-xl border border-border bg-secondary p-3.5">
                     <div className="mb-3 flex items-center justify-between text-xs">
                       <span className="font-semibold text-foreground">Weekly Activity</span>
-                      <span className="text-emerald-300">Slot {slotCode}</span>
+                      <span className="text-primary">Slot {slotCode}</span>
                     </div>
                     <div className="flex h-36 items-end justify-between gap-2 pt-2">
                       {weeklyBars.map((b) => (
@@ -1199,7 +1199,7 @@ export default function OwnerDashboard() {
                           <div className="flex w-full items-end justify-center gap-1 h-28">
                             <div
                               style={{ height: `${Math.max(12, (b.taps / maxBar) * 100)}%` }}
-                              className="w-2.5 rounded-t bg-emerald-400"
+                              className="w-2.5 rounded-t bg-primary"
                             />
                             <div
                               style={{ height: `${Math.max(8, (b.clicks / maxBar) * 100)}%` }}
@@ -1231,7 +1231,7 @@ export default function OwnerDashboard() {
                       <button
                         type="button"
                         onClick={() => loadFeedbackInbox(rawSlotCode, shop?.id)}
-                        className="rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs text-emerald-300 hover:bg-secondary"
+                        className="rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs text-primary hover:bg-secondary"
                       >
                         Refresh
                       </button>
@@ -1271,7 +1271,7 @@ export default function OwnerDashboard() {
                             <span
                               className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                                 fb.is_resolved
-                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  ? 'bg-primary/15 text-primary'
                                   : 'bg-rose-500/15 text-rose-300'
                               }`}
                             >
@@ -1287,7 +1287,7 @@ export default function OwnerDashboard() {
                                 href={`https://wa.me/${String(fb.contact_phone).replace(/\D/g, '')}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:underline"
+                                className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                               >
                                 <Phone className="h-3 w-3" /> {fb.contact_phone}
                               </a>
@@ -1299,9 +1299,9 @@ export default function OwnerDashboard() {
                               type="button"
                               disabled={resolvingId === fb.id}
                               onClick={() => handleToggleResolveFeedback(fb)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground hover:border-emerald-400/50 disabled:opacity-60"
+                              className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground hover:border-primary/50 disabled:opacity-60"
                             >
-                              <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                              <CheckCircle2 className="h-3 w-3 text-primary" />
                               {resolvingId === fb.id
                                 ? 'Updating...'
                                 : fb.is_resolved
@@ -1348,7 +1348,7 @@ export default function OwnerDashboard() {
                     value={form.account_email}
                     onChange={handleField('account_email')}
                     placeholder="owner@shop.com"
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-emerald-400 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                   />
                 </label>
               </div>
@@ -1401,7 +1401,7 @@ export default function OwnerDashboard() {
 
               {form.plan_tier === 'growth' && (
                 <label className="block space-y-1">
-                  <span className="text-xs text-emerald-300">Offer Banner</span>
+                  <span className="text-xs text-primary">Offer Banner</span>
                   <input
                     type="text"
                     value={form.offer_banner}
@@ -1418,7 +1418,7 @@ export default function OwnerDashboard() {
                   type="checkbox"
                   checked={form.show_parms_branding}
                   onChange={handleField('show_parms_branding')}
-                  className="h-4 w-4 accent-emerald-400"
+                  className="h-4 w-4 accent-primary"
                 />
               </label>
 
@@ -1502,7 +1502,7 @@ export default function OwnerDashboard() {
                 onClick={() => setActiveTab(id)}
                 className={`flex flex-col items-center justify-center rounded-xl py-1.5 text-xs font-semibold transition ${
                   active
-                    ? 'text-emerald-300 bg-emerald-500/15 border border-emerald-400/25'
+                    ? 'text-primary bg-primary/15 border border-primary/25'
                     : 'text-foreground/80 hover:text-foreground'
                 }`}
               >

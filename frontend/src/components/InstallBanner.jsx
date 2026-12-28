@@ -53,9 +53,9 @@ export default function InstallBanner() {
   if (!showBanner || !deferredPrompt) return null;
 
   return (
-    <div className="fixed bottom-4 left-3 right-3 z-50 mx-auto max-w-md rounded-2xl border border-emerald-500/40 bg-secondary/95 p-3.5 shadow-2xl backdrop-blur-md">
+    <div className="fixed bottom-4 left-3 right-3 z-50 mx-auto max-w-md rounded-2xl border border-primary/40 bg-secondary/95 p-3.5 shadow-2xl backdrop-blur-md">
       <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 font-extrabold border border-emerald-500/30">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary font-extrabold border border-primary/30">
           P
         </div>
         <div className="min-w-0 flex-1">
@@ -67,7 +67,7 @@ export default function InstallBanner() {
         <button
           type="button"
           onClick={handleInstallClick}
-          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-primary-foreground hover:bg-emerald-400"
+          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:bg-primary"
         >
           <Download className="h-3.5 w-3.5" /> Install
         </button>

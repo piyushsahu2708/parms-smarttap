@@ -145,7 +145,7 @@ export default function ForgotPassword() {
         )}
 
         {message && step !== 'success' && (
-          <p className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-3 text-xs text-emerald-200 text-center">
+          <p className="rounded-xl border border-success/40 bg-success/10 p-3 text-xs text-success text-center">
             {message}
           </p>
         )}
@@ -242,7 +242,7 @@ export default function ForgotPassword() {
 
         {step === 'success' && (
           <div className="space-y-3 text-center">
-            <p className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-3 text-xs text-emerald-200">
+            <p className="rounded-xl border border-success/40 bg-success/10 p-3 text-xs text-success">
               {message || 'Password reset successful.'}
             </p>
             <button
