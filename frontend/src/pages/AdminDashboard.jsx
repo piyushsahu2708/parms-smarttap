@@ -30,6 +30,7 @@ import { useNavigate } from 'react-router-dom';
 import api, { clearAuthStorage } from '../api';
 import DualQRCard from '../components/DualQRCard';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 const BATCH_HISTORY_KEY = 'parms_slot_batch_history_v1';
 
@@ -189,6 +190,8 @@ export default function AdminDashboard() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [shops, setShops] = useState([]);
+  const [owners, setOwners] = useState([]);
+  const [directoryTab, setDirectoryTab] = useState('shops');
   const [shopSearch, setShopSearch] = useState('');
   const [groupByOwner, setGroupByOwner] = useState(true);
   const [pendingShops, setPendingShops] = useState([]);
@@ -196,6 +199,7 @@ export default function AdminDashboard() {
   const [batchHistory, setBatchHistory] = useState(() => sortBatchesSequential(loadStoredBatches()));
   const [deletingBatchId, setDeletingBatchId] = useState(null);
   const [deleteSlotsWithBatch, setDeleteSlotsWithBatch] = useState(true);
+  const [purgingSlots, setPurgingSlots] = useState(false);
   const [employees, setEmployees] = useState([]);
   const [roles, setRoles] = useState([]);
   const [me, setMe] = useState(null);
@@ -290,6 +294,18 @@ export default function AdminDashboard() {
         String(s.username || s.owner_username || '').toLowerCase().includes(q)
     );
   }, [shops, shopSearch]);
+
+  const filteredOwners = useMemo(() => {
+    const q = shopSearch.trim().toLowerCase();
+    if (!q) return owners;
+    return owners.filter(
+      (o) =>
+        String(o.username || '').toLowerCase().includes(q) ||
+        String(o.email || '').toLowerCase().includes(q) ||
+        String(o.phone || '').toLowerCase().includes(q) ||
+        (o.shops || []).some((s) => String(s.name || '').toLowerCase().includes(q))
+    );
+  }, [owners, shopSearch]);
 
   const groupedShops = useMemo(() => {
     if (!groupByOwner) return null;
@@ -393,6 +409,7 @@ export default function AdminDashboard() {
       const [
         sumData,
         shopsData,
+        ownersData,
         pendingData,
         slotsData,
         batchesData,
@@ -407,6 +424,7 @@ export default function AdminDashboard() {
       ] = await Promise.all([
         safeGet(`/admin/dashboard/summary/?city=Pune&period=${encodeURIComponent(period)}`, null),
         safeGet('/admin/shops/', []),
+        safeGet('/admin/owners/', []),
         safeGet('/admin/shops/pending/', []),
         safeGet('/admin/slots/', []),
         safeGet('/admin/slots/batches/', null),
@@ -423,8 +441,10 @@ export default function AdminDashboard() {
       if (sumData) setSummary(sumData);
 
       const shopList = Array.isArray(shopsData) ? shopsData : [];
+      const ownerList = Array.isArray(ownersData) ? ownersData : [];
       const pendingList = Array.isArray(pendingData) ? pendingData : [];
       setShops(shopList);
+      setOwners(ownerList);
       setPendingShops(pendingList);
 
       if (shopList.length > 0) {
@@ -506,7 +526,7 @@ export default function AdminDashboard() {
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, show: true },
       { id: 'requests', label: 'Requests & Approvals', icon: Inbox, count: pendingRequestsCount, show: true },
       { id: 'shops', label: 'Shops & Directory', icon: Store, count: shops.length, show: true },
-      { id: 'qr-grid', label: 'QR Grid & Stands', icon: QrCode, show: true },
+      { id: 'qr-grid', label: 'QR Grid & Stands', icon: QrCode, count: sortedSlots.length, show: true },
       { id: 'pdf-gen', label: 'Range PDF Generator', icon: Printer, count: batchHistory.length, show: true },
       { id: 'staff', label: 'Staff Management', icon: Users, count: pendingEmployeesCount || employees.length, show: isOwnerAccess },
       { id: 'payouts', label: 'Payouts', icon: Wallet, count: pendingPayoutsCount, show: canViewFinance || canSettlePayouts },
@@ -515,13 +535,64 @@ export default function AdminDashboard() {
       { id: 'settings', label: 'System Settings', icon: Settings, show: isOwnerAccess },
     ];
     return items.filter((i) => i.show);
-  }, [pendingRequestsCount, shops.length, batchHistory.length, pendingEmployeesCount, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
+  }, [pendingRequestsCount, shops.length, sortedSlots.length, batchHistory.length, pendingEmployeesCount, employees.length, pendingPayoutsCount, lowStockCount, isOwnerAccess, canViewFinance, canSettlePayouts, canManageExpenses]);
 
   useEffect(() => {
     if (navItems.length > 0 && !navItems.some((n) => n.id === activeNav)) {
       setActiveNav(navItems[0].id);
     }
   }, [navItems, activeNav]);
+
+  const handlePurgeUnclaimedSlots = async () => {
+    if (!window.confirm('Saare unclaimed/dummy slots aur unke batches clean karein? Claimed shops safe rahenge.')) return;
+    setPurgingSlots(true);
+    clearBanners();
+    try {
+      const res = await api.post(resolvePath('/admin/slots/purge-unclaimed/'), {}, { headers: getAuthHeaders() });
+      setBatchHistory([]);
+      saveStoredBatches([]);
+      setStatusMsg(res?.data?.detail || 'Unclaimed slots purged.');
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, 'Purge unclaimed slots failed'));
+    } finally {
+      setPurgingSlots(false);
+    }
+  };
+
+  const handleDeleteOwnerAccount = async (ownerRow) => {
+    if (!ownerRow?.user_id) return;
+    if (
+      !window.confirm(
+        `Delete business owner account "${ownerRow.username}" (${ownerRow.email || 'no email'}) aur uski ${
+          ownerRow.shops_count || 0
+        } shops?`
+      )
+    ) {
+      return;
+    }
+    setBusyId(`owner-${ownerRow.user_id}`);
+    clearBanners();
+    try {
+      const res = await api.delete(resolvePath(`/admin/owners/${ownerRow.user_id}/`), {
+        headers: getAuthHeaders(),
+      });
+      setStatusMsg(res?.data?.detail || `Owner "${ownerRow.username}" deleted.`);
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      setErrorMsg(extractApiError(err, 'Owner account delete failed'));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleEmployeeAction = async (profileId, actionName) => {
     setBusyId(profileId);
@@ -1220,6 +1291,17 @@ export default function AdminDashboard() {
               >
                 <FileDown className="h-4 w-4" /> Range PDF ({rangedSlots.length})
               </button>
+              {isOwnerAccess && (
+                <button
+                  type="button"
+                  disabled={purgingSlots}
+                  onClick={handlePurgeUnclaimedSlots}
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {purgingSlots ? 'Purging...' : 'Purge Unclaimed'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => loadAll(analyticsPeriod)}
@@ -1729,6 +1811,17 @@ export default function AdminDashboard() {
         {activeNav === 'shops' && (
           <div className="space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-3">
+              <Tabs value={directoryTab} onValueChange={setDirectoryTab}>
+                <TabsList className="h-auto bg-[#070D17] border border-slate-700 p-0.5 rounded-xl">
+                  <TabsTrigger value="shops" className="px-3 py-1.5 text-xs data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                    Shops ({shops.length})
+                  </TabsTrigger>
+                  <TabsTrigger value="owners" className="px-3 py-1.5 text-xs data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                    Owner Accounts ({owners.length})
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+
               <input
                 type="text"
                 value={shopSearch}
@@ -1736,68 +1829,117 @@ export default function AdminDashboard() {
                 placeholder="Search shop, slot (pt-001), owner email, username..."
                 className="flex-1 min-w-[200px] rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
               />
-              <button
-                type="button"
-                onClick={() => setGroupByOwner((prev) => !prev)}
-                className={`rounded-xl border px-3 py-2 font-semibold ${
-                  groupByOwner
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
-                    : 'border-slate-700 bg-[#070D17] text-slate-300'
-                }`}
-              >
-                {groupByOwner ? 'Grouped by Owner' : 'Flat List'}
-              </button>
+              {directoryTab === 'shops' && (
+                <button
+                  type="button"
+                  onClick={() => setGroupByOwner((prev) => !prev)}
+                  className={`rounded-xl border px-3 py-2 font-semibold ${
+                    groupByOwner
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                      : 'border-slate-700 bg-[#070D17] text-slate-300'
+                  }`}
+                >
+                  {groupByOwner ? 'Grouped by Owner' : 'Flat List'}
+                </button>
+              )}
             </div>
 
-            {pendingShops.map((shop) => (
-              <div
-                key={shop.id}
-                className="rounded-xl border border-amber-500/40 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-              >
-                <span className="min-w-0 break-words">
-                  <strong className="text-amber-300">{shop.name}</strong> · Pending Slot
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    type="text"
-                    value={slotInputs[shop.id] ?? ''}
-                    onChange={(e) => setSlotInputs((p) => ({ ...p, [shop.id]: e.target.value }))}
-                    placeholder="pt-001"
-                    className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleShopAction(shop.id, `/admin/shops/${shop.id}/approve/`, {
-                        card_code: slotInputs[shop.id],
-                      })
-                    }
-                    className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950"
-                  >
-                    Assign
-                  </button>
-                </div>
-              </div>
-            ))}
-
-            {groupByOwner && groupedShops ? (
-              <div className="space-y-3">
-                {groupedShops.map((grp) => (
-                  <div key={grp.key} className="rounded-2xl border border-slate-800 bg-[#0B1220] p-3 space-y-2">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="font-bold text-emerald-300 truncate">
-                        {grp.ownerLabel} {grp.username ? `(${grp.username})` : ''}
-                      </span>
-                      <Badge variant="outline" className="border-slate-700 text-slate-300">
-                        {grp.shops.length} {grp.shops.length === 1 ? 'Shop' : 'Shops'}
-                      </Badge>
-                    </div>
-                    <div className="space-y-2">{grp.shops.map(renderShopRow)}</div>
+            {directoryTab === 'owners' ? (
+              <div className="space-y-2">
+                {filteredOwners.length === 0 ? (
+                  <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-slate-400">
+                    Koi business owner account nahi mila.
                   </div>
-                ))}
+                ) : (
+                  filteredOwners.map((own) => (
+                    <div
+                      key={own.user_id}
+                      className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white">{own.username}</span>
+                          <Badge variant="outline" className="border-emerald-500/40 text-emerald-300">
+                            {own.shops_count} {own.shops_count === 1 ? 'Shop' : 'Shops'}
+                          </Badge>
+                        </div>
+                        <div className="text-slate-400 break-all">
+                          {own.email || 'No email'} · {own.phone || '—'} · {own.city || 'Pune'}
+                        </div>
+                        {own.shops?.length > 0 && (
+                          <div className="text-[11px] text-emerald-300">
+                            Shops: {own.shops.map((s) => `${s.name} (${s.card_code || '—'})`).join(', ')}
+                          </div>
+                        )}
+                      </div>
+                      {isOwnerAccess && (
+                        <button
+                          type="button"
+                          disabled={busyId === `owner-${own.user_id}`}
+                          onClick={() => handleDeleteOwnerAccount(own)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60 shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {busyId === `owner-${own.user_id}` ? 'Deleting...' : 'Delete Account'}
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
             ) : (
-              <div className="space-y-2">{filteredShops.map(renderShopRow)}</div>
+              <>
+                {pendingShops.map((shop) => (
+                  <div
+                    key={shop.id}
+                    className="rounded-xl border border-amber-500/40 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <span className="min-w-0 break-words">
+                      <strong className="text-amber-300">{shop.name}</strong> · Pending Slot
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        value={slotInputs[shop.id] ?? ''}
+                        onChange={(e) => setSlotInputs((p) => ({ ...p, [shop.id]: e.target.value }))}
+                        placeholder="pt-001"
+                        className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleShopAction(shop.id, `/admin/shops/${shop.id}/approve/`, {
+                            card_code: slotInputs[shop.id],
+                          })
+                        }
+                        className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950"
+                      >
+                        Assign
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {groupByOwner && groupedShops ? (
+                  <div className="space-y-3">
+                    {groupedShops.map((grp) => (
+                      <div key={grp.key} className="rounded-2xl border border-slate-800 bg-[#0B1220] p-3 space-y-2">
+                        <div className="flex items-center justify-between px-1">
+                          <span className="font-bold text-emerald-300 truncate">
+                            {grp.ownerLabel} {grp.username ? `(${grp.username})` : ''}
+                          </span>
+                          <Badge variant="outline" className="border-slate-700 text-slate-300">
+                            {grp.shops.length} {grp.shops.length === 1 ? 'Shop' : 'Shops'}
+                          </Badge>
+                        </div>
+                        <div className="space-y-2">{grp.shops.map(renderShopRow)}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-2">{filteredShops.map(renderShopRow)}</div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -2136,12 +2278,37 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'qr-grid' && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 text-xs">
-            {sortedSlots.map((sl) => (
-              <div key={sl.code} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 uppercase truncate">
-                {sl.code}
-              </div>
-            ))}
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-3">
+              <span className="text-slate-300">
+                Total Slots: <strong className="text-white">{sortedSlots.length}</strong> · Unclaimed:{' '}
+                <strong className="text-amber-300">{slotDist.unclaimed}</strong>
+              </span>
+              {isOwnerAccess && (
+                <button
+                  type="button"
+                  disabled={purgingSlots}
+                  onClick={handlePurgeUnclaimedSlots}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {purgingSlots ? 'Purging...' : 'Purge All Unclaimed Slots'}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+              {sortedSlots.map((sl) => (
+                <div
+                  key={sl.code}
+                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 space-y-1"
+                >
+                  <div className="font-bold uppercase text-white truncate">{sl.code}</div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {sl.is_claimed ? sl.shop_name : 'Unclaimed Stand'}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -2182,6 +2349,16 @@ export default function AdminDashboard() {
                   />
                   <span>Delete pe unclaimed dummy slots bhi hatao</span>
                 </label>
+                {isOwnerAccess && (
+                  <button
+                    type="button"
+                    disabled={purgingSlots}
+                    onClick={handlePurgeUnclaimedSlots}
+                    className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                  >
+                    {purgingSlots ? 'Purging...' : 'Purge Unclaimed'}
+                  </button>
+                )}
                 {batchHistory.length > 0 && (
                   <button
                     type="button"
@@ -2246,8 +2423,19 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'settings' && isOwnerAccess && (
-          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-xs break-words">
-            Orders: {orders.length} · Staff: {employees.length} · Requests: {requests.length} · Batches: {batchHistory.length} · Timezone: Asia/Kolkata
+          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-xs break-words space-y-3">
+            <div>
+              Orders: {orders.length} · Owners: {owners.length} · Staff: {employees.length} · Requests: {requests.length} · Batches: {batchHistory.length} · Timezone: Asia/Kolkata
+            </div>
+            <button
+              type="button"
+              disabled={purgingSlots}
+              onClick={handlePurgeUnclaimedSlots}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {purgingSlots ? 'Purging Unclaimed Slots...' : 'Purge All Unclaimed Slots'}
+            </button>
           </div>
         )}
       </div>

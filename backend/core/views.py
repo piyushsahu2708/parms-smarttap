@@ -1564,6 +1564,106 @@ def admin_pending_shops(request):
 
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
+def admin_owner_accounts_view(request):
+    owner_profiles = UserProfile.objects.select_related('user').filter(role='owner').order_by('-created_at')
+    shops_by_owner = {}
+    for s in Shop.objects.select_related('card_slot', 'owner').order_by('-created_at'):
+        owner = _get_shop_owner(s)
+        if not owner or owner.username.startswith('slot_'):
+            continue
+        shops_by_owner.setdefault(owner.id, []).append({
+            'id': s.id,
+            'name': s.name,
+            'card_code': s.card_slot.code if s.card_slot else '',
+            'status': s.status,
+        })
+
+    rows = []
+    seen_user_ids = set()
+    for p in owner_profiles:
+        u = p.user
+        if not u or u.username.startswith('slot_'):
+            continue
+        seen_user_ids.add(u.id)
+        u_shops = shops_by_owner.get(u.id, [])
+        rows.append({
+            'user_id': u.id,
+            'username': u.username,
+            'email': u.email or '',
+            'is_active': u.is_active,
+            'phone': p.phone or '',
+            'city': p.city or '',
+            'shops_count': len(u_shops),
+            'shops': u_shops,
+        })
+
+    for uid, u_shops in shops_by_owner.items():
+        if uid in seen_user_ids:
+            continue
+        u = User.objects.filter(id=uid).first()
+        if not u:
+            continue
+        rows.append({
+            'user_id': u.id,
+            'username': u.username,
+            'email': u.email or '',
+            'is_active': u.is_active,
+            'phone': '',
+            'city': u_shops[0]['name'] if u_shops else '',
+            'shops_count': len(u_shops),
+            'shops': u_shops,
+        })
+
+    return Response(rows)
+
+
+@api_view(['DELETE'])
+@permission_classes([IsSuperAdmin])
+def admin_delete_owner_account_view(request, user_id):
+    target_user = get_object_or_404(User, id=user_id)
+    if target_user.is_staff or target_user.is_superuser:
+        return Response({'detail': 'Admin/staff accounts cannot be deleted here.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        owned_shops = list(Shop.objects.select_related('card_slot').filter(owner=target_user))
+        freed_slots = 0
+        for shop in owned_shops:
+            slot = shop.card_slot
+            city = shop.city or 'Pune'
+            plan_tier = shop.plan_tier or 'starter'
+            shop.delete()
+            if slot:
+                _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
+                freed_slots += 1
+        username = target_user.username
+        target_user.delete()
+        record_audit(request.user, 'owner_account_deleted', 'user', user_id, {'username': username, 'freed_slots': freed_slots})
+
+    return Response({'detail': f'Owner "{username}" deleted ({freed_slots} slots reset).'})
+
+
+@api_view(['POST'])
+@permission_classes([IsSuperAdmin])
+def admin_purge_unclaimed_slots_view(request):
+    with transaction.atomic():
+        removed_slots = 0
+        for slot in CardSlot.objects.select_related('shop', 'shop__owner').iterator():
+            shop = _get_slot_shop(slot)
+            owner = _get_shop_owner(shop) if shop else None
+            if not _is_dummy_slot_shop(shop, owner):
+                continue
+            if shop:
+                shop.delete()
+            if owner and owner.username.startswith('slot_') and not owner.is_staff and not owner.is_superuser:
+                owner.delete()
+            slot.delete()
+            removed_slots += 1
+        record_audit(request.user, 'unclaimed_slots_purged', 'card_slot', 'all', {'removed_slots': removed_slots})
+    return Response({'detail': f'{removed_slots} unclaimed slots purged.', 'removed_slots': removed_slots})
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
 def admin_slot_list(request):
     slots = CardSlot.objects.select_related('shop', 'shop__owner').order_by('code')
     api_base = _api_base_url(request)
