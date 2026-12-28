@@ -256,7 +256,11 @@ export default function EmployeeDashboard() {
           </div>
         </section>
 
-        <form onSubmit={handleOnboard} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
+        <form
+          onSubmit={handleOnboard}
+          autoComplete="off"
+          className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
               <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot &amp; Initial Links
@@ -284,6 +288,8 @@ export default function EmployeeDashboard() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <select
+              name="onboard_card_code"
+              autoComplete="off"
               value={form.card_code}
               onChange={(e) => setForm({ ...form, card_code: e.target.value })}
               required
@@ -298,6 +304,8 @@ export default function EmployeeDashboard() {
             </select>
             <input
               type="text"
+              name="onboard_shop_name"
+              autoComplete="off"
               placeholder="Shop name (e.g. City Hospital)"
               required
               value={form.shop_name}
@@ -306,6 +314,8 @@ export default function EmployeeDashboard() {
             />
             <input
               type="text"
+              name="new_owner_username"
+              autoComplete="off"
               placeholder={isExistingOwner ? 'Existing owner username (optional if email given)' : 'Owner username'}
               required={!isExistingOwner}
               value={form.owner_username}
@@ -314,6 +324,8 @@ export default function EmployeeDashboard() {
             />
             <input
               type="email"
+              name="new_owner_email"
+              autoComplete="off"
               placeholder={isExistingOwner ? 'Existing owner email' : 'Owner email'}
               required
               value={form.owner_email}
@@ -323,6 +335,8 @@ export default function EmployeeDashboard() {
             {!isExistingOwner && (
               <input
                 type="password"
+                name="new_owner_password"
+                autoComplete="new-password"
                 placeholder="Owner temporary password (min 6)"
                 required
                 minLength={6}
@@ -333,6 +347,8 @@ export default function EmployeeDashboard() {
             )}
             <input
               type="text"
+              name="onboard_phone"
+              autoComplete="off"
               placeholder="Phone"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
@@ -340,12 +356,16 @@ export default function EmployeeDashboard() {
             />
             <input
               type="text"
+              name="onboard_city"
+              autoComplete="off"
               placeholder="City"
               value={form.city}
               onChange={(e) => setForm({ ...form, city: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
             <select
+              name="onboard_category"
+              autoComplete="off"
               value={form.business_category}
               onChange={(e) => setForm({ ...form, business_category: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
@@ -450,7 +470,7 @@ export default function EmployeeDashboard() {
           </button>
         </form>
 
-        <form onSubmit={handleSlotRequest} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5">
+        <form onSubmit={handleSlotRequest} autoComplete="off" className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5">
           <h2 className="text-sm font-bold text-white">Request Extra Stock Slots</h2>
           <div className="grid grid-cols-3 gap-2">
             <input

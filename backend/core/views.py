@@ -1215,6 +1215,11 @@ def owner_requests_view(request):
     reason = (request.data.get('reason') or '').strip()
     if not new_url.startswith(('http://', 'https://')):
         return Response({'detail': 'Enter a valid http/https Google Review URL.'}, status=status.HTTP_400_BAD_REQUEST)
+    if len(new_url) > 1000:
+        return Response(
+            {'detail': 'Google Review URL 1000 characters se chhota hona chahiye. Direct g.page/r/... ya maps share link paste karein.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     if ChangeRequest.objects.filter(shop=shop, request_type='review_url_change', status='pending').exists():
         return Response({'detail': 'A Google Review URL change request is already pending.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2073,19 +2078,38 @@ def admin_request_list(request):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_request_review(request, req_id, decision):
-    change_req = get_object_or_404(ChangeRequest, id=req_id)
+    change_req = get_object_or_404(ChangeRequest.objects.select_related('shop'), id=req_id)
     if decision not in ('approve', 'reject'):
         return Response({'detail': 'Invalid decision.'}, status=status.HTTP_400_BAD_REQUEST)
+
     now = timezone.now()
-    with transaction.atomic():
-        change_req.status = 'approved' if decision == 'approve' else 'rejected'
-        change_req.reviewed_by = request.user
-        change_req.reviewed_at = now
-        if decision == 'approve' and change_req.request_type == 'review_url_change' and change_req.shop:
-            change_req.shop.google_review_url = change_req.requested_value.strip()
-            change_req.shop.save(update_fields=['google_review_url'])
-        change_req.save()
-        record_audit(request.user, f'request_{decision}d', 'change_request', change_req.id, {'type': change_req.request_type})
+    new_url = (change_req.requested_value or '').strip()
+    if decision == 'approve' and change_req.request_type == 'review_url_change' and change_req.shop:
+        if not new_url.startswith(('http://', 'https://')):
+            return Response(
+                {'detail': 'Invalid URL format in request. Reject karke naya link mangwayein.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(new_url) > 1000:
+            return Response(
+                {'detail': 'Ye URL 1000 characters se bada hai (Google search URL lag raha hai). Ise Reject karein aur owner se short Google Review link mangwayein.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    try:
+        with transaction.atomic():
+            change_req.status = 'approved' if decision == 'approve' else 'rejected'
+            change_req.reviewed_by = request.user
+            change_req.reviewed_at = now
+            if decision == 'approve' and change_req.request_type == 'review_url_change' and change_req.shop:
+                change_req.shop.google_review_url = new_url
+                change_req.shop.save(update_fields=['google_review_url'])
+            change_req.save()
+            record_audit(request.user, f'request_{decision}d', 'change_request', change_req.id, {'type': change_req.request_type})
+    except Exception as exc:
+        logger.exception('admin_request_review failed for req_id=%s', req_id)
+        return Response({'detail': f'Request update error: {exc}'}, status=status.HTTP_400_BAD_REQUEST)
+
     return Response(ChangeRequestSerializer(change_req).data)
 
 
