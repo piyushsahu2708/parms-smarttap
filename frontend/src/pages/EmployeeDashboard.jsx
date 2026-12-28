@@ -31,6 +31,7 @@ const INITIAL_ONBOARD_FORM = {
   phone: '',
   city: 'Pune',
   business_category: 'other',
+  custom_business_category: '',
   google_review_url: '',
   website_url: '',
   whatsapp_number: '',
@@ -121,15 +122,25 @@ export default function EmployeeDashboard() {
     setErrMsg('');
     setMsg('');
     try {
+      const finalCategory =
+        form.business_category === 'other'
+          ? (form.custom_business_category || '').trim() || 'other'
+          : form.business_category;
+
       const payload =
         form.owner_mode === 'existing'
           ? {
               ...form,
+              business_category: finalCategory,
               owner_username: form.owner_username.trim(),
               owner_email: form.owner_email.trim(),
               owner_password: '',
             }
-          : form;
+          : {
+              ...form,
+              business_category: finalCategory,
+            };
+
       const res = await api.post(resolvePath('/employee/onboard/'), payload, {
         headers: getAuthHeaders(),
       });
@@ -370,7 +381,7 @@ export default function EmployeeDashboard() {
               onChange={(e) => setForm({ ...form, business_category: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             >
-              <option value="other">Other</option>
+              <option value="other">Other (Custom likhein)</option>
               <option value="hospital">Hospital</option>
               <option value="clinic">Clinic / Doctor</option>
               <option value="restaurant">Restaurant / Cafe</option>
@@ -378,6 +389,18 @@ export default function EmployeeDashboard() {
               <option value="gym">Gym / Fitness</option>
               <option value="salon">Salon / Spa</option>
             </select>
+            {form.business_category === 'other' && (
+              <input
+                type="text"
+                name="custom_business_category"
+                autoComplete="off"
+                required
+                placeholder="Apni business category likhein (e.g. Bakery, Kirana)"
+                value={form.custom_business_category}
+                onChange={(e) => setForm({ ...form, custom_business_category: e.target.value })}
+                className="sm:col-span-2 rounded-xl border border-emerald-500/50 bg-[#070D17] px-3 py-2 text-xs text-white focus:border-emerald-400 focus:outline-none"
+              />
+            )}
           </div>
 
           <div className="space-y-2 pt-1">

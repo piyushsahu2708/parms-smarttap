@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api';
 import SplashBurst from '../components/SplashBurst';
@@ -14,6 +15,7 @@ export default function Login() {
   const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(() =>
@@ -100,7 +102,14 @@ export default function Login() {
       localStorage.removeItem('parms_role_version');
       await finishRouting(accessToken);
     } catch (err) {
-      setError(err?.response?.data?.detail || 'Invalid username/email or password.');
+      if (err?.response?.status === 429) {
+        setError(
+          err?.response?.data?.detail ||
+            'Bahut zyada login attempts hue hain. 15 minute baad try karein.'
+        );
+      } else {
+        setError(err?.response?.data?.detail || 'Invalid username/email or password.');
+      }
     } finally {
       setLoading(false);
     }
@@ -127,16 +136,26 @@ export default function Login() {
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             required
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white"
+            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white focus:border-[#D4A72C] focus:outline-none"
           />
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white"
-          />
+          <div className="relative">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 pr-10 text-sm text-white focus:border-[#D4A72C] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
           <button disabled={loading} className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] disabled:opacity-60">
             {loading ? 'Signing in...' : 'Sign In'}
           </button>

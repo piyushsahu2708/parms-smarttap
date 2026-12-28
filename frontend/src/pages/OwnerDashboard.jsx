@@ -48,6 +48,16 @@ import { Badge } from '@/components/ui/badge';
 
 const ACTIVE_SHOP_STORAGE_KEY = 'parms_active_shop_id';
 
+const CATEGORY_OPTIONS = [
+  { value: 'hospital', label: 'Hospital' },
+  { value: 'clinic', label: 'Clinic / Doctor' },
+  { value: 'restaurant', label: 'Restaurant / Cafe' },
+  { value: 'retail', label: 'Retail / Cloth Store' },
+  { value: 'gym', label: 'Gym / Fitness' },
+  { value: 'salon', label: 'Salon / Spa' },
+  { value: 'other', label: 'Other (Custom likhein)' },
+];
+
 function resolvePath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
   if (base.endsWith('/api')) return path;
@@ -106,6 +116,9 @@ export default function OwnerDashboard() {
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
 
+  const [selectedCategory, setSelectedCategory] = useState('other');
+  const [customCategory, setCustomCategory] = useState('');
+
   const [ownerRequests, setOwnerRequests] = useState([]);
   const [feedbackList, setFeedbackList] = useState([]);
   const [loadingFeedback, setLoadingFeedback] = useState(false);
@@ -136,6 +149,15 @@ export default function OwnerDashboard() {
     show_parms_branding: true,
   });
 
+  const syncCategoryState = (rawCategory) => {
+    const incomingCat = String(rawCategory || '').trim();
+    const isPreset = CATEGORY_OPTIONS.some(
+      (opt) => opt.value !== 'other' && opt.value === incomingCat.toLowerCase()
+    );
+    setSelectedCategory(isPreset ? incomingCat.toLowerCase() : 'other');
+    setCustomCategory(isPreset ? '' : incomingCat);
+  };
+
   const syncShopState = (data) => {
     setShop(data);
     if (data?.id) {
@@ -143,6 +165,7 @@ export default function OwnerDashboard() {
       setActiveShopId(sid);
       localStorage.setItem(ACTIVE_SHOP_STORAGE_KEY, sid);
     }
+    syncCategoryState(data?.business_category);
     setForm({
       name: data?.name || '',
       username: data?.username || '',
@@ -363,7 +386,10 @@ export default function OwnerDashboard() {
     ...(shop || {}),
     code: hasAssignedSlot ? rawSlotCode : 'pt-003',
     name: form.name || shop?.name || 'Shop Owner',
-    category: form.business_category || shop?.category || 'Local Business',
+    category:
+      selectedCategory === 'other'
+        ? (customCategory || '').trim() || 'Local Business'
+        : selectedCategory,
     google_review_url: form.google_review_url,
     offer_banner: form.offer_banner,
     branding: {
@@ -390,12 +416,17 @@ export default function OwnerDashboard() {
       const token = localStorage.getItem('parms_access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const { google_review_url: _ignoredReviewUrl, username: _ignoredUser, ...restForm } = form;
+      const finalCategory =
+        selectedCategory === 'other'
+          ? (customCategory || '').trim() || 'other'
+          : selectedCategory;
+
       const payload = {
         ...restForm,
         shop_id: shop?.id || activeShopId || undefined,
         name: (form.name || '').trim(),
         city: (form.city || '').trim(),
-        business_category: (form.business_category || '').trim(),
+        business_category: finalCategory,
         account_email: (form.account_email || '').trim(),
         whatsapp_number: (form.whatsapp_number || '').trim(),
         upi_link: (form.upi_link || '').trim(),
@@ -446,10 +477,12 @@ export default function OwnerDashboard() {
         },
       };
       if (updated?.name) {
+        const nextCat = updated.category || form.business_category;
+        syncCategoryState(nextCat);
         setForm((f) => ({
           ...f,
           name: updated.name,
-          business_category: updated.category || f.business_category,
+          business_category: nextCat,
           google_review_url: updated.google_review_url ?? f.google_review_url,
           offer_banner: updated?.branding?.promo_text ?? f.offer_banner,
           show_parms_branding:
@@ -1369,12 +1402,17 @@ export default function OwnerDashboard() {
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
                   <span className="text-xs text-slate-400">Category</span>
-                  <input
-                    type="text"
-                    value={form.business_category}
-                    onChange={handleField('business_category')}
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => setSelectedCategory(e.target.value)}
                     className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white"
-                  />
+                  >
+                    {CATEGORY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs text-slate-400">City</span>
@@ -1386,6 +1424,20 @@ export default function OwnerDashboard() {
                   />
                 </label>
               </div>
+
+              {selectedCategory === 'other' && (
+                <label className="block space-y-1">
+                  <span className="text-xs text-emerald-300">Custom Category</span>
+                  <input
+                    type="text"
+                    required
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value)}
+                    placeholder="Apni category likhein (e.g. Kirana Store, Dental)"
+                    className="w-full rounded-xl border border-emerald-500/50 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                  />
+                </label>
+              )}
 
               <label className="block space-y-1">
                 <span className="text-xs text-slate-400">Plan Tier</span>

@@ -173,6 +173,32 @@ class IsApprovedEmployeeOrAdmin(BasePermission):
 class EmailOrUsernameLoginView(TokenObtainPairView):
     serializer_class = EmailOrUsernameTokenObtainPairSerializer
 
+    def post(self, request, *args, **kwargs):
+        ip = _get_client_ip(request)
+        identifier = str(
+            request.data.get('username') or request.data.get('email') or ''
+        ).strip().lower()
+
+        if not _cache_incr_limited(f'login_ip:{ip}', limit=10, window_seconds=900):
+            return Response(
+                {'detail': 'Bahut zyada login attempts hue hain. 15 minute baad dubara koshish karein.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        if identifier and not _cache_incr_limited(f'login_user:{identifier}', limit=5, window_seconds=900):
+            return Response(
+                {'detail': 'Is account par bahut zyada failed attempts hue hain. 15 minute baad try karein.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        response = super().post(request, *args, **kwargs)
+        if response.status_code == status.HTTP_200_OK and identifier:
+            try:
+                cache.delete(f'login_user:{identifier}')
+            except Exception:
+                pass
+        return response
+
 
 def record_audit(actor, action, target_type, target_id='', details=None):
     actor_role = ''
