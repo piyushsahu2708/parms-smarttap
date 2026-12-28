@@ -74,4 +74,6 @@ urlpatterns = [
     path('admin/payouts/<int:payout_id>/settle/', views.admin_settle_payout_view, name='admin_settle_payout'),
     path('admin/finance/summary/', views.admin_finance_summary_view, name='admin_finance_summary'),
     path('admin/exports/<str:export_type>/', views.admin_export_csv_view, name='admin_export_csv'),
+    path('automation/followups/due/', views.automation_followups_due_view, name='automation_followups_due'),
+    path('automation/followups/<int:contact_id>/mark-sent/', views.automation_followup_mark_sent_view, name='automation_followup_mark_sent'),
 ]

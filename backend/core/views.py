@@ -7,6 +7,7 @@ import secrets
 from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib import error as url_error
+from urllib import parse as url_parse
 from urllib import request as url_request
 from zoneinfo import ZoneInfo
 
@@ -2559,3 +2560,75 @@ def admin_export_csv_view(request, export_type):
     resp = StreamingHttpResponse(_rows(), content_type='text/csv; charset=utf-8')
     resp['Content-Disposition'] = f'attachment; filename="parms-{export_type}.csv"'
     return resp
+
+
+def _has_valid_automation_key(request) -> bool:
+    expected = (getattr(settings, 'AUTOMATION_API_KEY', '') or '').strip()
+    provided = (request.headers.get('X-Automation-Key') or '').strip()
+    return bool(expected and provided and hmac.compare_digest(provided, expected))
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def automation_followups_due_view(request):
+    if not _has_valid_automation_key(request):
+        return Response({'detail': 'Invalid automation key.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    try:
+        days = int(request.query_params.get('days') or 30)
+    except (TypeError, ValueError):
+        days = 30
+    days = max(1, min(365, days))
+    cutoff = timezone.now() - timedelta(days=days)
+
+    qs = (
+        CustomerContact.objects.select_related('shop', 'shop__card_slot', 'shop__owner')
+        .filter(
+            whatsapp_opt_in=True,
+            last_visit_at__lte=cutoff,
+            shop__status='active',
+        )
+        .exclude(followup_status='sent')
+        .order_by('last_visit_at')[:500]
+    )
+
+    now = timezone.now()
+    rows = []
+    for c in qs:
+        shop = c.shop
+        slot_code = shop.card_slot.code if shop and shop.card_slot else ''
+        owner_email = shop.owner.email if shop and shop.owner else ''
+        phone_digits = ''.join(ch for ch in (c.phone_normalized or '') if ch.isdigit())
+        days_since = max(days, (now - c.last_visit_at).days) if c.last_visit_at else days
+        msg_text = (
+            f"Hi {c.name or 'there'}, it's been {days_since} days since your visit "
+            f"to {shop.name}. We'd love to welcome you back!"
+        )
+        rows.append({
+            'contact_id': c.id,
+            'shop_id': shop.id,
+            'shop_name': shop.name,
+            'slot_code': slot_code,
+            'owner_email': owner_email,
+            'name': c.name or '',
+            'phone': phone_digits,
+            'last_visit_at': c.last_visit_at.date().isoformat() if c.last_visit_at else '',
+            'days_since': days_since,
+            'wa_link': f'https://wa.me/{phone_digits}?text={url_parse.quote(msg_text)}' if phone_digits else '',
+            'message': msg_text,
+        })
+
+    return Response({'days': days, 'count': len(rows), 'followups': rows})
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def automation_followup_mark_sent_view(request, contact_id):
+    if not _has_valid_automation_key(request):
+        return Response({'detail': 'Invalid automation key.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    contact = get_object_or_404(CustomerContact.objects.select_related('shop'), id=contact_id)
+    contact.followup_status = 'sent'
+    contact.last_followup_at = timezone.now()
+    contact.save(update_fields=['followup_status', 'last_followup_at'])
+    return Response({'id': contact.id, 'followup_status': 'sent'})
