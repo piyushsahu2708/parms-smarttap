@@ -57,12 +57,12 @@ export default function RequestAccount() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-6"
+        className="w-full max-w-md space-y-3 rounded-2xl border border-border bg-secondary p-6"
       >
-        <h1 className="text-xl font-bold text-white">Request Shop Account</h1>
+        <h1 className="text-xl font-bold text-foreground">Request Shop Account</h1>
         {error && <p className="text-sm text-rose-400 break-words">{error}</p>}
         {success && <p className="text-sm text-emerald-400">{success}</p>}
 
@@ -72,7 +72,7 @@ export default function RequestAccount() {
           value={form.shop_name}
           onChange={handleChange}
           required
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
         />
         <input
           name="phone"
@@ -80,7 +80,7 @@ export default function RequestAccount() {
           value={form.phone}
           onChange={handleChange}
           required
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
         />
         <input
           name="city"
@@ -88,7 +88,7 @@ export default function RequestAccount() {
           value={form.city}
           onChange={handleChange}
           required
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
         />
         <input
           name="email"
@@ -97,7 +97,7 @@ export default function RequestAccount() {
           value={form.email}
           onChange={handleChange}
           required
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
         />
         <input
           name="username"
@@ -105,7 +105,7 @@ export default function RequestAccount() {
           value={form.username}
           onChange={handleChange}
           required
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
         />
         <input
           name="password"
@@ -114,14 +114,14 @@ export default function RequestAccount() {
           value={form.password}
           onChange={handleChange}
           required
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
         />
 
         <select
           name="category"
           value={form.category}
           onChange={handleChange}
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
         >
           <option value="Restaurant / Cafe">Restaurant / Cafe</option>
           <option value="Clinic / Doctor">Clinic / Doctor</option>
@@ -131,12 +131,12 @@ export default function RequestAccount() {
 
         <button
           disabled={submitting}
-          className="w-full rounded-xl bg-emerald-500 py-2.5 font-semibold text-slate-950 disabled:opacity-60"
+          className="w-full rounded-xl bg-emerald-500 py-2.5 font-semibold text-primary-foreground disabled:opacity-60"
         >
           {submitting ? 'Submitting...' : 'Submit for Approval'}
         </button>
 
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs text-muted-foreground">
           Already approved?{' '}
           <Link to="/login" className="text-emerald-400 underline">
             Login

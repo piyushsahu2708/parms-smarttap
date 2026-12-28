@@ -123,15 +123,15 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
-      <div className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6 shadow-2xl shadow-[#0F4C9C]/20">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="w-full max-w-sm space-y-4 rounded-2xl border border-primary/30 bg-background p-6 shadow-2xl shadow-brand-blue/20">
         <div className="mb-2 flex flex-col items-center">
           <ParmsLogoMark className="h-14 w-14" />
-          <span className="mt-2 text-[10px] font-semibold tracking-[0.22em] text-[#D4A72C]">
+          <span className="mt-2 text-xs font-semibold tracking-[0.22em] text-primary">
             PARMS GROUP COMPANY
           </span>
-          <h1 className="mt-1 text-xl font-bold text-white">Forgot Password</h1>
-          <p className="mt-1 text-center text-xs text-slate-400">
+          <h1 className="mt-1 text-xl font-bold text-foreground">Forgot Password</h1>
+          <p className="mt-1 text-center text-xs text-muted-foreground">
             {step === 'email' && 'Enter your registered email to receive a 6-digit OTP.'}
             {step === 'otp' && `Enter the 6-digit OTP sent to ${email} and set a new password.`}
             {step === 'success' && 'Your password has been updated.'}
@@ -160,12 +160,12 @@ export default function ForgotPassword() {
               onChange={(e) => setEmail(e.target.value)}
               disabled={loading}
               required
-              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
+              className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:border-primary/70 focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] hover:bg-[#e5ba40] disabled:opacity-60 transition"
+              className="w-full rounded-xl bg-primary py-2.5 font-semibold text-background hover:bg-primary/90 disabled:opacity-60 transition"
             >
               {loading ? 'Sending OTP...' : 'Send OTP'}
             </button>
@@ -184,7 +184,7 @@ export default function ForgotPassword() {
               onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
               disabled={loading}
               required
-              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-center text-base tracking-[0.35em] text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
+              className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2.5 text-center text-base tracking-[0.35em] text-foreground placeholder-muted-foreground focus:border-primary/70 focus:outline-none"
             />
             <input
               type="password"
@@ -194,7 +194,7 @@ export default function ForgotPassword() {
               onChange={(e) => setNewPassword(e.target.value)}
               disabled={loading}
               required
-              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
+              className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:border-primary/70 focus:outline-none"
             />
             <input
               type="password"
@@ -204,17 +204,17 @@ export default function ForgotPassword() {
               onChange={(e) => setConfirmPassword(e.target.value)}
               disabled={loading}
               required
-              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
+              className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:border-primary/70 focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] hover:bg-[#e5ba40] disabled:opacity-60 transition"
+              className="w-full rounded-xl bg-primary py-2.5 font-semibold text-background hover:bg-primary/90 disabled:opacity-60 transition"
             >
               {loading ? 'Resetting password...' : 'Reset Password'}
             </button>
 
-            <div className="flex items-center justify-between text-xs text-slate-400">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
               <button
                 type="button"
                 onClick={() => {
@@ -224,7 +224,7 @@ export default function ForgotPassword() {
                   setMessage('');
                 }}
                 disabled={loading}
-                className="text-slate-300 underline hover:text-white disabled:opacity-60"
+                className="text-foreground/80 underline hover:text-foreground disabled:opacity-60"
               >
                 Change email
               </button>
@@ -232,7 +232,7 @@ export default function ForgotPassword() {
                 type="button"
                 onClick={handleResendOtp}
                 disabled={loading || cooldown > 0}
-                className="text-[#D4A72C] underline hover:text-[#e5ba40] disabled:opacity-50"
+                className="text-primary underline hover:text-primary disabled:opacity-50"
               >
                 {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
               </button>
@@ -248,16 +248,16 @@ export default function ForgotPassword() {
             <button
               type="button"
               onClick={() => navigate('/login')}
-              className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] hover:bg-[#e5ba40] transition"
+              className="w-full rounded-xl bg-primary py-2.5 font-semibold text-background hover:bg-primary/90 transition"
             >
               Go to Login
             </button>
           </div>
         )}
 
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs text-muted-foreground">
           Remembered your password?{' '}
-          <Link to="/login" className="text-[#D4A72C] underline hover:text-[#e5ba40]">
+          <Link to="/login" className="text-primary underline hover:text-primary">
             Back to Login
           </Link>
         </p>

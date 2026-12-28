@@ -213,18 +213,18 @@ export default function EmployeeDashboard() {
   const isExistingOwner = form.owner_mode === 'existing';
 
   return (
-    <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6">
+    <div className="min-h-screen bg-background text-foreground px-4 py-6">
       <div className="mx-auto max-w-2xl space-y-5">
         <header className="flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-emerald-300">Parms Sales Field Console</p>
-            <h1 className="text-xl font-bold text-white">Employee Onboarding</h1>
+            <h1 className="text-xl font-bold text-foreground">Employee Onboarding</h1>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => loadData()}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs"
+              className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-xs"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
@@ -242,34 +242,34 @@ export default function EmployeeDashboard() {
         {msg && <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-3 text-xs text-emerald-200">{msg}</div>}
 
         <section className="grid grid-cols-3 gap-2.5 text-xs">
-          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-            <div className="text-slate-400">Earned</div>
-            <div className="mt-1 text-base font-extrabold text-white tabular-nums">{formatInr(earnedTotal)}</div>
+          <div className="rounded-xl border border-border bg-card p-3">
+            <div className="text-muted-foreground">Earned</div>
+            <div className="mt-1 text-base font-extrabold text-foreground tabular-nums">{formatInr(earnedTotal)}</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-            <div className="text-slate-400">Paid</div>
+          <div className="rounded-xl border border-border bg-card p-3">
+            <div className="text-muted-foreground">Paid</div>
             <div className="mt-1 text-base font-extrabold text-emerald-300 tabular-nums">{formatInr(paidTotal)}</div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-            <div className="text-slate-400">Pending / Due</div>
+          <div className="rounded-xl border border-border bg-card p-3">
+            <div className="text-muted-foreground">Pending / Due</div>
             <div className="mt-1 text-base font-extrabold text-amber-300 tabular-nums">{formatInr(dueTotal)}</div>
           </div>
         </section>
 
-        <form onSubmit={handleOnboard} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
+        <form onSubmit={handleOnboard} className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm shadow-black/20">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
               <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot &amp; Initial Links
             </h2>
             <Tabs
               value={form.owner_mode}
               onValueChange={(val) => setForm((prev) => ({ ...prev, owner_mode: val }))}
             >
-              <TabsList className="h-auto bg-[#070D17] border border-slate-700 p-0.5 rounded-lg">
-                <TabsTrigger value="new" className="px-2.5 py-1 text-[11px] data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+              <TabsList className="h-auto bg-background border border-border p-0.5 rounded-lg">
+                <TabsTrigger value="new" className="px-2.5 py-1 text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-colors">
                   New Owner
                 </TabsTrigger>
-                <TabsTrigger value="existing" className="px-2.5 py-1 text-[11px] data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                <TabsTrigger value="existing" className="px-2.5 py-1 text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-colors">
                   Existing Owner
                 </TabsTrigger>
               </TabsList>
@@ -277,7 +277,7 @@ export default function EmployeeDashboard() {
           </div>
 
           {isExistingOwner && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-[11px] text-emerald-200">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">
               Same owner ke multiple businesses (Hospital, Cloth Store, Restaurant) ke liye existing email/username daalein — naya slot aur dual QR bind hoga.
             </div>
           )}
@@ -287,7 +287,7 @@ export default function EmployeeDashboard() {
               value={form.card_code}
               onChange={(e) => setForm({ ...form, card_code: e.target.value })}
               required
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             >
               <option value="">{slots.length ? 'Select live unassigned slot' : 'No live slots available'}</option>
               {slots.map((s) => (
@@ -302,7 +302,7 @@ export default function EmployeeDashboard() {
               required
               value={form.shop_name}
               onChange={(e) => setForm({ ...form, shop_name: e.target.value })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
             <input
               type="text"
@@ -310,7 +310,7 @@ export default function EmployeeDashboard() {
               required={!isExistingOwner}
               value={form.owner_username}
               onChange={(e) => setForm({ ...form, owner_username: e.target.value })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
             <input
               type="email"
@@ -318,7 +318,7 @@ export default function EmployeeDashboard() {
               required
               value={form.owner_email}
               onChange={(e) => setForm({ ...form, owner_email: e.target.value })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
             {!isExistingOwner && (
               <input
@@ -328,7 +328,7 @@ export default function EmployeeDashboard() {
                 minLength={6}
                 value={form.owner_password}
                 onChange={(e) => setForm({ ...form, owner_password: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
             )}
             <input
@@ -336,19 +336,19 @@ export default function EmployeeDashboard() {
               placeholder="Phone"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
             <input
               type="text"
               placeholder="City"
               value={form.city}
               onChange={(e) => setForm({ ...form, city: e.target.value })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
             <select
               value={form.business_category}
               onChange={(e) => setForm({ ...form, business_category: e.target.value })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             >
               <option value="other">Other</option>
               <option value="hospital">Hospital</option>
@@ -361,7 +361,7 @@ export default function EmployeeDashboard() {
           </div>
 
           <div className="space-y-2 pt-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Hub Links (Priority Order)
             </p>
             <input
@@ -369,7 +369,7 @@ export default function EmployeeDashboard() {
               placeholder="1. Google Review URL (https://...)"
               value={form.google_review_url}
               onChange={(e) => setForm({ ...form, google_review_url: e.target.value })}
-              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input
@@ -377,56 +377,56 @@ export default function EmployeeDashboard() {
                 placeholder="2. Website URL (https://...)"
                 value={form.website_url}
                 onChange={(e) => setForm({ ...form, website_url: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
               <input
                 type="text"
                 placeholder="3. WhatsApp number"
                 value={form.whatsapp_number}
                 onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
               <input
                 type="text"
                 placeholder="4. UPI Payment Link (upi://pay?...)"
                 value={form.upi_link}
                 onChange={(e) => setForm({ ...form, upi_link: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
               <input
                 type="url"
                 placeholder="5. Instagram URL"
                 value={form.instagram_url}
                 onChange={(e) => setForm({ ...form, instagram_url: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
               <input
                 type="url"
                 placeholder="6. LinkedIn URL"
                 value={form.linkedin_url}
                 onChange={(e) => setForm({ ...form, linkedin_url: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
               <input
                 type="url"
                 placeholder="7. YouTube URL"
                 value={form.youtube_url}
                 onChange={(e) => setForm({ ...form, youtube_url: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
               <input
                 type="url"
                 placeholder="8. Facebook URL"
                 value={form.facebook_url}
                 onChange={(e) => setForm({ ...form, facebook_url: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
               <input
                 type="url"
                 placeholder="9. X (Twitter) URL"
                 value={form.x_url}
                 onChange={(e) => setForm({ ...form, x_url: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
               />
             </div>
             <input
@@ -434,13 +434,13 @@ export default function EmployeeDashboard() {
               placeholder="10. Google Maps URL"
               value={form.maps_url}
               onChange={(e) => setForm({ ...form, maps_url: e.target.value })}
-              className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
           </div>
 
           <button
             disabled={busy || !form.card_code}
-            className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 disabled:opacity-60"
+            className="w-full rounded-xl bg-primary py-2.5 text-xs font-bold text-primary-foreground disabled:opacity-60 transition-colors"
           >
             {busy
               ? 'Onboarding...'
@@ -450,8 +450,8 @@ export default function EmployeeDashboard() {
           </button>
         </form>
 
-        <form onSubmit={handleSlotRequest} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5">
-          <h2 className="text-sm font-bold text-white">Request Extra Stock Slots</h2>
+        <form onSubmit={handleSlotRequest} className="rounded-xl border border-border bg-card p-4 space-y-2.5 shadow-sm shadow-black/20">
+          <h2 className="text-sm font-bold text-foreground">Request Extra Stock Slots</h2>
           <div className="grid grid-cols-3 gap-2">
             <input
               type="number"
@@ -459,14 +459,14 @@ export default function EmployeeDashboard() {
               max={250}
               value={quotaReq.quantity}
               onChange={(e) => setQuotaReq({ ...quotaReq, quantity: Number(e.target.value) })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
             <input
               type="text"
               placeholder="City"
               value={quotaReq.city}
               onChange={(e) => setQuotaReq({ ...quotaReq, city: e.target.value })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground"
             />
             <button
               type="submit"
@@ -479,19 +479,19 @@ export default function EmployeeDashboard() {
         </form>
 
         <section className="space-y-2.5">
-          <h2 className="text-sm font-bold text-white">My Payout History ({myPayouts.length})</h2>
+          <h2 className="text-sm font-bold text-foreground">My Payout History ({myPayouts.length})</h2>
           {myPayouts.length === 0 ? (
-            <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs text-slate-400">
+            <div className="rounded-xl border border-border bg-card p-3.5 text-xs text-muted-foreground">
               Abhi koi payout entry nahi hai.
             </div>
           ) : (
             myPayouts.map((p) => (
-              <div key={p.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs flex items-center justify-between gap-2">
+              <div key={p.id} className="rounded-xl border border-border bg-card p-3.5 text-xs flex items-center justify-between gap-2">
                 <div>
-                  <p className="font-bold text-white">
+                  <p className="font-bold text-foreground">
                     {p.period_start} → {p.period_end} · {p.units_sold} units
                   </p>
-                  <p className="text-slate-400 tabular-nums">
+                  <p className="text-muted-foreground tabular-nums">
                     Earned: {formatInr(p.earned_commission)} · Paid: {formatInr(p.paid_amount)}
                     {p.utr_ref ? ` · UTR: ${p.utr_ref}` : ''}
                   </p>
@@ -505,15 +505,15 @@ export default function EmployeeDashboard() {
         </section>
 
         <section className="space-y-2.5">
-          <h2 className="text-sm font-bold text-white">My Onboarded Shops ({myShops.length})</h2>
+          <h2 className="text-sm font-bold text-foreground">My Onboarded Shops ({myShops.length})</h2>
           {myShops.map((shop) => {
             const isEditing = editingShopId === shop.id;
             return (
-              <div key={shop.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs space-y-3">
+              <div key={shop.id} className="rounded-xl border border-border bg-card p-3.5 text-xs space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="font-bold text-white">{shop.name}</p>
-                    <p className="text-slate-400">
+                    <p className="font-bold text-foreground">{shop.name}</p>
+                    <p className="text-muted-foreground">
                       Slot: {shop.card_code} · {shop.city} · Owner: {shop.username || '—'}
                       {shop.review_url_locked ? ' · Review Locked' : ''}
                     </p>
@@ -522,25 +522,25 @@ export default function EmployeeDashboard() {
                     <button
                       type="button"
                       onClick={() => (isEditing ? setEditingShopId(null) : openEditUrls(shop))}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1 text-emerald-300 hover:border-emerald-500/50"
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-emerald-300 hover:border-emerald-500/50"
                     >
                       {isEditing ? <X className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
                       {isEditing ? 'Cancel' : 'Edit URLs'}
                     </button>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-emerald-300">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-emerald-300">
                       <QrCode className="h-3.5 w-3.5" /> {shop.status}
                     </span>
                   </div>
                 </div>
 
                 {isEditing && (
-                  <div className="rounded-xl border border-slate-800 bg-[#070D17] p-3 space-y-2.5">
+                  <div className="rounded-xl border border-border bg-background p-3 space-y-2.5">
                     <input
                       type="url"
                       placeholder="Google Review URL (https://...)"
                       value={urlDraft.google_review_url}
                       onChange={(e) => setUrlDraft({ ...urlDraft, google_review_url: e.target.value })}
-                      className="w-full rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      className="w-full rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
@@ -548,56 +548,56 @@ export default function EmployeeDashboard() {
                         placeholder="Website URL"
                         value={urlDraft.website_url}
                         onChange={(e) => setUrlDraft({ ...urlDraft, website_url: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                        className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                       />
                       <input
                         type="text"
                         placeholder="WhatsApp number"
                         value={urlDraft.whatsapp_number}
                         onChange={(e) => setUrlDraft({ ...urlDraft, whatsapp_number: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                        className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                       />
                       <input
                         type="text"
                         placeholder="UPI Link"
                         value={urlDraft.upi_link}
                         onChange={(e) => setUrlDraft({ ...urlDraft, upi_link: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                        className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                       />
                       <input
                         type="url"
                         placeholder="Instagram URL"
                         value={urlDraft.instagram_url}
                         onChange={(e) => setUrlDraft({ ...urlDraft, instagram_url: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                        className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                       />
                       <input
                         type="url"
                         placeholder="LinkedIn URL"
                         value={urlDraft.linkedin_url}
                         onChange={(e) => setUrlDraft({ ...urlDraft, linkedin_url: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                        className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                       />
                       <input
                         type="url"
                         placeholder="YouTube URL"
                         value={urlDraft.youtube_url}
                         onChange={(e) => setUrlDraft({ ...urlDraft, youtube_url: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                        className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                       />
                       <input
                         type="url"
                         placeholder="Facebook URL"
                         value={urlDraft.facebook_url}
                         onChange={(e) => setUrlDraft({ ...urlDraft, facebook_url: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                        className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                       />
                       <input
                         type="url"
                         placeholder="X (Twitter) URL"
                         value={urlDraft.x_url}
                         onChange={(e) => setUrlDraft({ ...urlDraft, x_url: e.target.value })}
-                        className="rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                        className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                       />
                     </div>
                     <input
@@ -605,13 +605,13 @@ export default function EmployeeDashboard() {
                       placeholder="Google Maps URL"
                       value={urlDraft.maps_url}
                       onChange={(e) => setUrlDraft({ ...urlDraft, maps_url: e.target.value })}
-                      className="w-full rounded-lg border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs text-white"
+                      className="w-full rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground"
                     />
                     <button
                       type="button"
                       disabled={savingShopId === shop.id}
                       onClick={() => handleSaveShopUrls(shop.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground disabled:opacity-60 transition-colors"
                     >
                       <Save className="h-3.5 w-3.5" />
                       {savingShopId === shop.id ? 'Saving...' : 'Save URLs'}

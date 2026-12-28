@@ -60,14 +60,14 @@ export default function SplashBurst({
         if (e.key === 'Enter' || e.key === ' ') handleTap();
       }}
       aria-label="Tap Parms logo to enter login"
-      className={`fixed inset-0 z-50 flex cursor-pointer select-none items-center justify-center overflow-hidden bg-[#040b16] transition-opacity duration-500 ease-out ${
+      className={`fixed inset-0 z-50 flex cursor-pointer select-none items-center justify-center overflow-hidden bg-background transition-opacity duration-500 ease-out ${
         isBurst ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
       {/* Layer 1 — Inner Gold Ring */}
       <span
         style={{ transitionDelay: '0ms' }}
-        className={`absolute h-32 w-32 rounded-full border-2 border-[#D4A72C]/80 transition-all duration-1000 ease-out ${
+        className={`absolute h-32 w-32 rounded-full border-2 border-primary/80 transition-all duration-1000 ease-out ${
           isBurst
             ? 'scale-[4.5] opacity-0'
             : isExpanded
@@ -79,7 +79,7 @@ export default function SplashBurst({
       {/* Layer 2 — Royal Blue Ring */}
       <span
         style={{ transitionDelay: '180ms' }}
-        className={`absolute h-32 w-32 rounded-full border-2 border-[#0F4C9C]/75 transition-all duration-1000 ease-out ${
+        className={`absolute h-32 w-32 rounded-full border-2 border-brand-blue/75 transition-all duration-1000 ease-out ${
           isBurst
             ? 'scale-[6] opacity-0'
             : isExpanded
@@ -91,7 +91,7 @@ export default function SplashBurst({
       {/* Layer 3 — Outer Gold Soft Ring */}
       <span
         style={{ transitionDelay: '360ms' }}
-        className={`absolute h-32 w-32 rounded-full border border-[#D4A72C]/50 transition-all duration-1000 ease-out ${
+        className={`absolute h-32 w-32 rounded-full border border-primary/50 transition-all duration-1000 ease-out ${
           isBurst
             ? 'scale-[7.5] opacity-0'
             : isExpanded
@@ -103,7 +103,7 @@ export default function SplashBurst({
       {/* Layer 4 — Ambient Blue Glow Wave */}
       <span
         style={{ transitionDelay: '220ms' }}
-        className={`absolute h-36 w-36 rounded-full bg-[#0F4C9C]/25 blur-2xl transition-all duration-1000 ease-out ${
+        className={`absolute h-36 w-36 rounded-full bg-brand-blue/25 blur-2xl transition-all duration-1000 ease-out ${
           isBurst
             ? 'scale-[7] opacity-0'
             : isExpanded
@@ -123,7 +123,7 @@ export default function SplashBurst({
         }`}
       >
         <div
-          className={`flex h-28 w-28 items-center justify-center rounded-3xl border border-[#D4A72C]/50 bg-[#07152b] shadow-2xl shadow-[#0F4C9C]/50 ${
+          className={`flex h-28 w-28 items-center justify-center rounded-3xl border border-primary/50 bg-background shadow-2xl shadow-brand-blue/50 ${
             phase === 'idle' ? 'animate-pulse' : ''
           }`}
         >
@@ -131,14 +131,14 @@ export default function SplashBurst({
         </div>
 
         <div className="text-center">
-          <div className="text-lg font-extrabold tracking-[0.22em] text-white">
+          <div className="text-lg font-extrabold tracking-[0.22em] text-foreground">
             {brandName}
           </div>
-          <div className="text-[10px] font-semibold tracking-[0.18em] text-[#D4A72C]">
+          <div className="text-xs font-semibold tracking-[0.18em] text-primary">
             {subLabel}
           </div>
           {phase === 'idle' && (
-            <div className="mt-4 text-xs tracking-widest uppercase text-slate-400">
+            <div className="mt-4 text-xs tracking-widest uppercase text-muted-foreground">
               Tap to enter
             </div>
           )}

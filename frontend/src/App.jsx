@@ -86,7 +86,7 @@ function AdminRoute({ children }) {
 
   if (status === 'checking') {
     return (
-      <div className="min-h-screen bg-[#040b16] p-6 text-xs tracking-[0.2em] text-[#D4A72C]">
+      <div className="min-h-screen bg-background p-6 text-xs tracking-[0.2em] text-primary">
         VERIFYING ADMIN ACCESS...
       </div>
     );
@@ -152,7 +152,7 @@ function EmployeeRoute({ children }) {
 
   if (state === 'checking') {
     return (
-      <div className="min-h-screen bg-[#070D17] p-6 text-xs tracking-[0.2em] text-emerald-300">
+      <div className="min-h-screen bg-background p-6 text-xs tracking-[0.2em] text-emerald-300">
         VERIFYING EMPLOYEE ACCESS...
       </div>
     );
@@ -177,9 +177,9 @@ class ErrorBoundary extends Component {
   render() {
     if (this.state.error) {
       return (
-        <div className="min-h-screen bg-slate-950 p-6 text-rose-300">
+        <div className="min-h-screen bg-background p-6 text-rose-300">
           <h1 className="text-lg font-bold">Frontend Error</h1>
-          <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-rose-900 bg-slate-900 p-4 text-xs">
+          <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-rose-900 bg-secondary p-4 text-xs">
             {String(this.state.error?.stack || this.state.error)}
           </pre>
         </div>
@@ -196,7 +196,7 @@ export default function App() {
         <Toaster richColors position="top-center" />
         <Suspense
           fallback={
-            <div className="min-h-screen bg-slate-950 p-6 text-slate-300">
+            <div className="min-h-screen bg-background p-6 text-foreground/80">
               Loading Parms SmartTap...
             </div>
           }

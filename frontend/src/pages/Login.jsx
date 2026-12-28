@@ -107,18 +107,18 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <SplashBurst oncePerSession={true} onDone={handleSplashDone} />
       {checkingSession ? (
         <div className="flex flex-col items-center gap-3">
           <ParmsLogoMark className="h-14 w-14 opacity-90" />
-          <span className="text-xs tracking-[0.2em] text-[#D4A72C]">OPENING DASHBOARD...</span>
+          <span className="text-xs tracking-[0.2em] text-primary">OPENING DASHBOARD...</span>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6">
+        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-4 rounded-2xl border border-primary/30 bg-background p-6">
           <div className="flex flex-col items-center">
             <ParmsLogoMark className="h-16 w-16" />
-            <h1 className="mt-2 text-xl font-bold text-white">Parms SmartTap Login</h1>
+            <h1 className="mt-2 text-xl font-bold text-foreground">Parms SmartTap Login</h1>
           </div>
           {error && <p className="text-sm text-rose-400 text-center">{error}</p>}
           <input
@@ -127,7 +127,7 @@ export default function Login() {
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             required
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white"
+            className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2.5 text-sm text-foreground"
           />
           <input
             type="password"
@@ -135,17 +135,17 @@ export default function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white"
+            className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2.5 text-sm text-foreground"
           />
-          <button disabled={loading} className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] disabled:opacity-60">
+          <button disabled={loading} className="w-full rounded-xl bg-primary py-2.5 font-semibold text-background disabled:opacity-60">
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
-          <p className="text-center text-xs text-slate-400">
-            <Link to="/forgot-password" className="text-[#D4A72C] underline">Forgot password?</Link>
+          <p className="text-center text-xs text-muted-foreground">
+            <Link to="/forgot-password" className="text-primary underline">Forgot password?</Link>
           </p>
 
-          <div className="border-t border-slate-800 pt-4 space-y-2">
-            <p className="text-center text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          <div className="border-t border-border pt-4 space-y-2">
+            <p className="text-center text-xs font-medium uppercase tracking-wider text-muted-foreground">
               Create New Account
             </p>
             <Link
@@ -156,7 +156,7 @@ export default function Login() {
             </Link>
             <Link
               to="/register/employee"
-              className="flex w-full items-center justify-center rounded-xl border border-[#0F4C9C]/50 bg-[#040b16] py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-800/70 transition"
+              className="flex w-full items-center justify-center rounded-xl border border-brand-blue/50 bg-background py-2.5 text-xs font-semibold text-foreground/90 hover:bg-accent transition"
             >
               Employee Account
             </Link>

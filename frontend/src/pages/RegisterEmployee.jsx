@@ -44,17 +44,17 @@ export default function RegisterEmployee() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
       {submitted ? (
-        <div className="w-full max-w-sm space-y-4 rounded-2xl border border-emerald-500/40 bg-[#07152b] p-6 text-center">
+        <div className="w-full max-w-sm space-y-4 rounded-2xl border border-emerald-500/40 bg-background p-6 text-center">
           <h1 className="text-lg font-bold text-emerald-300">Approval Pending</h1>
-          <p className="text-xs text-slate-300">
+          <p className="text-xs text-foreground/80">
             Aapka sales employee account submit ho gaya hai. Parms Admin approve karne ke baad aap
             field setup console access kar sakoge.
           </p>
           <Link
             to="/login"
-            className="inline-block rounded-xl bg-[#D4A72C] px-4 py-2 text-xs font-semibold text-[#040b16]"
+            className="inline-block rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-background"
           >
             Back to Login
           </Link>
@@ -62,12 +62,12 @@ export default function RegisterEmployee() {
       ) : (
         <form
           onSubmit={handleSubmit}
-          className="w-full max-w-sm space-y-3 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6"
+          className="w-full max-w-sm space-y-3 rounded-2xl border border-primary/30 bg-background p-6"
         >
           <div className="flex flex-col items-center">
             <ParmsLogoMark className="h-12 w-12" />
-            <h1 className="mt-2 text-lg font-bold text-white">Create Sales Employee Account</h1>
-            <p className="text-[11px] text-slate-400 text-center">
+            <h1 className="mt-2 text-lg font-bold text-foreground">Create Sales Employee Account</h1>
+            <p className="text-xs text-muted-foreground text-center">
               Requires Parms Admin approval before field onboarding access.
             </p>
           </div>
@@ -78,7 +78,7 @@ export default function RegisterEmployee() {
             required
             value={form.full_name}
             onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+            className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
           />
           <input
             type="text"
@@ -86,7 +86,7 @@ export default function RegisterEmployee() {
             required
             value={form.username}
             onChange={(e) => setForm({ ...form, username: e.target.value })}
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+            className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
           />
           <input
             type="email"
@@ -94,7 +94,7 @@ export default function RegisterEmployee() {
             required
             value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })}
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+            className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
           />
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -102,14 +102,14 @@ export default function RegisterEmployee() {
               placeholder="Phone"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+              className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
             />
             <input
               type="text"
               placeholder="City / Zone"
               value={form.city}
               onChange={(e) => setForm({ ...form, city: e.target.value })}
-              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+              className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
             />
           </div>
           <input
@@ -119,16 +119,16 @@ export default function RegisterEmployee() {
             minLength={6}
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+            className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
           />
           <button
             disabled={loading}
-            className="w-full rounded-xl bg-[#D4A72C] py-2.5 text-sm font-semibold text-[#040b16] disabled:opacity-60"
+            className="w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-background disabled:opacity-60"
           >
             {loading ? 'Submitting...' : 'Request Employee Access'}
           </button>
-          <p className="text-center text-xs text-slate-400">
-            <Link to="/login" className="text-[#D4A72C] underline">
+          <p className="text-center text-xs text-muted-foreground">
+            <Link to="/login" className="text-primary underline">
               Back to Login
             </Link>
           </p>

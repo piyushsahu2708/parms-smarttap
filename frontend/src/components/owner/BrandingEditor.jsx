@@ -300,7 +300,7 @@ export default function BrandingEditor({ shop, onSaved }) {
             </a>
           </div>
 
-          <div className="mx-auto w-full max-w-[320px] rounded-[28px] border-4 border-slate-900 bg-slate-50 overflow-hidden shadow-xl">
+          <div className="mx-auto w-full max-w-[320px] rounded-[28px] border-4 border-border bg-slate-50 overflow-hidden shadow-xl">
             <div className="aspect-[3/1] w-full bg-gradient-to-r from-slate-900 to-slate-700 overflow-hidden">
               {form.banner_url && (
                 <img
@@ -313,7 +313,7 @@ export default function BrandingEditor({ shop, onSaved }) {
 
             <div className="p-4 pt-0 space-y-3">
               <div className="-mt-7 flex items-end justify-between">
-                <div className="h-14 w-14 rounded-2xl border-4 border-white bg-white shadow overflow-hidden flex items-center justify-center">
+                <div className="h-14 w-14 rounded-xl border-4 border-white bg-white shadow overflow-hidden flex items-center justify-center">
                   {form.logo_url ? (
                     <img
                       src={form.logo_url}
@@ -326,7 +326,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                     </span>
                   )}
                 </div>
-                <Badge variant="secondary" className="text-[10px]">
+                <Badge variant="secondary" className="text-xs">
                   {form.category}
                 </Badge>
               </div>
@@ -355,23 +355,23 @@ export default function BrandingEditor({ shop, onSaved }) {
                 {form.review_templates.map((tpl, i) => (
                   <span
                     key={tpl.id || i}
-                    className="rounded-full bg-slate-900 text-white px-2.5 py-1 text-[10px] font-medium"
+                    className="rounded-full bg-secondary text-foreground px-2.5 py-1 text-xs font-medium"
                   >
                     {tpl.label || `Option ${i + 1}`}
                   </span>
                 ))}
               </div>
 
-              <div className="rounded-xl border bg-white p-2.5 text-[11px] text-slate-700 leading-relaxed">
+              <div className="rounded-xl border bg-white p-2.5 text-xs text-slate-700 leading-relaxed">
                 {form.review_templates[0]?.text || "Sample review text appears here..."}
               </div>
 
-              <div className="rounded-xl bg-slate-900 text-white text-center py-2 text-xs font-semibold">
+              <div className="rounded-xl bg-secondary text-foreground text-center py-2 text-xs font-semibold">
                 Copy &amp; Open Google Review
               </div>
 
               {!form.white_label_footer && (
-                <div className="text-center text-[10px] text-slate-400 pt-1">
+                <div className="text-center text-xs text-muted-foreground pt-1">
                   Powered by Parms SmartTap
                 </div>
               )}
