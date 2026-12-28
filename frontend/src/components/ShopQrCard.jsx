@@ -54,19 +54,19 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
   };
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-6 space-y-5">
+    <div className="rounded-2xl border border-border bg-secondary p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-white flex items-center gap-2">
+          <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
             <Nfc className="h-4 w-4 text-emerald-400" />
             QR Code & NFC Write Prep
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             {shopName || 'Unassigned Slot'} · Slot{' '}
-            <span className="font-mono text-slate-200">{cardCode}</span>
+            <span className="font-mono text-foreground/90">{cardCode}</span>
           </p>
         </div>
-        <span className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-[11px] text-slate-300">
+        <span className="rounded-full border border-border bg-accent px-3 py-1 text-xs text-foreground/80">
           NTAG213 Ready
         </span>
       </div>
@@ -90,8 +90,8 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
 
         <div className="space-y-4">
           <div>
-            <div className="text-xs font-medium text-slate-400">NFC / QR Hub URL</div>
-            <div className="mt-1.5 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs font-mono text-emerald-300 break-all">
+            <div className="text-xs font-medium text-muted-foreground">NFC / QR Hub URL</div>
+            <div className="mt-1.5 rounded-xl border border-border bg-background px-3.5 py-2.5 text-xs font-mono text-emerald-300 break-all">
               {hubUrl}
             </div>
           </div>
@@ -100,7 +100,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
             <button
               type="button"
               onClick={handleDownloadPng}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-emerald-400 transition"
             >
               <Download className="h-4 w-4" />
               Download QR PNG
@@ -108,7 +108,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
             <button
               type="button"
               onClick={handleCopyUrl}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700 transition"
+              className="inline-flex items-center gap-2 rounded-xl border border-border bg-accent px-4 py-2 text-xs font-medium text-foreground hover:bg-slate-700 transition"
             >
               {copiedPayload ? (
                 <Check className="h-4 w-4 text-emerald-400" />
@@ -119,14 +119,14 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
             </button>
           </div>
 
-          <ul className="space-y-1.5 text-xs text-slate-400 list-disc pl-4">
+          <ul className="space-y-1.5 text-xs text-muted-foreground list-disc pl-4">
             <li>
-              Pre-printed batch mein sirf <span className="text-slate-200">/s/&lt;code&gt;</span>{' '}
+              Pre-printed batch mein sirf <span className="text-foreground/90">/s/&lt;code&gt;</span>{' '}
               likho; client ka Google review link DB mein baad mein assign karo.
             </li>
             <li>
-              NFC Tools mein <span className="text-slate-200">Write -&gt; URL</span> se tag write
-              karke <span className="text-slate-200">Read</span> se confirm karo.
+              NFC Tools mein <span className="text-foreground/90">Write -&gt; URL</span> se tag write
+              karke <span className="text-foreground/90">Read</span> se confirm karo.
             </li>
             <li>Batch stock tags ko permanent lock mat karo; client handoff ke baad review lock on karo.</li>
           </ul>

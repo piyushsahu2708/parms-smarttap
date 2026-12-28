@@ -272,11 +272,11 @@ export default function ReviewHelper() {
                     className={`h-12 rounded-xl border flex flex-col items-center justify-center transition ${
                       activeStar
                         ? "border-amber-500 bg-amber-50 text-amber-600"
-                        : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                        : "border-slate-200 bg-white text-muted-foreground hover:bg-slate-50"
                     }`}
                   >
                     <Star className={`h-5 w-5 ${activeStar ? "fill-amber-400 text-amber-500" : ""}`} />
-                    <span className="text-[11px] font-medium mt-0.5">{value}</span>
+                    <span className="text-xs font-medium mt-0.5">{value}</span>
                   </button>
                 );
               })}
@@ -350,7 +350,7 @@ export default function ReviewHelper() {
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => postEvent("google_click")}
-                    className="flex items-center justify-center gap-1 text-xs text-slate-500 hover:text-slate-800 pt-1"
+                    className="flex items-center justify-center gap-1 text-xs text-muted-foreground hover:text-slate-800 pt-1"
                   >
                     Open Google directly without copying
                     <ExternalLink className="h-3 w-3" />
@@ -407,7 +407,7 @@ export default function ReviewHelper() {
         </Card>
 
         {!shop?.white_label_footer && (
-          <footer className="text-center text-xs text-slate-400 pt-1">
+          <footer className="text-center text-xs text-muted-foreground pt-1">
             Powered by <span className="font-medium text-slate-600">Parms SmartTap</span>
           </footer>
         )}

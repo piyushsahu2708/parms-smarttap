@@ -44,15 +44,15 @@ export default function RegisterOwner() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm space-y-3.5 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6"
+        className="w-full max-w-sm space-y-3.5 rounded-2xl border border-primary/30 bg-background p-6"
       >
         <div className="flex flex-col items-center">
           <ParmsLogoMark className="h-12 w-12" />
-          <h1 className="mt-2 text-lg font-bold text-white">Create Business Owner Account</h1>
-          <p className="text-[11px] text-slate-400 text-center">
+          <h1 className="mt-2 text-lg font-bold text-foreground">Create Business Owner Account</h1>
+          <p className="text-xs text-muted-foreground text-center">
             Instant signup — slot assignment & review URL lock managed by Parms Team.
           </p>
         </div>
@@ -65,7 +65,7 @@ export default function RegisterOwner() {
           required
           value={form.shop_name}
           onChange={(e) => setForm({ ...form, shop_name: e.target.value })}
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+          className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
         />
         <input
           type="text"
@@ -73,7 +73,7 @@ export default function RegisterOwner() {
           required
           value={form.username}
           onChange={(e) => setForm({ ...form, username: e.target.value })}
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+          className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
         />
         <input
           type="email"
@@ -81,7 +81,7 @@ export default function RegisterOwner() {
           required
           value={form.email}
           onChange={(e) => setForm({ ...form, email: e.target.value })}
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+          className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
         />
         <div className="grid grid-cols-2 gap-2">
           <input
@@ -89,14 +89,14 @@ export default function RegisterOwner() {
             placeholder="Phone"
             value={form.phone}
             onChange={(e) => setForm({ ...form, phone: e.target.value })}
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+            className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
           />
           <input
             type="text"
             placeholder="City"
             value={form.city}
             onChange={(e) => setForm({ ...form, city: e.target.value })}
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+            className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
           />
         </div>
         <input
@@ -106,17 +106,17 @@ export default function RegisterOwner() {
           minLength={6}
           value={form.password}
           onChange={(e) => setForm({ ...form, password: e.target.value })}
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+          className="w-full rounded-xl border border-brand-blue/40 bg-background px-3 py-2 text-sm text-foreground"
         />
         <button
           disabled={loading}
-          className="w-full rounded-xl bg-[#D4A72C] py-2.5 text-sm font-semibold text-[#040b16] disabled:opacity-60"
+          className="w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-background disabled:opacity-60"
         >
           {loading ? 'Creating...' : 'Create Owner Account'}
         </button>
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs text-muted-foreground">
           Already registered?{' '}
-          <Link to="/login" className="text-[#D4A72C] underline">
+          <Link to="/login" className="text-primary underline">
             Sign In
           </Link>
         </p>
