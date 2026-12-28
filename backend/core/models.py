@@ -72,7 +72,7 @@ class Shop(models.Model):
     name = models.CharField(max_length=150)
     phone = models.CharField(max_length=20, blank=True)
     city = models.CharField(max_length=80, default='Pune')
-    business_category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default='other')
+    business_category = models.CharField(max_length=80, default='other')
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     plan_tier = models.CharField(max_length=20, choices=PLAN_CHOICES, default='starter')
