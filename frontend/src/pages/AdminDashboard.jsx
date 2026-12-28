@@ -29,6 +29,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import api, { clearAuthStorage } from '../api';
 import DualQRCard from '../components/DualQRCard';
+import { Badge } from '@/components/ui/badge';
 
 const BATCH_HISTORY_KEY = 'parms_slot_batch_history_v1';
 
@@ -188,11 +189,13 @@ export default function AdminDashboard() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [shops, setShops] = useState([]);
+  const [shopSearch, setShopSearch] = useState('');
+  const [groupByOwner, setGroupByOwner] = useState(true);
   const [pendingShops, setPendingShops] = useState([]);
   const [slots, setSlots] = useState([]);
   const [batchHistory, setBatchHistory] = useState(() => sortBatchesSequential(loadStoredBatches()));
   const [deletingBatchId, setDeletingBatchId] = useState(null);
-  const [deleteSlotsWithBatch, setDeleteSlotsWithBatch] = useState(false);
+  const [deleteSlotsWithBatch, setDeleteSlotsWithBatch] = useState(true);
   const [employees, setEmployees] = useState([]);
   const [roles, setRoles] = useState([]);
   const [me, setMe] = useState(null);
@@ -275,6 +278,35 @@ export default function AdminDashboard() {
   };
 
   const sortedSlots = useMemo(() => sortSlotsSequential(slots), [slots]);
+
+  const filteredShops = useMemo(() => {
+    const q = shopSearch.trim().toLowerCase();
+    if (!q) return shops;
+    return shops.filter(
+      (s) =>
+        String(s.name || '').toLowerCase().includes(q) ||
+        String(s.card_code || '').toLowerCase().includes(q) ||
+        String(s.account_email || s.owner_email || '').toLowerCase().includes(q) ||
+        String(s.username || s.owner_username || '').toLowerCase().includes(q)
+    );
+  }, [shops, shopSearch]);
+
+  const groupedShops = useMemo(() => {
+    if (!groupByOwner) return null;
+    const map = new Map();
+    for (const s of filteredShops) {
+      const key = (s.account_email || s.owner_email || s.username || s.owner_username || `shop-${s.id}`).toLowerCase();
+      const entry = map.get(key) || {
+        key,
+        ownerLabel: s.account_email || s.owner_email || s.username || 'Owner',
+        username: s.username || s.owner_username || '',
+        shops: [],
+      };
+      entry.shops.push(s);
+      map.set(key, entry);
+    }
+    return Array.from(map.values());
+  }, [filteredShops, groupByOwner]);
 
   const syncNextRangeFromCount = (nextPrefix, nextCount, currentSlots = sortedSlots) => {
     const prefix = normalizePrefix(nextPrefix);
@@ -746,7 +778,7 @@ export default function AdminDashboard() {
   };
 
   const handleDeleteShop = async (shop) => {
-    if (!window.confirm(`Delete "${shop.name}" aur uska owner account?`)) return;
+    if (!window.confirm(`Delete "${shop.name}" aur uska owner account (agar koi aur shop nahi hai)?`)) return;
     setBusyId(shop.id);
     clearBanners();
     try {
@@ -979,6 +1011,44 @@ export default function AdminDashboard() {
     [shops, selectedShopId]
   );
   const recentLogs = summary?.recent_logs || auditLogs.slice(0, 6);
+
+  const renderShopRow = (s) => {
+    const linkedOrder = orders.find((o) => Number(o.shop) === Number(s.id));
+    return (
+      <div
+        key={s.id}
+        className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2"
+      >
+        <span className="min-w-0 break-words">
+          <strong>{s.name}</strong> · {s.card_code || '—'} · {s.business_category || 'other'} · {s.status}
+          {heldShopIds.has(Number(s.id)) && (
+            <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-200">
+              HOLD
+            </span>
+          )}
+        </span>
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleToggleOrderHold(linkedOrder?.id)}
+            className="text-amber-300 underline"
+          >
+            Hold Sync
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedShopId(s.id);
+              setSelectedQrShop(s);
+            }}
+            className="text-emerald-300 underline"
+          >
+            Get QRs
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const renderSidebarContent = (onSelectNav) => (
     <>
@@ -1657,7 +1727,28 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'shops' && (
-          <div className="space-y-2.5 text-xs">
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-3">
+              <input
+                type="text"
+                value={shopSearch}
+                onChange={(e) => setShopSearch(e.target.value)}
+                placeholder="Search shop, slot (pt-001), owner email, username..."
+                className="flex-1 min-w-[200px] rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+              />
+              <button
+                type="button"
+                onClick={() => setGroupByOwner((prev) => !prev)}
+                className={`rounded-xl border px-3 py-2 font-semibold ${
+                  groupByOwner
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                    : 'border-slate-700 bg-[#070D17] text-slate-300'
+                }`}
+              >
+                {groupByOwner ? 'Grouped by Owner' : 'Flat List'}
+              </button>
+            </div>
+
             {pendingShops.map((shop) => (
               <div
                 key={shop.id}
@@ -1688,43 +1779,26 @@ export default function AdminDashboard() {
                 </div>
               </div>
             ))}
-            {shops.map((s) => {
-              const linkedOrder = orders.find((o) => Number(o.shop) === Number(s.id));
-              return (
-                <div
-                  key={s.id}
-                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2"
-                >
-                  <span className="min-w-0 break-words">
-                    <strong>{s.name}</strong> · {s.card_code || '—'} · {s.status}
-                    {heldShopIds.has(Number(s.id)) && (
-                      <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-200">
-                        HOLD
+
+            {groupByOwner && groupedShops ? (
+              <div className="space-y-3">
+                {groupedShops.map((grp) => (
+                  <div key={grp.key} className="rounded-2xl border border-slate-800 bg-[#0B1220] p-3 space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="font-bold text-emerald-300 truncate">
+                        {grp.ownerLabel} {grp.username ? `(${grp.username})` : ''}
                       </span>
-                    )}
-                  </span>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleOrderHold(linkedOrder?.id)}
-                      className="text-amber-300 underline"
-                    >
-                      Hold Sync
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedShopId(s.id);
-                        setSelectedQrShop(s);
-                      }}
-                      className="text-emerald-300 underline"
-                    >
-                      Get QRs
-                    </button>
+                      <Badge variant="outline" className="border-slate-700 text-slate-300">
+                        {grp.shops.length} {grp.shops.length === 1 ? 'Shop' : 'Shops'}
+                      </Badge>
+                    </div>
+                    <div className="space-y-2">{grp.shops.map(renderShopRow)}</div>
                   </div>
-                </div>
-              );
-            })}
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-2">{filteredShops.map(renderShopRow)}</div>
+            )}
           </div>
         )}
 

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { LogOut, Pencil, PlusCircle, QrCode, RefreshCw, Save, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import api from '../api';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 function resolvePath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
@@ -19,6 +22,7 @@ function formatInr(val) {
 }
 
 const INITIAL_ONBOARD_FORM = {
+  owner_mode: 'new',
   card_code: '',
   shop_name: '',
   owner_username: '',
@@ -70,7 +74,7 @@ export default function EmployeeDashboard() {
   const [form, setForm] = useState(INITIAL_ONBOARD_FORM);
   const [quotaReq, setQuotaReq] = useState({ quantity: 25, city: 'Pune', reason: '' });
 
-  const loadData = async () => {
+  const loadData = async (preserveCode = '') => {
     setErrMsg('');
     try {
       const [slotsRes, shopsRes, payoutsRes] = await Promise.all([
@@ -82,9 +86,13 @@ export default function EmployeeDashboard() {
       setSlots(avail);
       setMyShops(Array.isArray(shopsRes.data) ? shopsRes.data : []);
       setMyPayouts(Array.isArray(payoutsRes.data) ? payoutsRes.data : []);
-      if (avail.length > 0) {
-        setForm((prev) => ({ ...prev, card_code: prev.card_code || avail[0].code }));
-      }
+      setForm((prev) => {
+        const stillValid = avail.some((s) => s.code === preserveCode || s.code === prev.card_code);
+        return {
+          ...prev,
+          card_code: stillValid ? (prev.card_code || preserveCode) : (avail[0]?.code || ''),
+        };
+      });
     } catch (err) {
       setErrMsg(err?.response?.data?.detail || 'Employee data load nahi ho paya.');
     }
@@ -92,6 +100,18 @@ export default function EmployeeDashboard() {
 
   useEffect(() => {
     loadData();
+    const onFocus = () => loadData();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') loadData();
+    };
+    const interval = window.setInterval(() => loadData(), 30000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -101,12 +121,37 @@ export default function EmployeeDashboard() {
     setErrMsg('');
     setMsg('');
     try {
-      const res = await api.post(resolvePath('/employee/onboard/'), form, { headers: getAuthHeaders() });
-      setMsg(`Shop "${res.data.name}" onboarded on slot ${res.data.card_code} (2 QRs active).`);
-      setForm(INITIAL_ONBOARD_FORM);
+      const payload =
+        form.owner_mode === 'existing'
+          ? {
+              ...form,
+              owner_username: form.owner_username.trim(),
+              owner_email: form.owner_email.trim(),
+              owner_password: '',
+            }
+          : form;
+      const res = await api.post(resolvePath('/employee/onboard/'), payload, {
+        headers: getAuthHeaders(),
+      });
+      const successText = `Shop "${res.data.name}" onboarded on slot ${res.data.card_code} (${
+        form.owner_mode === 'existing' ? 'linked to existing owner · ' : ''
+      }2 QRs active).`;
+      setMsg(successText);
+      toast.success(successText);
+      setForm((prev) => ({
+        ...INITIAL_ONBOARD_FORM,
+        owner_mode: prev.owner_mode,
+        city: prev.city,
+      }));
       await loadData();
     } catch (err) {
-      setErrMsg(err?.response?.data?.detail || 'Onboarding failed.');
+      const statusCode = err?.response?.status;
+      const detail = err?.response?.data?.detail || 'Onboarding failed.';
+      setErrMsg(detail);
+      toast.error(detail);
+      if (statusCode === 409) {
+        await loadData();
+      }
     } finally {
       setBusy(false);
     }
@@ -130,8 +175,11 @@ export default function EmployeeDashboard() {
       setMyShops((prev) => prev.map((s) => (s.id === shopId ? res.data : s)));
       setEditingShopId(null);
       setMsg(`URLs updated for "${res.data.name}".`);
+      toast.success(`URLs updated for "${res.data.name}".`);
     } catch (err) {
-      setErrMsg(err?.response?.data?.detail || 'URL update failed.');
+      const detail = err?.response?.data?.detail || 'URL update failed.';
+      setErrMsg(detail);
+      toast.error(detail);
     } finally {
       setSavingShopId(null);
     }
@@ -162,6 +210,7 @@ export default function EmployeeDashboard() {
   const earnedTotal = myPayouts.reduce((sum, p) => sum + Number(p.earned_commission || 0), 0);
   const paidTotal = myPayouts.reduce((sum, p) => sum + Number(p.paid_amount || 0), 0);
   const dueTotal = Math.max(0, earnedTotal - paidTotal);
+  const isExistingOwner = form.owner_mode === 'existing';
 
   return (
     <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6">
@@ -174,7 +223,7 @@ export default function EmployeeDashboard() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={loadData}
+              onClick={() => loadData()}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
@@ -208,9 +257,31 @@ export default function EmployeeDashboard() {
         </section>
 
         <form onSubmit={handleOnboard} className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
-          <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
-            <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot &amp; Initial Links
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
+              <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot &amp; Initial Links
+            </h2>
+            <Tabs
+              value={form.owner_mode}
+              onValueChange={(val) => setForm((prev) => ({ ...prev, owner_mode: val }))}
+            >
+              <TabsList className="h-auto bg-[#070D17] border border-slate-700 p-0.5 rounded-lg">
+                <TabsTrigger value="new" className="px-2.5 py-1 text-[11px] data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                  New Owner
+                </TabsTrigger>
+                <TabsTrigger value="existing" className="px-2.5 py-1 text-[11px] data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                  Existing Owner
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
+
+          {isExistingOwner && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-[11px] text-emerald-200">
+              Same owner ke multiple businesses (Hospital, Cloth Store, Restaurant) ke liye existing email/username daalein — naya slot aur dual QR bind hoga.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <select
               value={form.card_code}
@@ -218,7 +289,7 @@ export default function EmployeeDashboard() {
               required
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             >
-              <option value="">Select unassigned slot</option>
+              <option value="">{slots.length ? 'Select live unassigned slot' : 'No live slots available'}</option>
               {slots.map((s) => (
                 <option key={s.code} value={s.code}>
                   {s.code} ({s.city})
@@ -227,7 +298,7 @@ export default function EmployeeDashboard() {
             </select>
             <input
               type="text"
-              placeholder="Shop name"
+              placeholder="Shop name (e.g. City Hospital)"
               required
               value={form.shop_name}
               onChange={(e) => setForm({ ...form, shop_name: e.target.value })}
@@ -235,29 +306,31 @@ export default function EmployeeDashboard() {
             />
             <input
               type="text"
-              placeholder="Owner username"
-              required
+              placeholder={isExistingOwner ? 'Existing owner username (optional if email given)' : 'Owner username'}
+              required={!isExistingOwner}
               value={form.owner_username}
               onChange={(e) => setForm({ ...form, owner_username: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
             <input
               type="email"
-              placeholder="Owner email"
+              placeholder={isExistingOwner ? 'Existing owner email' : 'Owner email'}
               required
               value={form.owner_email}
               onChange={(e) => setForm({ ...form, owner_email: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
-            <input
-              type="password"
-              placeholder="Owner temporary password (min 6)"
-              required
-              minLength={6}
-              value={form.owner_password}
-              onChange={(e) => setForm({ ...form, owner_password: e.target.value })}
-              className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
-            />
+            {!isExistingOwner && (
+              <input
+                type="password"
+                placeholder="Owner temporary password (min 6)"
+                required
+                minLength={6}
+                value={form.owner_password}
+                onChange={(e) => setForm({ ...form, owner_password: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
+              />
+            )}
             <input
               type="text"
               placeholder="Phone"
@@ -272,13 +345,19 @@ export default function EmployeeDashboard() {
               onChange={(e) => setForm({ ...form, city: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
-            <input
-              type="text"
-              placeholder="Business category"
+            <select
               value={form.business_category}
               onChange={(e) => setForm({ ...form, business_category: e.target.value })}
               className="rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
-            />
+            >
+              <option value="other">Other</option>
+              <option value="hospital">Hospital</option>
+              <option value="clinic">Clinic / Doctor</option>
+              <option value="restaurant">Restaurant / Cafe</option>
+              <option value="retail">Retail / Cloth Store</option>
+              <option value="gym">Gym / Fitness</option>
+              <option value="salon">Salon / Spa</option>
+            </select>
           </div>
 
           <div className="space-y-2 pt-1">
@@ -360,10 +439,14 @@ export default function EmployeeDashboard() {
           </div>
 
           <button
-            disabled={busy}
+            disabled={busy || !form.card_code}
             className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 disabled:opacity-60"
           >
-            {busy ? 'Onboarding...' : 'Activate Shop & Bind Slot'}
+            {busy
+              ? 'Onboarding...'
+              : isExistingOwner
+              ? 'Link Shop to Existing Owner & Bind Slot'
+              : 'Activate Shop & Bind Slot'}
           </button>
         </form>
 
@@ -413,9 +496,9 @@ export default function EmployeeDashboard() {
                     {p.utr_ref ? ` · UTR: ${p.utr_ref}` : ''}
                   </p>
                 </div>
-                <span className="rounded-md bg-slate-800 px-2 py-1 text-emerald-300 font-semibold">
+                <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
                   {p.status}
-                </span>
+                </Badge>
               </div>
             ))
           )}
@@ -431,7 +514,7 @@ export default function EmployeeDashboard() {
                   <div>
                     <p className="font-bold text-white">{shop.name}</p>
                     <p className="text-slate-400">
-                      Slot: {shop.card_code} · {shop.city}
+                      Slot: {shop.card_code} · {shop.city} · Owner: {shop.username || '—'}
                       {shop.review_url_locked ? ' · Review Locked' : ''}
                     </p>
                   </div>

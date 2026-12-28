@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
+  Building2,
   Camera,
   Check,
   CheckCircle2,
@@ -45,10 +46,18 @@ import FollowupDueList from '@/components/owner/FollowupDueList';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 
+const ACTIVE_SHOP_STORAGE_KEY = 'parms_active_shop_id';
+
 function resolvePath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
   if (base.endsWith('/api')) return path;
   return path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+function withShopQuery(path, shopId) {
+  if (!shopId) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}shop_id=${encodeURIComponent(shopId)}`;
 }
 
 function normalizeUrlInput(raw) {
@@ -85,6 +94,9 @@ export default function OwnerDashboard() {
   const navigate = useNavigate();
   const loadedRef = useRef(false);
   const [activeTab, setActiveTab] = useState('home');
+  const [ownedShops, setOwnedShops] = useState([]);
+  const [activeShopId, setActiveShopId] = useState(() => localStorage.getItem(ACTIVE_SHOP_STORAGE_KEY) || '');
+  const [allShopsSummary, setAllShopsSummary] = useState(false);
   const [shop, setShop] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -126,6 +138,11 @@ export default function OwnerDashboard() {
 
   const syncShopState = (data) => {
     setShop(data);
+    if (data?.id) {
+      const sid = String(data.id);
+      setActiveShopId(sid);
+      localStorage.setItem(ACTIVE_SHOP_STORAGE_KEY, sid);
+    }
     setForm({
       name: data?.name || '',
       username: data?.username || '',
@@ -148,28 +165,51 @@ export default function OwnerDashboard() {
     });
   };
 
-  const loadOwnerRequests = async (headers) => {
+  const loadOwnerRequests = async (headers, shopId) => {
     try {
-      const res = await api.get(resolvePath('/owner/requests/'), { headers });
+      const res = await api.get(resolvePath(withShopQuery('/owner/requests/', shopId)), { headers });
       setOwnerRequests(Array.isArray(res.data) ? res.data : []);
     } catch {
       setOwnerRequests([]);
     }
   };
 
-  const loadFeedbackInbox = async (slotCodeForApi) => {
+  const loadFeedbackInbox = async (slotCodeForApi, shopId) => {
     const code = (slotCodeForApi || '').trim().toLowerCase();
     if (!code) return;
     setLoadingFeedback(true);
     try {
       const token = localStorage.getItem('parms_access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await api.get(resolvePath(`/owner/shops/${code}/feedback/`), { headers });
+      const res = await api.get(resolvePath(withShopQuery(`/owner/shops/${code}/feedback/`, shopId)), {
+        headers,
+      });
       setFeedbackList(Array.isArray(res.data) ? res.data : []);
     } catch {
       setFeedbackList([]);
     } finally {
       setLoadingFeedback(false);
+    }
+  };
+
+  const selectShopById = async (targetShopId) => {
+    const token = localStorage.getItem('parms_access_token');
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await api.get(resolvePath(withShopQuery('/owner/shop/', targetShopId)), { headers });
+      syncShopState(res.data);
+      setOwnedShops((prev) => prev.map((s) => (s.id === res.data.id ? res.data : s)));
+      await loadOwnerRequests(headers, res.data.id);
+      const code = (res.data?.card_code || res.data?.code || '').trim().toLowerCase();
+      if (code) {
+        await loadFeedbackInbox(code, res.data.id);
+      } else {
+        setFeedbackList([]);
+      }
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.detail || 'Selected shop load nahi ho paya.');
     }
   };
 
@@ -202,6 +242,7 @@ export default function OwnerDashboard() {
     localStorage.removeItem('parms_access_token');
     localStorage.removeItem('parms_refresh_token');
     localStorage.removeItem('parms_role');
+    localStorage.removeItem(ACTIVE_SHOP_STORAGE_KEY);
     sessionStorage.removeItem('parms_admin_verified_token');
     navigate('/login', { replace: true });
   };
@@ -236,23 +277,30 @@ export default function OwnerDashboard() {
       }
 
       try {
-        const res = await api.get(resolvePath('/owner/shop/'), { headers });
+        const listRes = await api.get(resolvePath('/owner/shops/'), { headers }).catch(() => ({ data: [] }));
+        const shopsArr = Array.isArray(listRes.data) ? listRes.data : [];
+        if (active) setOwnedShops(shopsArr);
+
+        const savedId = localStorage.getItem(ACTIVE_SHOP_STORAGE_KEY) || '';
+        const preferredShop =
+          shopsArr.find((s) => String(s.id) === String(savedId)) || shopsArr[0] || null;
+
+        const shopRes = await api.get(
+          resolvePath(withShopQuery('/owner/shop/', preferredShop?.id || savedId || '')),
+          { headers }
+        );
         if (!active) return;
-        syncShopState(res.data);
-        await loadOwnerRequests(headers);
-        const code = (res.data?.card_code || res.data?.code || '').trim().toLowerCase();
+        syncShopState(shopRes.data);
+        await loadOwnerRequests(headers, shopRes.data.id);
+        const code = (shopRes.data?.card_code || shopRes.data?.code || '').trim().toLowerCase();
         if (code) {
-          await loadFeedbackInbox(code);
+          await loadFeedbackInbox(code, shopRes.data.id);
         }
       } catch (err) {
         if (!active) return;
         const statusCode = err?.response?.status;
         if (statusCode === 401) {
-          localStorage.removeItem('parms_access_token');
-          localStorage.removeItem('parms_refresh_token');
-          localStorage.removeItem('parms_role');
-          sessionStorage.removeItem('parms_admin_verified_token');
-          navigate('/login', { replace: true });
+          handleLogout();
           return;
         }
 
@@ -299,9 +347,16 @@ export default function OwnerDashboard() {
       )}`
     : '';
 
-  const hubViews = Number(shop?.hub_views_count ?? shop?.hub_views ?? 0);
-  const reviewClicks = Number(shop?.review_clicks_count ?? shop?.review_clicks ?? 0);
-  const conversionRate = hubViews > 0 ? Math.round((reviewClicks / hubViews) * 100) : 0;
+  const shopHubViews = Number(shop?.hub_views_count ?? shop?.hub_views ?? 0);
+  const shopReviewClicks = Number(shop?.review_clicks_count ?? shop?.review_clicks ?? 0);
+  const totalHubViews = allShopsSummary
+    ? ownedShops.reduce((sum, s) => sum + Number(s.hub_views_count ?? s.hub_views ?? 0), 0)
+    : shopHubViews;
+  const totalReviewClicks = allShopsSummary
+    ? ownedShops.reduce((sum, s) => sum + Number(s.review_clicks_count ?? s.review_clicks ?? 0), 0)
+    : shopReviewClicks;
+  const conversionRate =
+    totalHubViews > 0 ? Math.round((totalReviewClicks / totalHubViews) * 100) : 0;
   const openFeedbackCount = feedbackList.filter((fb) => !fb.is_resolved).length;
 
   const activeShopPayload = {
@@ -337,6 +392,7 @@ export default function OwnerDashboard() {
       const { google_review_url: _ignoredReviewUrl, username: _ignoredUser, ...restForm } = form;
       const payload = {
         ...restForm,
+        shop_id: shop?.id || activeShopId || undefined,
         name: (form.name || '').trim(),
         city: (form.city || '').trim(),
         business_category: (form.business_category || '').trim(),
@@ -352,8 +408,11 @@ export default function OwnerDashboard() {
         x_url: normalizeUrlInput(form.x_url),
         maps_url: normalizeUrlInput(form.maps_url),
       };
-      const res = await api.patch(resolvePath('/owner/shop/'), payload, { headers });
+      const res = await api.patch(resolvePath(withShopQuery('/owner/shop/', shop?.id)), payload, {
+        headers,
+      });
       syncShopState(res.data);
+      setOwnedShops((prev) => prev.map((s) => (s.id === res.data.id ? res.data : s)));
       setStatusMsg('Changes saved & live stand updated.');
       toast.success('Changes saved & live stand updated.');
     } catch (err) {
@@ -412,8 +471,9 @@ export default function OwnerDashboard() {
       const token = localStorage.getItem('parms_access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
       await api.post(
-        resolvePath('/owner/requests/'),
+        resolvePath(withShopQuery('/owner/requests/', shop?.id)),
         {
+          shop_id: shop?.id,
           requested_value: normalizeUrlInput(reviewReqUrl),
           reason: reviewReqReason.trim(),
         },
@@ -424,7 +484,7 @@ export default function OwnerDashboard() {
       setShowReviewModal(false);
       setStatusMsg('Google Review URL change request admin ko bhej di gayi hai.');
       toast.success('Review URL change request sent to admin.');
-      await loadOwnerRequests(headers);
+      await loadOwnerRequests(headers, shop?.id);
     } catch (err) {
       if (err?.response?.status === 401) {
         handleLogout();
@@ -479,7 +539,7 @@ export default function OwnerDashboard() {
   };
 
   const weeklyBars = [
-    { day: 'Mon', taps: Math.max(20, hubViews * 2), clicks: Math.max(8, reviewClicks * 2) },
+    { day: 'Mon', taps: Math.max(20, totalHubViews * 2), clicks: Math.max(8, totalReviewClicks * 2) },
     { day: 'Tue', taps: 42, clicks: 19 },
     { day: 'Wed', taps: 58, clicks: 27 },
     { day: 'Thu', taps: 34, clicks: 15 },
@@ -516,6 +576,20 @@ export default function OwnerDashboard() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {ownedShops.length > 1 && (
+              <select
+                value={shop?.id || activeShopId || ''}
+                onChange={(e) => selectShopById(e.target.value)}
+                aria-label="Switch business"
+                className="rounded-xl border border-emerald-500/40 bg-[#121E30] px-2.5 py-1.5 text-xs font-semibold text-emerald-200 focus:outline-none"
+              >
+                {ownedShops.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.card_code || 'pending'})
+                  </option>
+                ))}
+              </select>
+            )}
             <Badge
               variant="outline"
               className="hidden sm:inline-flex border-emerald-400/40 bg-emerald-500/12 text-emerald-300 font-medium"
@@ -623,6 +697,42 @@ export default function OwnerDashboard() {
                 )}
               </div>
 
+              {ownedShops.length > 1 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  {ownedShops.map((s) => {
+                    const isSelected = !allShopsSummary && Number(s.id) === Number(shop?.id);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setAllShopsSummary(false);
+                          selectShopById(s.id);
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition ${
+                          isSelected
+                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                            : 'border-slate-700 bg-[#0D1624] text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Building2 className="h-3 w-3" /> {s.name} · {s.card_code || '—'}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setAllShopsSummary((prev) => !prev)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition ${
+                      allShopsSummary
+                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                        : 'border-slate-700 bg-[#0D1624] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    All ({ownedShops.length})
+                  </button>
+                </div>
+              )}
+
               <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/12 px-2.5 py-1 text-emerald-300 font-medium">
                   <Crown className="h-3 w-3" /> {shop?.status || 'pending'}
@@ -643,7 +753,8 @@ export default function OwnerDashboard() {
             <section className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-emerald-300 flex items-center gap-1.5">
-                  <TrendingUp className="h-4 w-4" /> Live Activity &amp; Stand Status
+                  <TrendingUp className="h-4 w-4" />{' '}
+                  {allShopsSummary ? 'Combined Activity (All Shops)' : 'Live Activity & Stand Status'}
                 </h2>
                 <span className="text-[11px] font-medium text-slate-300">{conversionRate}% CTR</span>
               </div>
@@ -651,12 +762,12 @@ export default function OwnerDashboard() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3">
                   <div className="text-[11px] text-slate-400">Hub Taps</div>
-                  <div className="mt-1 text-2xl font-extrabold text-white">{hubViews}</div>
+                  <div className="mt-1 text-2xl font-extrabold text-white">{totalHubViews}</div>
                   <div className="mt-1 text-[11px] text-emerald-400">Live NFC &amp; QR</div>
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3">
                   <div className="text-[11px] text-slate-400">Google Reviews</div>
-                  <div className="mt-1 text-2xl font-extrabold text-[#F2D16B]">{reviewClicks}</div>
+                  <div className="mt-1 text-2xl font-extrabold text-[#F2D16B]">{totalReviewClicks}</div>
                   <div className="mt-1 text-[11px] text-slate-400">Tracked redirects</div>
                 </div>
               </div>
@@ -847,7 +958,7 @@ export default function OwnerDashboard() {
                   <div>
                     <h1 className="text-lg font-bold text-white">Instant Link Management</h1>
                     <p className="text-xs text-slate-400">
-                      Updates live on your stand immediately (priority order).
+                      Updates live on {form.name || 'your stand'} immediately (priority order).
                     </p>
                   </div>
 
@@ -1063,11 +1174,11 @@ export default function OwnerDashboard() {
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
                       <div className="text-[10px] text-slate-400">Taps</div>
-                      <div className="mt-1 text-lg font-extrabold text-white">{hubViews}</div>
+                      <div className="mt-1 text-lg font-extrabold text-white">{totalHubViews}</div>
                     </div>
                     <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
                       <div className="text-[10px] text-slate-400">Reviews</div>
-                      <div className="mt-1 text-lg font-extrabold text-[#F2D16B]">{reviewClicks}</div>
+                      <div className="mt-1 text-lg font-extrabold text-[#F2D16B]">{totalReviewClicks}</div>
                     </div>
                     <div className="rounded-xl border border-slate-800 bg-[#121E30] p-3 text-center">
                       <div className="text-[10px] text-slate-400">CTR</div>
@@ -1119,7 +1230,7 @@ export default function OwnerDashboard() {
                     {hasAssignedSlot && (
                       <button
                         type="button"
-                        onClick={() => loadFeedbackInbox(rawSlotCode)}
+                        onClick={() => loadFeedbackInbox(rawSlotCode, shop?.id)}
                         className="rounded-lg border border-slate-700 bg-[#121E30] px-2.5 py-1 text-[11px] text-emerald-300 hover:bg-[#18283F]"
                       >
                         Refresh
