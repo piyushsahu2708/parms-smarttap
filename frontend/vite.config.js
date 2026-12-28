@@ -13,4 +13,11 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  server: {
+    host: true,
+    allowedHosts: ['sb-26ga568u8wst.vercel.run'],
+  },
+  preview: {
+    allowedHosts: ['sb-26ga568u8wst.vercel.run'],
+  },
 });
