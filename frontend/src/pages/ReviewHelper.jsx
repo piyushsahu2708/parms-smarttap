@@ -43,6 +43,9 @@ export default function ReviewHelper() {
   const [optIn, setOptIn] = useState(true);
   const [copied, setCopied] = useState(false);
 
+  const [bannerBroken, setBannerBroken] = useState(false);
+  const [logoBroken, setLogoBroken] = useState(false);
+
   const [feedbackReason, setFeedbackReason] = useState("Wait time");
   const [feedbackNote, setFeedbackNote] = useState("");
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
@@ -73,6 +76,9 @@ export default function ReviewHelper() {
 
   useEffect(() => {
     let active = true;
+    setBannerBroken(false);
+    setLogoBroken(false);
+
     const cached = localStorage.getItem(cacheKey);
     if (cached) {
       try {
@@ -213,51 +219,59 @@ export default function ReviewHelper() {
   const isLowRating = rating >= 1 && rating <= 3;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col items-center px-4 py-6">
+    <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col items-center px-4 py-6">
       <div className="w-full max-w-md space-y-4">
-        <Card className="overflow-hidden border-slate-200 shadow-sm">
-          <div className="relative aspect-[3/1] w-full bg-gradient-to-r from-slate-900 via-slate-800 to-slate-700">
-            {branding.banner_url ? (
+        <Card className="overflow-hidden border-slate-200/90 bg-white shadow-md rounded-2xl">
+          <div className="relative w-full bg-slate-950 flex items-center justify-center overflow-hidden">
+            {branding.banner_url && !bannerBroken ? (
               <img
                 src={branding.banner_url}
                 alt={`${shop?.name || "Shop"} banner`}
-                className="h-full w-full object-cover"
+                onError={() => setBannerBroken(true)}
+                className="w-full max-h-[340px] object-contain bg-slate-950"
               />
-            ) : null}
+            ) : (
+              <div className="h-36 w-full bg-gradient-to-r from-slate-900 via-slate-800 to-slate-700" />
+            )}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/35 to-transparent" />
           </div>
 
           <CardContent className="pt-0 pb-5 px-5">
-            <div className="-mt-8 mb-3 flex items-end justify-between gap-3">
-              <div className="h-16 w-16 rounded-2xl border-4 border-white bg-white shadow-sm overflow-hidden flex items-center justify-center shrink-0">
-                {branding.logo_url ? (
+            <div className="-mt-7 mb-3 flex items-end justify-between gap-3">
+              <div className="relative z-10 h-16 w-16 rounded-2xl border-4 border-white bg-white shadow-md overflow-hidden flex items-center justify-center shrink-0">
+                {branding.logo_url && !logoBroken ? (
                   <img
                     src={branding.logo_url}
                     alt={`${shop?.name || "Shop"} logo`}
-                    className="h-full w-full object-cover"
+                    onError={() => setLogoBroken(true)}
+                    className="h-full w-full object-contain p-1"
                   />
                 ) : (
-                  <span className="text-lg font-bold text-slate-800">
+                  <span className="text-lg font-bold text-slate-900">
                     {(shop?.name || "P").slice(0, 1).toUpperCase()}
                   </span>
                 )}
               </div>
-              <Badge variant="secondary" className="mb-1">
+              <Badge
+                variant="secondary"
+                className="mb-1 rounded-full px-3 py-0.5 text-xs font-medium capitalize bg-slate-100 text-slate-700"
+              >
                 {shop?.category || "Local Business"}
               </Badge>
             </div>
 
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 leading-snug">
               {loading ? "Loading..." : shop?.name || "Partner Business"}
             </h1>
-            <p className="text-sm text-slate-600 mt-1">
+            <p className="text-sm text-slate-600 mt-1 leading-relaxed">
               {branding.promo_text || "How was your experience today? Tap a star to continue."}
             </p>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 shadow-sm">
+        <Card className="border-slate-200/90 bg-white shadow-sm rounded-2xl">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base font-medium">Rate your visit</CardTitle>
+            <CardTitle className="text-base font-semibold text-slate-900">Rate your visit</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-5 gap-2">
@@ -271,12 +285,12 @@ export default function ReviewHelper() {
                     aria-label={`${value} stars`}
                     className={`h-12 rounded-xl border flex flex-col items-center justify-center transition ${
                       activeStar
-                        ? "border-amber-500 bg-amber-50 text-amber-600"
+                        ? "border-amber-500 bg-amber-50 text-amber-600 shadow-xs"
                         : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                     }`}
                   >
                     <Star className={`h-5 w-5 ${activeStar ? "fill-amber-400 text-amber-500" : ""}`} />
-                    <span className="text-[11px] font-medium mt-0.5">{value}</span>
+                    <span className="text-[11px] font-semibold mt-0.5">{value}</span>
                   </button>
                 );
               })}
@@ -332,7 +346,7 @@ export default function ReviewHelper() {
 
                 <Button
                   type="button"
-                  className="w-full h-11"
+                  className="w-full h-11 rounded-xl font-semibold"
                   disabled={submitting}
                   onClick={handleCopyAndOpenGoogle}
                 >
@@ -396,7 +410,7 @@ export default function ReviewHelper() {
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="WhatsApp number if you want a callback (optional)"
                     />
-                    <Button type="submit" className="w-full h-11" disabled={submitting}>
+                    <Button type="submit" className="w-full h-11 rounded-xl font-semibold" disabled={submitting}>
                       {submitting ? "Sending..." : "Send Private Feedback"}
                     </Button>
                   </>

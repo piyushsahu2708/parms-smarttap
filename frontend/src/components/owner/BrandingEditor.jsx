@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Image as ImageIcon,
@@ -54,6 +54,16 @@ export default function BrandingEditor({ shop, onSaved }) {
           ],
   });
   const [saving, setSaving] = useState(false);
+  const [previewBannerErr, setPreviewBannerErr] = useState(false);
+  const [previewLogoErr, setPreviewLogoErr] = useState(false);
+
+  useEffect(() => {
+    setPreviewBannerErr(false);
+  }, [form.banner_url]);
+
+  useEffect(() => {
+    setPreviewLogoErr(false);
+  }, [form.logo_url]);
 
   const handleTemplateChange = (idx, field, value) => {
     setForm((prev) => {
@@ -117,7 +127,6 @@ export default function BrandingEditor({ shop, onSaved }) {
       toast.success("Branding & review templates saved! QR/NFC URL stays unchanged.");
       if (onSaved) onSaved(res?.data || payload);
     } catch {
-      // Local fallback so UI testing works even before backend endpoint is live
       localStorage.setItem(
         `parms_branding_draft_${shop?.code || "pt-003"}`,
         JSON.stringify(form)
@@ -174,7 +183,7 @@ export default function BrandingEditor({ shop, onSaved }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">
-                  Banner Image URL (3:1)
+                  Banner Image URL (Full image shown)
                 </label>
                 <Input
                   type="url"
@@ -300,25 +309,29 @@ export default function BrandingEditor({ shop, onSaved }) {
             </a>
           </div>
 
-          <div className="mx-auto w-full max-w-[320px] rounded-[28px] border-4 border-slate-900 bg-slate-50 overflow-hidden shadow-xl">
-            <div className="aspect-[3/1] w-full bg-gradient-to-r from-slate-900 to-slate-700 overflow-hidden">
-              {form.banner_url && (
+          <div className="mx-auto w-full max-w-[340px] rounded-[28px] border-4 border-slate-900 bg-slate-50 overflow-hidden shadow-xl">
+            <div className="w-full bg-slate-950 flex items-center justify-center overflow-hidden">
+              {form.banner_url && !previewBannerErr ? (
                 <img
                   src={form.banner_url}
                   alt="Banner preview"
-                  className="h-full w-full object-cover"
+                  onError={() => setPreviewBannerErr(true)}
+                  className="max-h-[210px] w-full object-contain bg-slate-950"
                 />
+              ) : (
+                <div className="h-28 w-full bg-gradient-to-r from-slate-900 to-slate-700" />
               )}
             </div>
 
             <div className="p-4 pt-0 space-y-3">
-              <div className="-mt-7 flex items-end justify-between">
-                <div className="h-14 w-14 rounded-2xl border-4 border-white bg-white shadow overflow-hidden flex items-center justify-center">
-                  {form.logo_url ? (
+              <div className="-mt-7 flex items-end justify-between gap-2">
+                <div className="relative z-10 h-14 w-14 rounded-2xl border-4 border-white bg-white shadow overflow-hidden flex items-center justify-center shrink-0">
+                  {form.logo_url && !previewLogoErr ? (
                     <img
                       src={form.logo_url}
                       alt="Logo preview"
-                      className="h-full w-full object-cover"
+                      onError={() => setPreviewLogoErr(true)}
+                      className="h-full w-full object-contain p-1"
                     />
                   ) : (
                     <span className="font-bold text-slate-800">
@@ -326,7 +339,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                     </span>
                   )}
                 </div>
-                <Badge variant="secondary" className="text-[10px]">
+                <Badge variant="secondary" className="text-[10px] capitalize">
                   {form.category}
                 </Badge>
               </div>
@@ -335,7 +348,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                 <h3 className="font-semibold text-slate-900 leading-tight">
                   {form.name || "Your Shop Name"}
                 </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
+                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
                   {form.promo_text || "How was your experience today? Tap a star."}
                 </p>
               </div>
