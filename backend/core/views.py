@@ -2617,6 +2617,154 @@ def admin_export_csv_view(request, export_type):
     return resp
 
 
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_customers_by_category_view(request):
+    category = (request.query_params.get('category') or 'all').strip().lower()
+    q = (request.query_params.get('q') or '').strip().lower()
+    cooldown_cutoff = timezone.now() - timedelta(days=7)
+
+    recent_logs = AuditLog.objects.filter(
+        action='category_broadcast_email_sent',
+        target_type='shop',
+        created_at__gte=cooldown_cutoff,
+    ).values_list('target_id', 'created_at')
+    last_pitched_map = {}
+    for target_id, dt in recent_logs:
+        if target_id not in last_pitched_map or dt > last_pitched_map[target_id]:
+            last_pitched_map[target_id] = dt
+
+    shops = Shop.objects.select_related('owner', 'card_slot').order_by('-created_at')
+    rows = []
+    categories = set()
+
+    for shop in shops:
+        owner = _get_shop_owner(shop)
+        if _is_dummy_slot_shop(shop, owner):
+            continue
+        shop_cat = (shop.business_category or 'other').strip().lower()
+        categories.add(shop_cat)
+
+        if category and category != 'all' and shop_cat != category:
+            continue
+
+        email = (owner.email or '').strip() if owner else ''
+        raw_phone = (shop.whatsapp_number or shop.phone or '').strip()
+        phone_digits = ''.join(ch for ch in raw_phone if ch.isdigit())
+        if len(phone_digits) == 10:
+            phone_digits = f'91{phone_digits}'
+
+        if q and q not in (shop.name or '').lower() and q not in email.lower() and q not in phone_digits:
+            continue
+
+        last_dt = last_pitched_map.get(str(shop.id))
+        rows.append({
+            'shop_id': shop.id,
+            'shop_name': shop.name,
+            'category': shop_cat,
+            'city': shop.city or '',
+            'slot_code': shop.card_slot.code if shop.card_slot else '',
+            'owner_email': email,
+            'phone': phone_digits,
+            'recently_pitched': bool(last_dt),
+            'last_pitched_at': last_dt.date().isoformat() if last_dt else None,
+        })
+
+    return Response({
+        'category': category or 'all',
+        'categories': sorted(categories),
+        'count': len(rows),
+        'customers': rows,
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_broadcast_category_view(request):
+    category = (request.data.get('category') or 'all').strip().lower()
+    subject = (request.data.get('subject') or 'Update from Parms Group').strip()
+    message = (request.data.get('message') or '').strip()
+    channel = (request.data.get('channel') or 'email').strip().lower()
+    shop_ids = request.data.get('shop_ids')
+    force = bool(request.data.get('force', False))
+
+    if not message:
+        return Response({'detail': 'Message is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    cooldown_cutoff = timezone.now() - timedelta(days=7)
+    qs = Shop.objects.select_related('owner', 'card_slot')
+    if isinstance(shop_ids, list) and shop_ids:
+        qs = qs.filter(id__in=shop_ids)
+    elif category and category != 'all':
+        qs = qs.filter(business_category__iexact=category)
+
+    email_sent, email_skipped, email_failed, wa_queue = [], [], [], []
+
+    for shop in qs:
+        owner = _get_shop_owner(shop)
+        if _is_dummy_slot_shop(shop, owner):
+            continue
+
+        email = (owner.email or '').strip() if owner else ''
+        raw_phone = (shop.whatsapp_number or shop.phone or '').strip()
+        phone_digits = ''.join(ch for ch in raw_phone if ch.isdigit())
+        if len(phone_digits) == 10:
+            phone_digits = f'91{phone_digits}'
+
+        slot_code = shop.card_slot.code if shop.card_slot else ''
+        personalized = (
+            message.replace('{shop_name}', shop.name)
+            .replace('{slot_code}', slot_code)
+            .replace('{city}', shop.city or '')
+        )
+
+        if channel in ('email', 'both') and email:
+            already_sent = AuditLog.objects.filter(
+                action='category_broadcast_email_sent',
+                target_type='shop',
+                target_id=str(shop.id),
+                created_at__gte=cooldown_cutoff,
+            ).exists()
+            if already_sent and not force:
+                email_skipped.append({'shop_id': shop.id, 'email': email, 'reason': 'cooldown_7d'})
+            else:
+                try:
+                    send_mail(
+                        subject=subject.replace('{shop_name}', shop.name),
+                        message=f'{personalized}\n\n— Parms Group',
+                        from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'),
+                        recipient_list=[email],
+                        fail_silently=False,
+                    )
+                    record_audit(
+                        request.user,
+                        'category_broadcast_email_sent',
+                        'shop',
+                        shop.id,
+                        {'email': email, 'category': shop.business_category or 'other'},
+                    )
+                    email_sent.append({'shop_id': shop.id, 'email': email})
+                except Exception as exc:
+                    email_failed.append({'shop_id': shop.id, 'email': email, 'error': str(exc)})
+
+        if channel in ('whatsapp', 'both') and phone_digits:
+            wa_queue.append({
+                'shop_id': shop.id,
+                'shop_name': shop.name,
+                'phone': phone_digits,
+                'wa_link': f'https://wa.me/{phone_digits}?text={url_parse.quote(personalized)}',
+            })
+
+    return Response({
+        'category': category or 'all',
+        'channel': channel,
+        'email_sent': email_sent,
+        'email_skipped': email_skipped,
+        'email_failed': email_failed,
+        'wa_queue': wa_queue,
+    })
+
+
 def _has_valid_automation_key(request) -> bool:
     expected = (getattr(settings, 'AUTOMATION_API_KEY', '') or '').strip()
     provided = (request.headers.get('X-Automation-Key') or '').strip()
