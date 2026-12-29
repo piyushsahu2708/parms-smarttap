@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { normalizeMediaUrl } from "@/components/owner/BrandingEditor";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
@@ -215,6 +216,8 @@ export default function ReviewHelper() {
   };
 
   const branding = shop?.branding || {};
+  const bannerSrc = normalizeMediaUrl(branding.banner_url);
+  const logoSrc = normalizeMediaUrl(branding.logo_url);
   const isHighRating = rating >= 4;
   const isLowRating = rating >= 1 && rating <= 3;
 
@@ -223,10 +226,11 @@ export default function ReviewHelper() {
       <div className="w-full max-w-md space-y-4">
         <Card className="overflow-hidden border-slate-200/90 bg-white shadow-md rounded-2xl">
           <div className="relative w-full bg-slate-950 flex items-center justify-center overflow-hidden">
-            {branding.banner_url && !bannerBroken ? (
+            {bannerSrc && !bannerBroken ? (
               <img
-                src={branding.banner_url}
+                src={bannerSrc}
                 alt={`${shop?.name || "Shop"} banner`}
+                referrerPolicy="no-referrer"
                 onError={() => setBannerBroken(true)}
                 className="w-full max-h-[340px] object-contain bg-slate-950"
               />
@@ -239,10 +243,11 @@ export default function ReviewHelper() {
           <CardContent className="pt-0 pb-5 px-5">
             <div className="-mt-7 mb-3 flex items-end justify-between gap-3">
               <div className="relative z-10 h-16 w-16 rounded-2xl border-4 border-white bg-white shadow-md overflow-hidden flex items-center justify-center shrink-0">
-                {branding.logo_url && !logoBroken ? (
+                {logoSrc && !logoBroken ? (
                   <img
-                    src={branding.logo_url}
+                    src={logoSrc}
                     alt={`${shop?.name || "Shop"} logo`}
+                    referrerPolicy="no-referrer"
                     onError={() => setLogoBroken(true)}
                     className="h-full w-full object-contain p-1"
                   />

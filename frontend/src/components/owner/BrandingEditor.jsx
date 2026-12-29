@@ -9,6 +9,7 @@ import {
   Eye,
   Plus,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +24,43 @@ function resolveApiPath(path) {
   const clean = path.startsWith("/") ? path : `/${path}`;
   if (base.endsWith("/api")) return clean;
   return clean.startsWith("/api/") ? clean : `/api${clean}`;
+}
+
+export function normalizeMediaUrl(raw) {
+  const val = (raw || "").trim();
+  if (!val) return "";
+  if (val.startsWith("data:image/")) return val;
+
+  const fileMatch = val.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  const queryMatch = val.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  const driveId = fileMatch?.[1] || (val.includes("drive.google.com") ? queryMatch?.[1] : "");
+  if (driveId) {
+    return `https://drive.google.com/thumbnail?id=${driveId}&sz=w1600`;
+  }
+  return val;
+}
+
+function fileToCompressedDataUrl(file, maxWidth = 1200, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("File read failed"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image file"));
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / (img.width || maxWidth));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Canvas unavailable"));
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export default function BrandingEditor({ shop, onSaved }) {
@@ -54,16 +92,39 @@ export default function BrandingEditor({ shop, onSaved }) {
           ],
   });
   const [saving, setSaving] = useState(false);
+  const [uploadingField, setUploadingField] = useState("");
   const [previewBannerErr, setPreviewBannerErr] = useState(false);
   const [previewLogoErr, setPreviewLogoErr] = useState(false);
 
+  const resolvedBanner = normalizeMediaUrl(form.banner_url);
+  const resolvedLogo = normalizeMediaUrl(form.logo_url);
+
   useEffect(() => {
     setPreviewBannerErr(false);
-  }, [form.banner_url]);
+  }, [resolvedBanner]);
 
   useEffect(() => {
     setPreviewLogoErr(false);
-  }, [form.logo_url]);
+  }, [resolvedLogo]);
+
+  const handleUploadFile = async (field, file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please select an image file (JPG, PNG, WebP).");
+      return;
+    }
+    setUploadingField(field);
+    try {
+      const isLogo = field === "logo_url";
+      const dataUrl = await fileToCompressedDataUrl(file, isLogo ? 512 : 1280, isLogo ? 0.85 : 0.8);
+      setForm((prev) => ({ ...prev, [field]: dataUrl }));
+      toast.success(isLogo ? "Logo uploaded & adjusted." : "Banner uploaded & adjusted.");
+    } catch (err) {
+      toast.error(err?.message || "Image upload failed.");
+    } finally {
+      setUploadingField("");
+    }
+  };
 
   const handleTemplateChange = (idx, field, value) => {
     setForm((prev) => {
@@ -105,21 +166,20 @@ export default function BrandingEditor({ shop, onSaved }) {
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
+    const payload = {
+      name: form.name,
+      category: form.category,
+      google_review_url: form.google_review_url,
+      white_label_footer: form.white_label_footer,
+      branding: {
+        banner_url: resolvedBanner,
+        logo_url: resolvedLogo,
+        promo_text: form.promo_text,
+        require_phone_on_review: form.require_phone_on_review,
+        review_templates: form.review_templates.filter((t) => t.text.trim()),
+      },
+    };
     try {
-      const payload = {
-        name: form.name,
-        category: form.category,
-        google_review_url: form.google_review_url,
-        white_label_footer: form.white_label_footer,
-        branding: {
-          banner_url: form.banner_url,
-          logo_url: form.logo_url,
-          promo_text: form.promo_text,
-          require_phone_on_review: form.require_phone_on_review,
-          review_templates: form.review_templates.filter((t) => t.text.trim()),
-        },
-      };
-
       const res = await api.patch(
         resolveApiPath(`/owner/shops/${encodeURIComponent(shop?.code || "pt-003")}/branding/`),
         payload
@@ -127,12 +187,16 @@ export default function BrandingEditor({ shop, onSaved }) {
       toast.success("Branding & review templates saved! QR/NFC URL stays unchanged.");
       if (onSaved) onSaved(res?.data || payload);
     } catch {
-      localStorage.setItem(
-        `parms_branding_draft_${shop?.code || "pt-003"}`,
-        JSON.stringify(form)
-      );
+      try {
+        localStorage.setItem(
+          `parms_branding_draft_${shop?.code || "pt-003"}`,
+          JSON.stringify({ ...form, banner_url: resolvedBanner, logo_url: resolvedLogo })
+        );
+      } catch {
+        // ignore quota errors
+      }
       toast.success("Saved locally (draft). Backend sync pending.");
-      if (onSaved) onSaved(form);
+      if (onSaved) onSaved(payload);
     } finally {
       setSaving(false);
     }
@@ -140,7 +204,6 @@ export default function BrandingEditor({ shop, onSaved }) {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* Left: Editor Form */}
       <form onSubmit={handleSave} className="lg:col-span-7 space-y-5">
         <Card>
           <CardHeader className="pb-3">
@@ -180,25 +243,50 @@ export default function BrandingEditor({ shop, onSaved }) {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">
-                  Banner Image URL (Full image shown)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Banner (Drive link or Upload)
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:bg-muted">
+                    <Upload className="h-3 w-3" />
+                    {uploadingField === "banner_url" ? "..." : "Upload"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleUploadFile("banner_url", e.target.files?.[0])}
+                    />
+                  </label>
+                </div>
                 <Input
-                  type="url"
                   value={form.banner_url}
                   onChange={(e) => setForm({ ...form, banner_url: e.target.value })}
-                  placeholder="https://..."
+                  placeholder="Paste Google Drive link or image URL"
                 />
               </div>
+
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Logo Image URL</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Logo (Drive link or Upload)
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:bg-muted">
+                    <Upload className="h-3 w-3" />
+                    {uploadingField === "logo_url" ? "..." : "Upload"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleUploadFile("logo_url", e.target.files?.[0])}
+                    />
+                  </label>
+                </div>
                 <Input
-                  type="url"
                   value={form.logo_url}
                   onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
-                  placeholder="https://..."
+                  placeholder="Paste Google Drive link or image URL"
                 />
               </div>
             </div>
@@ -218,20 +306,14 @@ export default function BrandingEditor({ shop, onSaved }) {
               <div className="flex items-center gap-2.5">
                 <Switch
                   checked={form.require_phone_on_review}
-                  onCheckedChange={(v) =>
-                    setForm({ ...form, require_phone_on_review: v })
-                  }
+                  onCheckedChange={(v) => setForm({ ...form, require_phone_on_review: v })}
                 />
-                <span className="text-xs font-medium">
-                  Require WhatsApp number on ReviewHelper
-                </span>
+                <span className="text-xs font-medium">Require WhatsApp number on ReviewHelper</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <Switch
                   checked={form.white_label_footer}
-                  onCheckedChange={(v) =>
-                    setForm({ ...form, white_label_footer: v })
-                  }
+                  onCheckedChange={(v) => setForm({ ...form, white_label_footer: v })}
                 />
                 <span className="text-xs font-medium">Hide &quot;Powered by Parms&quot; footer</span>
               </div>
@@ -292,7 +374,6 @@ export default function BrandingEditor({ shop, onSaved }) {
         </Button>
       </form>
 
-      {/* Right: Live Mobile Preview */}
       <div className="lg:col-span-5">
         <div className="sticky top-4 space-y-2">
           <div className="flex items-center justify-between px-1">
@@ -311,12 +392,13 @@ export default function BrandingEditor({ shop, onSaved }) {
 
           <div className="mx-auto w-full max-w-[340px] rounded-[28px] border-4 border-slate-900 bg-slate-50 overflow-hidden shadow-xl">
             <div className="w-full bg-slate-950 flex items-center justify-center overflow-hidden">
-              {form.banner_url && !previewBannerErr ? (
+              {resolvedBanner && !previewBannerErr ? (
                 <img
-                  src={form.banner_url}
+                  src={resolvedBanner}
                   alt="Banner preview"
+                  referrerPolicy="no-referrer"
                   onError={() => setPreviewBannerErr(true)}
-                  className="max-h-[210px] w-full object-contain bg-slate-950"
+                  className="max-h-[220px] w-full object-contain bg-slate-950"
                 />
               ) : (
                 <div className="h-28 w-full bg-gradient-to-r from-slate-900 to-slate-700" />
@@ -326,10 +408,11 @@ export default function BrandingEditor({ shop, onSaved }) {
             <div className="p-4 pt-0 space-y-3">
               <div className="-mt-7 flex items-end justify-between gap-2">
                 <div className="relative z-10 h-14 w-14 rounded-2xl border-4 border-white bg-white shadow overflow-hidden flex items-center justify-center shrink-0">
-                  {form.logo_url && !previewLogoErr ? (
+                  {resolvedLogo && !previewLogoErr ? (
                     <img
-                      src={form.logo_url}
+                      src={resolvedLogo}
                       alt="Logo preview"
+                      referrerPolicy="no-referrer"
                       onError={() => setPreviewLogoErr(true)}
                       className="h-full w-full object-contain p-1"
                     />
