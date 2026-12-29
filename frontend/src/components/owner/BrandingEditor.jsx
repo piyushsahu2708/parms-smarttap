@@ -68,7 +68,6 @@ export default function BrandingEditor({ shop, onSaved }) {
   const [form, setForm] = useState({
     name: shop?.name || "",
     category: shop?.category || shop?.business_category || "Local Business",
-    google_review_url: shop?.google_review_url || "",
     banner_url: initialBranding.banner_url || shop?.banner_url || "",
     logo_url: initialBranding.logo_url || shop?.logo_url || "",
     promo_text: initialBranding.promo_text || shop?.offer_banner || "",
@@ -169,7 +168,6 @@ export default function BrandingEditor({ shop, onSaved }) {
     const payload = {
       name: form.name,
       category: form.category,
-      google_review_url: form.google_review_url,
       white_label_footer: form.white_label_footer,
       branding: {
         banner_url: resolvedBanner,
@@ -229,18 +227,6 @@ export default function BrandingEditor({ shop, onSaved }) {
                   placeholder="Cafe / Salon / Clinic"
                 />
               </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">
-                Google Review Direct URL
-              </label>
-              <Input
-                type="url"
-                value={form.google_review_url}
-                onChange={(e) => setForm({ ...form, google_review_url: e.target.value })}
-                placeholder="https://g.page/r/..."
-              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
