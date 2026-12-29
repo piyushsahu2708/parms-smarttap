@@ -28,9 +28,41 @@ const TEMPLATES = {
   },
 };
 
+function resolveAuthToken(explicitToken) {
+  if (explicitToken && String(explicitToken).trim()) {
+    return String(explicitToken).trim();
+  }
+  const keys = [
+    'access',
+    'access_token',
+    'parms_access_token',
+    'parms_token',
+    'token',
+    'jwt',
+  ];
+  for (const key of keys) {
+    try {
+      const val = localStorage.getItem(key);
+      if (val && val.trim()) return val.trim();
+    } catch {
+      // ignore storage errors
+    }
+  }
+  const sessionKeys = ['parms_admin_verified_token', 'access', 'token'];
+  for (const key of sessionKeys) {
+    try {
+      const val = sessionStorage.getItem(key);
+      if (val && val.trim()) return val.trim();
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return '';
+}
+
 export default function AdminBroadcast({ apiBase, token }) {
   const cleanApiBase = (apiBase || 'https://parms-smarttap.onrender.com/api').replace(/\/+$/, '');
-  const authToken = token || localStorage.getItem('access') || '';
+  const authToken = resolveAuthToken(token);
 
   const [category, setCategory] = useState('all');
   const [categories, setCategories] = useState([]);
@@ -45,13 +77,21 @@ export default function AdminBroadcast({ apiBase, token }) {
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
 
+  const buildHeaders = (extra = {}) => {
+    const headers = { ...extra };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+    return headers;
+  };
+
   const loadCustomers = async () => {
     setLoading(true);
     setError('');
     try {
       const url = `${cleanApiBase}/admin/broadcast/customers/?category=${encodeURIComponent(category)}&q=${encodeURIComponent(search)}`;
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: buildHeaders(),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -102,10 +142,7 @@ export default function AdminBroadcast({ apiBase, token }) {
     try {
       const res = await fetch(`${cleanApiBase}/admin/broadcast/send/`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: buildHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           category,
           shop_ids: selectedIds,
