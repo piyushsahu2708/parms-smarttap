@@ -6,6 +6,7 @@ import logging
 import secrets
 from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
+from html import escape as html_escape
 from urllib import error as url_error
 from urllib import parse as url_parse
 from urllib import request as url_request
@@ -16,7 +17,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives, send_mail
 from django.db import IntegrityError, connection, transaction
 from django.db.models import F, Sum
 from django.http import StreamingHttpResponse
@@ -526,6 +527,33 @@ def _send_reset_email_via_resend(to_email, subject, text_body):
             return 200 <= resp.status < 300, ''
     except Exception as exc:
         return False, str(exc)
+
+
+def _send_broadcast_email(to_email: str, subject: str, body_text: str):
+    from_email = (
+        getattr(settings, 'EMAIL_HOST_USER', '')
+        or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+        or 'parmsgroup@gmail.com'
+    ).strip()
+    safe_html_text = html_escape(body_text).replace('\n', '<br/>')
+    html_body = (
+        '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;">'
+        f'<p>{safe_html_text}</p>'
+        '<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;" />'
+        '<p style="font-size:12px;color:#475569;margin:0;">'
+        'Parms Group &middot; SmartTap QR &amp; Web Solutions<br/>'
+        'Reply to this email if you do not want future updates.'
+        '</p></div>'
+    )
+    msg = EmailMultiAlternatives(
+        subject=subject,
+        body=f'{body_text}\n\n— Parms Group\nReply to this email if you do not want future updates.',
+        from_email=from_email,
+        to=[to_email],
+        reply_to=[from_email],
+    )
+    msg.attach_alternative(html_body, 'text/html')
+    msg.send(fail_silently=False)
 
 
 def _deliver_otp_email(to_email: str, username: str, otp: str) -> bool:
@@ -2729,12 +2757,10 @@ def admin_broadcast_category_view(request):
                 email_skipped.append({'shop_id': shop.id, 'email': email, 'reason': 'cooldown_7d'})
             else:
                 try:
-                    send_mail(
+                    _send_broadcast_email(
+                        to_email=email,
                         subject=subject.replace('{shop_name}', shop.name),
-                        message=f'{personalized}\n\n— Parms Group',
-                        from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'),
-                        recipient_list=[email],
-                        fail_silently=False,
+                        body_text=personalized,
                     )
                     record_audit(
                         request.user,
