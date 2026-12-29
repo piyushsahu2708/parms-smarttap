@@ -16,9 +16,22 @@ const TEMPLATES = {
     message:
       'Hi {shop_name} team,\n\nWe can set up a mobile-first website with class timings, membership plans, and trial booking for {shop_name}.\n\nReply to see a quick demo!',
   },
+  travels: {
+    subject: 'Booking & Service Website for {shop_name}',
+    message:
+      'Hi {shop_name} team,\n\nYour SmartTap stand ({slot_code}) is live! Parms Group builds fast booking & inquiry websites for travel and ambulance services with one-tap Call & WhatsApp buttons.\n\nReply here if you want a quick demo preview!',
+  },
+  other: {
+    subject: 'Business Website Upgrade for {shop_name} — Parms Group',
+    message:
+      'Hi {shop_name} team,\n\nWe saw your SmartTap stand ({slot_code}) is active. Parms Group builds mobile-first websites tailored for your business to turn QR scans into repeat customers.\n\nReply if you would like a quick demo link!',
+  },
 };
 
 export default function AdminBroadcast({ apiBase, token }) {
+  const cleanApiBase = (apiBase || 'https://parms-smarttap.onrender.com/api').replace(/\/+$/, '');
+  const authToken = token || localStorage.getItem('access') || '';
+
   const [category, setCategory] = useState('all');
   const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState('');
@@ -29,19 +42,29 @@ export default function AdminBroadcast({ apiBase, token }) {
   const [channel, setChannel] = useState('both'); // email | whatsapp | both
   const [force, setForce] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [result, setResult] = useState(null);
 
   const loadCustomers = async () => {
     setLoading(true);
+    setError('');
     try {
-      const url = `${apiBase}/admin/broadcast/customers/?category=${encodeURIComponent(category)}&q=${encodeURIComponent(search)}`;
+      const url = `${cleanApiBase}/admin/broadcast/customers/?category=${encodeURIComponent(category)}&q=${encodeURIComponent(search)}`;
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${authToken}` },
       });
       const data = await res.json();
+      if (!res.ok) {
+        setError(data?.detail || `Failed to load customers (HTTP ${res.status})`);
+        setCustomers([]);
+        setSelectedIds([]);
+        return;
+      }
       setCustomers(data.customers || []);
-      if (data.categories) setCategories(data.categories);
+      if (Array.isArray(data.categories)) setCategories(data.categories);
       setSelectedIds((data.customers || []).map((c) => c.shop_id));
+    } catch (err) {
+      setError(err?.message || 'Network error while loading customers.');
     } finally {
       setLoading(false);
     }
@@ -65,16 +88,23 @@ export default function AdminBroadcast({ apiBase, token }) {
     );
   };
 
+  const allSelected = customers.length > 0 && selectedIds.length === customers.length;
+  const toggleAll = () => {
+    if (allSelected) setSelectedIds([]);
+    else setSelectedIds(customers.map((c) => c.shop_id));
+  };
+
   const handleSend = async () => {
     if (!message.trim() || selectedIds.length === 0) return;
     setLoading(true);
+    setError('');
     setResult(null);
     try {
-      const res = await fetch(`${apiBase}/admin/broadcast/send/`, {
+      const res = await fetch(`${cleanApiBase}/admin/broadcast/send/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
           category,
@@ -86,8 +116,14 @@ export default function AdminBroadcast({ apiBase, token }) {
         }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        setError(data?.detail || `Broadcast failed (HTTP ${res.status})`);
+        return;
+      }
       setResult(data);
-      loadCustomers(); // refresh cooldown badges
+      loadCustomers();
+    } catch (err) {
+      setError(err?.message || 'Network error while sending broadcast.');
     } finally {
       setLoading(false);
     }
@@ -95,6 +131,7 @@ export default function AdminBroadcast({ apiBase, token }) {
 
   return (
     <div className="space-y-5 p-4 text-slate-100">
+      {/* Filter Bar */}
       <div className="flex flex-wrap items-center gap-3">
         <select
           value={category}
@@ -115,16 +152,25 @@ export default function AdminBroadcast({ apiBase, token }) {
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && loadCustomers()}
           placeholder="Search shop, email, phone..."
           className="rounded-lg bg-slate-800 px-3 py-2 text-sm border border-slate-700"
         />
         <button
           onClick={loadCustomers}
-          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500"
+          disabled={loading}
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50"
         >
-          Filter
+          {loading ? 'Loading...' : 'Filter'}
         </button>
       </div>
+
+      {/* Error Banner */}
+      {error && (
+        <div className="rounded-xl bg-red-950/70 border border-red-700 px-4 py-3 text-sm text-red-200">
+          {error}
+        </div>
+      )}
 
       {/* Composer */}
       <div className="rounded-xl bg-slate-900 p-4 border border-slate-800 space-y-3">
@@ -161,7 +207,7 @@ export default function AdminBroadcast({ apiBase, token }) {
           </label>
           <button
             onClick={handleSend}
-            disabled={loading || selectedIds.length === 0}
+            disabled={loading || selectedIds.length === 0 || !message.trim()}
             className="ml-auto rounded-lg bg-emerald-600 px-5 py-2 font-medium hover:bg-emerald-500 disabled:opacity-50"
           >
             {loading ? 'Working...' : `Send to ${selectedIds.length} selected`}
@@ -198,12 +244,14 @@ export default function AdminBroadcast({ apiBase, token }) {
         </div>
       )}
 
-      {/* Customer List */}
+      {/* Customer Table */}
       <div className="overflow-x-auto rounded-xl border border-slate-800">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-900 text-slate-400">
             <tr>
-              <th className="p-3">Sel</th>
+              <th className="p-3">
+                <input type="checkbox" checked={allSelected} onChange={toggleAll} />
+              </th>
               <th className="p-3">Shop</th>
               <th className="p-3">Category</th>
               <th className="p-3">Email</th>
@@ -212,34 +260,42 @@ export default function AdminBroadcast({ apiBase, token }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800">
-            {customers.map((c) => (
-              <tr key={c.shop_id} className="hover:bg-slate-900/60">
-                <td className="p-3">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.includes(c.shop_id)}
-                    onChange={() => toggleId(c.shop_id)}
-                  />
-                </td>
-                <td className="p-3 font-medium">
-                  {c.shop_name} <span className="text-xs text-slate-400">({c.slot_code})</span>
-                </td>
-                <td className="p-3 capitalize">{c.category}</td>
-                <td className="p-3">{c.owner_email || '—'}</td>
-                <td className="p-3">{c.phone || '—'}</td>
-                <td className="p-3">
-                  {c.recently_pitched ? (
-                    <span className="rounded bg-amber-900/60 px-2 py-0.5 text-xs text-amber-300">
-                      Pitched {c.last_pitched_at}
-                    </span>
-                  ) : (
-                    <span className="rounded bg-emerald-900/50 px-2 py-0.5 text-xs text-emerald-300">
-                      Ready
-                    </span>
-                  )}
+            {customers.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="p-4 text-center text-slate-400">
+                  {loading ? 'Loading customers...' : 'No customers found.'}
                 </td>
               </tr>
-            ))}
+            ) : (
+              customers.map((c) => (
+                <tr key={c.shop_id} className="hover:bg-slate-900/60">
+                  <td className="p-3">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(c.shop_id)}
+                      onChange={() => toggleId(c.shop_id)}
+                    />
+                  </td>
+                  <td className="p-3 font-medium">
+                    {c.shop_name} <span className="text-xs text-slate-400">({c.slot_code})</span>
+                  </td>
+                  <td className="p-3 capitalize">{c.category}</td>
+                  <td className="p-3">{c.owner_email || '—'}</td>
+                  <td className="p-3">{c.phone || '—'}</td>
+                  <td className="p-3">
+                    {c.recently_pitched ? (
+                      <span className="rounded bg-amber-900/60 px-2 py-0.5 text-xs text-amber-300">
+                        Pitched {c.last_pitched_at}
+                      </span>
+                    ) : (
+                      <span className="rounded bg-emerald-900/50 px-2 py-0.5 text-xs text-emerald-300">
+                        Ready
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
