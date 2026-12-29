@@ -365,7 +365,7 @@ def _find_user_shops(user):
     if not user or not getattr(user, 'is_authenticated', False):
         return []
     fields = _shop_field_names()
-    qs = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-id')
+    qs = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config').order_by('-id')
     if 'owner' in fields:
         return list(qs.filter(owner=user))
     if 'user' in fields:
@@ -1205,31 +1205,52 @@ def owner_shop_branding_view(request, code):
     data = request.data or {}
     branding_data = data.get('branding') if isinstance(data.get('branding'), dict) else {}
 
-    if 'name' in data and str(data['name']).strip():
-        shop.name = str(data['name']).strip()
-    if 'business_category' in data or 'category' in data:
-        shop.business_category = str(data.get('business_category') or data.get('category') or shop.business_category).strip()
-    if 'white_label_footer' in data:
-        shop.show_parms_branding = not bool(data['white_label_footer'])
-    if 'promo_text' in branding_data:
-        shop.offer_banner = str(branding_data['promo_text'] or '').strip()
-    shop.save()
+    banner_url = str(branding_data.get('banner_url') or '').strip() if 'banner_url' in branding_data else None
+    logo_url = str(branding_data.get('logo_url') or '').strip() if 'logo_url' in branding_data else None
 
-    cfg, _ = ShopBrandingConfig.objects.get_or_create(shop=shop)
-    if 'banner_url' in branding_data:
-        cfg.banner_url = str(branding_data['banner_url'] or '').strip()
-    if 'logo_url' in branding_data:
-        cfg.logo_url = str(branding_data['logo_url'] or '').strip()
-    if 'promo_text' in branding_data:
-        cfg.promo_text = str(branding_data['promo_text'] or '').strip()
-    if 'require_phone_on_review' in branding_data:
-        cfg.require_phone_on_review = bool(branding_data['require_phone_on_review'])
-    if 'review_templates' in branding_data and isinstance(branding_data['review_templates'], list):
-        cfg.review_templates = branding_data['review_templates'][:4]
-    cfg.save()
+    if banner_url and len(banner_url) > 2_000_000:
+        return Response(
+            {'detail': 'Banner image bahut badi hai. Chhoti image upload karein ya Drive link use karein.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if logo_url and len(logo_url) > 1_000_000:
+        return Response(
+            {'detail': 'Logo image bahut badi hai. Chhoti image upload karein ya Drive link use karein.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
-    record_audit(request.user, 'owner_branding_updated', 'shop', shop.id, {'code': code})
-    return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
+    try:
+        if 'name' in data and str(data['name']).strip():
+            shop.name = str(data['name']).strip()[:150]
+        if 'business_category' in data or 'category' in data:
+            shop.business_category = str(
+                data.get('business_category') or data.get('category') or shop.business_category
+            ).strip()[:80]
+        if 'white_label_footer' in data:
+            shop.show_parms_branding = not bool(data['white_label_footer'])
+        if 'promo_text' in branding_data:
+            shop.offer_banner = str(branding_data['promo_text'] or '').strip()[:200]
+        shop.save()
+
+        cfg, _ = ShopBrandingConfig.objects.get_or_create(shop=shop)
+        if banner_url is not None:
+            cfg.banner_url = banner_url
+        if logo_url is not None:
+            cfg.logo_url = logo_url
+        if 'promo_text' in branding_data:
+            cfg.promo_text = str(branding_data['promo_text'] or '').strip()[:255]
+        if 'require_phone_on_review' in branding_data:
+            cfg.require_phone_on_review = bool(branding_data['require_phone_on_review'])
+        if 'review_templates' in branding_data and isinstance(branding_data['review_templates'], list):
+            cfg.review_templates = branding_data['review_templates'][:4]
+        cfg.save()
+
+        shop = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config').get(id=shop.id)
+        record_audit(request.user, 'owner_branding_updated', 'shop', shop.id, {'code': code})
+        return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
+    except Exception as exc:
+        logger.exception('owner_shop_branding_view failed for shop_id=%s', shop.id)
+        return Response({'detail': f'Branding save failed: {exc}'}, status=status.HTTP_400_BAD_REQUEST)
 
 
 @api_view(['GET'])

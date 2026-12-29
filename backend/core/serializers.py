@@ -162,6 +162,29 @@ class ShopSerializer(serializers.ModelSerializer):
     owner_username = serializers.CharField(source='owner.username', read_only=True, default='')
     owner_email = serializers.EmailField(source='owner.email', read_only=True, default='')
     onboarded_by_username = serializers.CharField(source='onboarded_by.username', read_only=True, default='')
+    branding = serializers.SerializerMethodField()
+    white_label_footer = serializers.SerializerMethodField()
+
+    def get_branding(self, obj):
+        cfg = getattr(obj, 'branding_config', None)
+        if not cfg:
+            return {
+                'banner_url': '',
+                'logo_url': '',
+                'promo_text': obj.offer_banner or '',
+                'review_templates': [],
+                'require_phone_on_review': False,
+            }
+        return {
+            'banner_url': cfg.banner_url or '',
+            'logo_url': cfg.logo_url or '',
+            'promo_text': cfg.promo_text or obj.offer_banner or '',
+            'review_templates': cfg.review_templates if isinstance(cfg.review_templates, list) else [],
+            'require_phone_on_review': bool(cfg.require_phone_on_review),
+        }
+
+    def get_white_label_footer(self, obj):
+        return not bool(getattr(obj, 'show_parms_branding', True))
 
     class Meta:
         model = Shop

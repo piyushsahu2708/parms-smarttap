@@ -111,8 +111,8 @@ class ShopBrandingConfig(models.Model):
         on_delete=models.CASCADE,
         related_name='branding_config',
     )
-    banner_url = models.URLField(max_length=500, blank=True, default='')
-    logo_url = models.URLField(max_length=500, blank=True, default='')
+    banner_url = models.TextField(blank=True, default='')
+    logo_url = models.TextField(blank=True, default='')
     promo_text = models.CharField(max_length=255, blank=True, default='')
     review_templates = models.JSONField(default=list, blank=True)
     require_phone_on_review = models.BooleanField(default=False)
