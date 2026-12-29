@@ -1232,18 +1232,19 @@ def owner_shop_branding_view(request, code):
             shop.offer_banner = str(branding_data['promo_text'] or '').strip()[:200]
         shop.save()
 
-        cfg, _ = ShopBrandingConfig.objects.get_or_create(shop=shop)
-        if banner_url is not None:
-            cfg.banner_url = banner_url
-        if logo_url is not None:
-            cfg.logo_url = logo_url
-        if 'promo_text' in branding_data:
-            cfg.promo_text = str(branding_data['promo_text'] or '').strip()[:255]
-        if 'require_phone_on_review' in branding_data:
-            cfg.require_phone_on_review = bool(branding_data['require_phone_on_review'])
-        if 'review_templates' in branding_data and isinstance(branding_data['review_templates'], list):
-            cfg.review_templates = branding_data['review_templates'][:4]
-        cfg.save()
+        if _table_exists(ShopBrandingConfig._meta.db_table):
+            cfg, _ = ShopBrandingConfig.objects.get_or_create(shop=shop)
+            if banner_url is not None:
+                cfg.banner_url = banner_url
+            if logo_url is not None:
+                cfg.logo_url = logo_url
+            if 'promo_text' in branding_data:
+                cfg.promo_text = str(branding_data['promo_text'] or '').strip()[:255]
+            if 'require_phone_on_review' in branding_data:
+                cfg.require_phone_on_review = bool(branding_data['require_phone_on_review'])
+            if 'review_templates' in branding_data and isinstance(branding_data['review_templates'], list):
+                cfg.review_templates = branding_data['review_templates'][:4]
+            cfg.save()
 
         shop = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config').get(id=shop.id)
         record_audit(request.user, 'owner_branding_updated', 'shop', shop.id, {'code': code})
