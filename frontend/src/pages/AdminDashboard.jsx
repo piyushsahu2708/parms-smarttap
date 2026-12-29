@@ -17,6 +17,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  Send,
   Settings,
   ShieldCheck,
   Store,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api, { clearAuthStorage } from '../api';
+import AdminBroadcast from '../components/AdminBroadcast';
 import DualQRCard from '../components/DualQRCard';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -55,12 +57,18 @@ function normalizePrefix(raw) {
   return p.endsWith('-') ? p : `${p}-`;
 }
 
-function getAuthHeaders() {
-  const token =
+function getAuthToken() {
+  return (
     localStorage.getItem('parms_access_token') ||
     localStorage.getItem('access_token') ||
     localStorage.getItem('access') ||
-    '';
+    sessionStorage.getItem('parms_admin_verified_token') ||
+    ''
+  );
+}
+
+function getAuthHeaders() {
+  const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -354,11 +362,7 @@ export default function AdminDashboard() {
   const loadAll = async (period = analyticsPeriod) => {
     setLoading(true);
     clearBanners();
-    const rawToken =
-      localStorage.getItem('parms_access_token') ||
-      localStorage.getItem('access_token') ||
-      localStorage.getItem('access') ||
-      '';
+    const rawToken = getAuthToken();
     const headers = rawToken ? { Authorization: `Bearer ${rawToken}` } : {};
     if (!headers.Authorization) {
       handleLogout();
@@ -526,6 +530,7 @@ export default function AdminDashboard() {
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, show: true },
       { id: 'requests', label: 'Requests & Approvals', icon: Inbox, count: pendingRequestsCount, show: true },
       { id: 'shops', label: 'Shops & Directory', icon: Store, count: shops.length, show: true },
+      { id: 'broadcast', label: 'Broadcast', icon: Send, count: shops.length, show: true },
       { id: 'qr-grid', label: 'QR Grid & Stands', icon: QrCode, count: sortedSlots.length, show: true },
       { id: 'pdf-gen', label: 'Range PDF Generator', icon: Printer, count: batchHistory.length, show: true },
       { id: 'staff', label: 'Staff Management', icon: Users, count: pendingEmployeesCount || employees.length, show: isOwnerAccess },
@@ -961,7 +966,7 @@ export default function AdminDashboard() {
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
-  const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
+  const apiBase = (api?.defaults?.baseURL || 'https://parms-smarttap.onrender.com/api').replace(/\/$/, '');
 
   const rangedSlots = useMemo(() => {
     const prefix = normalizePrefix(batchForm.prefix);
@@ -1279,6 +1284,13 @@ export default function AdminDashboard() {
                 ))}
               <button
                 type="button"
+                onClick={() => setActiveNav('broadcast')}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/45 bg-indigo-500/15 px-3 py-2 font-semibold text-indigo-200"
+              >
+                <Send className="h-4 w-4 text-indigo-300" /> Broadcast
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowPrintGrid((p) => !p)}
                 className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-slate-200"
               >
@@ -1357,6 +1369,10 @@ export default function AdminDashboard() {
             <div className="mt-1 text-[11px] text-slate-400">Commission Ledger</div>
           </div>
         </section>
+
+        {activeNav === 'broadcast' && (
+          <AdminBroadcast apiBase={apiBase} token={getAuthToken()} />
+        )}
 
         {activeNav === 'requests' && (
           <section className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
