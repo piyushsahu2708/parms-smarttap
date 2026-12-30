@@ -212,6 +212,12 @@ BACKEND_PUBLIC_API_URL = os.environ.get(
     'https://parms-smarttap.onrender.com/api',
 ).rstrip('/')
 
+# Razorpay Payment Gateway
+RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID', '').strip()
+RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '').strip()
+RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '').strip()
+PARMS_DEFAULT_UPI_ID = os.environ.get('PARMS_DEFAULT_UPI_ID', 'parmsgroup@upi').strip()
+
 PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', '3600'))
 AUTOMATION_API_KEY = os.environ.get('AUTOMATION_API_KEY', 'change-this-automation-key')
 FEEDBACK_ALERT_WEBHOOK_URL = os.environ.get('FEEDBACK_ALERT_WEBHOOK_URL', '').strip()
