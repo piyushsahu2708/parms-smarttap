@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import api from '../api';
 import ParmsLogoMark from '../components/ParmsLogoMark';
-import SmartTapExtras from '../components/ui/SmartTapExtras';
+import SmartTapExtras from '../components/SmartTapExtras';
 
 const SPIN_REWARDS = [
   '10% Off Next Bill',
