@@ -392,6 +392,8 @@ export default function OwnerDashboard() {
         : selectedCategory,
     google_review_url: form.google_review_url,
     offer_banner: form.offer_banner,
+    gallery_images: shop?.gallery_images || [],
+    featured_videos: shop?.featured_videos || [],
     branding: {
       ...(shop?.branding || {}),
       banner_url: shop?.branding?.banner_url || shop?.banner_url || '',
@@ -399,6 +401,8 @@ export default function OwnerDashboard() {
       promo_text: shop?.branding?.promo_text || form.offer_banner || '',
       review_templates: shop?.branding?.review_templates || [],
       require_phone_on_review: Boolean(shop?.branding?.require_phone_on_review),
+      gallery_images: shop?.gallery_images || shop?.branding?.gallery_images || [],
+      featured_videos: shop?.featured_videos || shop?.branding?.featured_videos || [],
     },
   };
 
@@ -471,6 +475,8 @@ export default function OwnerDashboard() {
       const next = {
         ...(prev || {}),
         ...(updated || {}),
+        gallery_images: updated?.gallery_images ?? prev?.gallery_images ?? [],
+        featured_videos: updated?.featured_videos ?? prev?.featured_videos ?? [],
         branding: {
           ...(prev?.branding || {}),
           ...(updated?.branding || {}),

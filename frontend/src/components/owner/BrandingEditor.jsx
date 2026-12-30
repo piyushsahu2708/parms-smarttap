@@ -10,6 +10,7 @@ import {
   Plus,
   Trash2,
   Upload,
+  Video,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -73,6 +74,16 @@ export default function BrandingEditor({ shop, onSaved }) {
     promo_text: initialBranding.promo_text || shop?.offer_banner || "",
     white_label_footer: Boolean(shop?.white_label_footer),
     require_phone_on_review: Boolean(initialBranding.require_phone_on_review),
+    gallery_images: Array.isArray(shop?.gallery_images)
+      ? shop.gallery_images
+      : Array.isArray(initialBranding.gallery_images)
+      ? initialBranding.gallery_images
+      : [],
+    featured_videos: Array.isArray(shop?.featured_videos)
+      ? shop.featured_videos.slice(0, 3)
+      : Array.isArray(initialBranding.featured_videos)
+      ? initialBranding.featured_videos.slice(0, 3)
+      : [],
     review_templates:
       Array.isArray(initialBranding.review_templates) &&
       initialBranding.review_templates.length > 0
@@ -125,6 +136,76 @@ export default function BrandingEditor({ shop, onSaved }) {
     }
   };
 
+  const handleGalleryUpload = async (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please select an image file.");
+      return;
+    }
+    setUploadingField("gallery");
+    try {
+      const dataUrl = await fileToCompressedDataUrl(file, 1024, 0.8);
+      setForm((prev) => ({
+        ...prev,
+        gallery_images: [...prev.gallery_images, dataUrl].slice(0, 8),
+      }));
+      toast.success("Gallery photo added.");
+    } catch (err) {
+      toast.error(err?.message || "Photo upload failed.");
+    } finally {
+      setUploadingField("");
+    }
+  };
+
+  const addGalleryUrl = () => {
+    setForm((prev) => ({
+      ...prev,
+      gallery_images: [...prev.gallery_images, ""].slice(0, 8),
+    }));
+  };
+
+  const updateGalleryUrl = (idx, val) => {
+    setForm((prev) => {
+      const next = [...prev.gallery_images];
+      next[idx] = val;
+      return { ...prev, gallery_images: next };
+    });
+  };
+
+  const removeGalleryItem = (idx) => {
+    setForm((prev) => ({
+      ...prev,
+      gallery_images: prev.gallery_images.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const addVideo = () => {
+    if (form.featured_videos.length >= 3) {
+      toast.error("Maximum 3 Reels / YouTube videos allowed.");
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      featured_videos: [...prev.featured_videos, { title: "", url: "" }],
+    }));
+  };
+
+  const updateVideo = (idx, field, val) => {
+    setForm((prev) => {
+      const next = [...prev.featured_videos];
+      const current = typeof next[idx] === "string" ? { title: "", url: next[idx] } : next[idx];
+      next[idx] = { ...current, [field]: val };
+      return { ...prev, featured_videos: next };
+    });
+  };
+
+  const removeVideo = (idx) => {
+    setForm((prev) => ({
+      ...prev,
+      featured_videos: prev.featured_videos.filter((_, i) => i !== idx),
+    }));
+  };
+
   const handleTemplateChange = (idx, field, value) => {
     setForm((prev) => {
       const next = [...prev.review_templates];
@@ -165,10 +246,25 @@ export default function BrandingEditor({ shop, onSaved }) {
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
+    const cleanedGallery = form.gallery_images
+      .map((u) => normalizeMediaUrl(u))
+      .filter(Boolean)
+      .slice(0, 8);
+    const cleanedVideos = form.featured_videos
+      .map((v) =>
+        typeof v === "string"
+          ? { title: "", url: v.trim() }
+          : { title: (v.title || "").trim(), url: (v.url || "").trim() }
+      )
+      .filter((v) => v.url)
+      .slice(0, 3);
+
     const payload = {
       name: form.name,
       category: form.category,
       white_label_footer: form.white_label_footer,
+      gallery_images: cleanedGallery,
+      featured_videos: cleanedVideos,
       branding: {
         banner_url: resolvedBanner,
         logo_url: resolvedLogo,
@@ -182,13 +278,19 @@ export default function BrandingEditor({ shop, onSaved }) {
         resolveApiPath(`/owner/shops/${encodeURIComponent(shop?.code || "pt-003")}/branding/`),
         payload
       );
-      toast.success("Branding & review templates saved! QR/NFC URL stays unchanged.");
+      toast.success("Branding, gallery, videos & templates saved! QR/NFC URL stays unchanged.");
       if (onSaved) onSaved(res?.data || payload);
     } catch {
       try {
         localStorage.setItem(
           `parms_branding_draft_${shop?.code || "pt-003"}`,
-          JSON.stringify({ ...form, banner_url: resolvedBanner, logo_url: resolvedLogo })
+          JSON.stringify({
+            ...form,
+            banner_url: resolvedBanner,
+            logo_url: resolvedLogo,
+            gallery_images: cleanedGallery,
+            featured_videos: cleanedVideos,
+          })
         );
       } catch {
         // ignore quota errors
@@ -304,6 +406,99 @@ export default function BrandingEditor({ shop, onSaved }) {
                 <span className="text-xs font-medium">Hide &quot;Powered by Parms&quot; footer</span>
               </div>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Video className="h-4 w-4" /> Featured Reels / YouTube ({form.featured_videos.length}/3)
+            </CardTitle>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={addVideo}
+              disabled={form.featured_videos.length >= 3}
+            >
+              <Plus className="h-3.5 w-3.5 mr-1" /> Add Video
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {form.featured_videos.map((vid, idx) => {
+              const item = typeof vid === "string" ? { title: "", url: vid } : vid;
+              return (
+                <div key={idx} className="rounded-xl border p-3 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={item.title || ""}
+                      onChange={(e) => updateVideo(idx, "title", e.target.value)}
+                      placeholder="Title (e.g., Shop Tour / Reel)"
+                      className="h-8 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 shrink-0 text-destructive"
+                      onClick={() => removeVideo(idx)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  <Input
+                    value={item.url || ""}
+                    onChange={(e) => updateVideo(idx, "url", e.target.value)}
+                    placeholder="https://www.instagram.com/reel/... or https://youtu.be/..."
+                    className="h-8 text-xs"
+                  />
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <CardTitle className="text-base flex items-center gap-2">
+              <ImageIcon className="h-4 w-4" /> Photo Gallery ({form.gallery_images.length}/8)
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted">
+                <Upload className="h-3.5 w-3.5" />
+                {uploadingField === "gallery" ? "..." : "Upload"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleGalleryUpload(e.target.files?.[0])}
+                />
+              </label>
+              <Button type="button" size="sm" variant="outline" onClick={addGalleryUrl}>
+                <Plus className="h-3.5 w-3.5 mr-1" /> URL
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {form.gallery_images.map((img, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <Input
+                  value={img}
+                  onChange={(e) => updateGalleryUrl(idx, e.target.value)}
+                  placeholder="Image URL or uploaded photo"
+                  className="h-8 text-xs"
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 shrink-0 text-destructive"
+                  onClick={() => removeGalleryItem(idx)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
           </CardContent>
         </Card>
 

@@ -91,6 +91,10 @@ class Shop(models.Model):
     upi_link = models.CharField(max_length=255, blank=True)
     offer_banner = models.CharField(max_length=200, blank=True)
 
+    # NEW: Gallery Photos & 2-3 Featured Instagram Reels / YouTube Videos
+    gallery_images = models.JSONField(default=list, blank=True)
+    featured_videos = models.JSONField(default=list, blank=True)
+
     show_parms_branding = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

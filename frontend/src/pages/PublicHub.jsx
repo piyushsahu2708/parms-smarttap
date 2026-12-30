@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import api from '../api';
 import ParmsLogoMark from '../components/ParmsLogoMark';
+import SmartTapExtras from '../components/ui/SmartTapExtras';
 
 const SPIN_REWARDS = [
   '10% Off Next Bill',
@@ -1087,6 +1088,21 @@ export default function PublicHub() {
           )}
 
           {priorityItems.map((item) => item.render())}
+
+          <SmartTapExtras
+            shop={{
+              ...shop,
+              name: shopName,
+              whatsapp_number: shop?.whatsapp_number,
+              phone: shop?.phone || shop?.whatsapp_number,
+              website_url: websiteHref,
+              instagram_url: instaHref,
+              facebook_url: facebookHref,
+              maps_url: mapsHref,
+              featured_videos: shop?.featured_videos || branding?.featured_videos || [],
+              gallery_images: shop?.gallery_images || branding?.gallery_images || [],
+            }}
+          />
 
           <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0C241A]/80 p-3.5 backdrop-blur-md space-y-3">
             <div className="flex items-center justify-between gap-2">

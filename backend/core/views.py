@@ -701,6 +701,41 @@ def _create_razorpay_order(amount_inr: Decimal, receipt: str, notes: dict):
         return None, str(exc)
 
 
+def _normalize_gallery_images(raw):
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        val = str(item or '').strip()
+        if not val or len(val) > 1_500_000:
+            continue
+        out.append(val)
+        if len(out) >= 8:
+            break
+    return out
+
+
+def _normalize_featured_videos(raw):
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if isinstance(item, str):
+            url = item.strip()
+            title = ''
+        elif isinstance(item, dict):
+            url = str(item.get('url') or '').strip()
+            title = str(item.get('title') or '').strip()[:120]
+        else:
+            continue
+        if not url or len(url) > 500:
+            continue
+        out.append({'title': title, 'url': url})
+        if len(out) >= 3:
+            break
+    return out
+
+
 @api_view(['GET', 'HEAD'])
 @permission_classes([AllowAny])
 def health_check(request):
@@ -967,6 +1002,8 @@ def public_hub(request, code):
     facebook_url = getattr(shop, 'facebook_url', '') or ''
     x_url = getattr(shop, 'x_url', '') or getattr(shop, 'twitter_url', '') or ''
     maps_value = getattr(shop, 'maps_url', '') or ''
+    gallery_images = getattr(shop, 'gallery_images', None)
+    featured_videos = getattr(shop, 'featured_videos', None)
 
     hub_links = [
         {'key': 'google_review', 'label': 'Google Review', 'url': google_review_url, 'priority': 1},
@@ -984,6 +1021,7 @@ def public_hub(request, code):
     return Response({
         'card_code': slot.code,
         'name': shop.name,
+        'phone': getattr(shop, 'phone', '') or '',
         'city': shop.city,
         'category': shop.business_category,
         'business_category': shop.business_category,
@@ -998,6 +1036,8 @@ def public_hub(request, code):
         'x_url': x_url,
         'maps_url': maps_value,
         'google_maps_url': maps_value,
+        'gallery_images': gallery_images if isinstance(gallery_images, list) else [],
+        'featured_videos': featured_videos if isinstance(featured_videos, list) else [],
         'offer_banner': getattr(shop, 'offer_banner', '') or '',
         'show_parms_branding': getattr(shop, 'show_parms_branding', True),
         'links': [item for item in hub_links if item['url']],
@@ -1395,17 +1435,32 @@ def owner_shop_branding_view(request, code):
         )
 
     try:
+        update_fields = []
         if 'name' in data and str(data['name']).strip():
             shop.name = str(data['name']).strip()[:150]
+            update_fields.append('name')
         if 'business_category' in data or 'category' in data:
             shop.business_category = str(
                 data.get('business_category') or data.get('category') or shop.business_category
             ).strip()[:80]
+            update_fields.append('business_category')
         if 'white_label_footer' in data:
             shop.show_parms_branding = not bool(data['white_label_footer'])
+            update_fields.append('show_parms_branding')
         if 'promo_text' in branding_data:
             shop.offer_banner = str(branding_data['promo_text'] or '').strip()[:200]
-        shop.save()
+            update_fields.append('offer_banner')
+
+        shop_fields = _shop_field_names()
+        if 'gallery_images' in data and 'gallery_images' in shop_fields:
+            shop.gallery_images = _normalize_gallery_images(data.get('gallery_images'))
+            update_fields.append('gallery_images')
+        if 'featured_videos' in data and 'featured_videos' in shop_fields:
+            shop.featured_videos = _normalize_featured_videos(data.get('featured_videos'))
+            update_fields.append('featured_videos')
+
+        if update_fields:
+            shop.save(update_fields=update_fields)
 
         if _table_exists(ShopBrandingConfig._meta.db_table):
             cfg, _ = ShopBrandingConfig.objects.get_or_create(shop=shop)

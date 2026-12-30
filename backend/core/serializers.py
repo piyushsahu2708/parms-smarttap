@@ -164,9 +164,17 @@ class ShopSerializer(serializers.ModelSerializer):
     onboarded_by_username = serializers.CharField(source='onboarded_by.username', read_only=True, default='')
     branding = serializers.SerializerMethodField()
     white_label_footer = serializers.SerializerMethodField()
+    gallery_images = serializers.ListField(
+        child=serializers.CharField(), required=False, default=list
+    )
+    featured_videos = serializers.ListField(
+        child=serializers.JSONField(), required=False, default=list
+    )
 
     def get_branding(self, obj):
         cfg = getattr(obj, 'branding_config', None)
+        gallery = obj.gallery_images if isinstance(obj.gallery_images, list) else []
+        videos = obj.featured_videos if isinstance(obj.featured_videos, list) else []
         if not cfg:
             return {
                 'banner_url': '',
@@ -174,6 +182,8 @@ class ShopSerializer(serializers.ModelSerializer):
                 'promo_text': obj.offer_banner or '',
                 'review_templates': [],
                 'require_phone_on_review': False,
+                'gallery_images': gallery,
+                'featured_videos': videos,
             }
         return {
             'banner_url': cfg.banner_url or '',
@@ -181,6 +191,8 @@ class ShopSerializer(serializers.ModelSerializer):
             'promo_text': cfg.promo_text or obj.offer_banner or '',
             'review_templates': cfg.review_templates if isinstance(cfg.review_templates, list) else [],
             'require_phone_on_review': bool(cfg.require_phone_on_review),
+            'gallery_images': gallery,
+            'featured_videos': videos,
         }
 
     def get_white_label_footer(self, obj):
