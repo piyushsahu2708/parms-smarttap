@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   BadgeCheck,
@@ -31,6 +31,51 @@ const SPIN_REWARDS = [
   'Priority Table Pass',
   'Complimentary Add-On',
 ];
+
+const RAZORPAY_SCRIPT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
+let razorpayScriptPromise = null;
+
+function loadRazorpayCheckoutScript() {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (typeof window.Razorpay === 'function') return Promise.resolve(true);
+  if (razorpayScriptPromise) return razorpayScriptPromise;
+
+  razorpayScriptPromise = new Promise((resolve) => {
+    const existing = document.querySelector(`script[src="${RAZORPAY_SCRIPT_SRC}"]`);
+    if (existing) {
+      const onLoad = () => {
+        existing.dataset.loaded = '1';
+        resolve(typeof window.Razorpay === 'function');
+      };
+      const onError = () => {
+        razorpayScriptPromise = null;
+        resolve(false);
+      };
+      if (existing.dataset.loaded === '1' || typeof window.Razorpay === 'function') {
+        resolve(true);
+        return;
+      }
+      existing.addEventListener('load', onLoad, { once: true });
+      existing.addEventListener('error', onError, { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = RAZORPAY_SCRIPT_SRC;
+    script.async = true;
+    script.onload = () => {
+      script.dataset.loaded = '1';
+      resolve(typeof window.Razorpay === 'function');
+    };
+    script.onerror = () => {
+      razorpayScriptPromise = null;
+      resolve(false);
+    };
+    document.body.appendChild(script);
+  });
+
+  return razorpayScriptPromise;
+}
 
 function resolveApiPath(path) {
   const base = (api?.defaults?.baseURL || '').replace(/\/+$/, '');
@@ -132,6 +177,10 @@ export default function PublicHub() {
       return null;
     }
   });
+  const hasCachedShopRef = useRef(Boolean(shop));
+  const fetchSeqRef = useRef(0);
+  const payingRef = useRef(false);
+
   const [loading, setLoading] = useState(!shop);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState('');
@@ -178,21 +227,39 @@ export default function PublicHub() {
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadStatus, setLeadStatus] = useState('');
 
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      const cached = raw ? JSON.parse(raw) : null;
+      setShop(cached);
+      hasCachedShopRef.current = Boolean(cached);
+      setLoading(!cached);
+    } catch {
+      setShop(null);
+      hasCachedShopRef.current = false;
+      setLoading(true);
+    }
+  }, [cacheKey]);
+
   const fetchHub = useCallback(
-    async (isManualRetry = false) => {
+    async (isManualRetry = false, signal = null) => {
+      const seq = ++fetchSeqRef.current;
       if (isManualRetry) setRetrying(true);
-      else if (!shop) setLoading(true);
+      else if (!hasCachedShopRef.current) setLoading(true);
       setError('');
 
-      const endpoint = `${resolveApiPath(`/hub/${encodeURIComponent(slug)}/`)}?t=${Date.now()}`;
+      const endpoint = resolveApiPath(`/hub/${encodeURIComponent(slug)}/`);
       let lastErr = null;
 
       for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (signal?.aborted || seq !== fetchSeqRef.current) return;
         try {
-          const res = await api.get(endpoint, { timeout: 12000 });
+          const res = await api.get(endpoint, { timeout: 12000, signal });
+          if (signal?.aborted || seq !== fetchSeqRef.current) return;
           const data = res?.data;
           if (data) {
             setShop(data);
+            hasCachedShopRef.current = true;
             try {
               localStorage.setItem(cacheKey, JSON.stringify(data));
             } catch {
@@ -203,6 +270,9 @@ export default function PublicHub() {
           setRetrying(false);
           return;
         } catch (err) {
+          if (signal?.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+            return;
+          }
           lastErr = err;
           if (attempt < 2) {
             await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
@@ -210,9 +280,10 @@ export default function PublicHub() {
         }
       }
 
+      if (signal?.aborted || seq !== fetchSeqRef.current) return;
       setLoading(false);
       setRetrying(false);
-      if (!shop) {
+      if (!hasCachedShopRef.current) {
         setError(
           lastErr?.response?.status === 404
             ? `Shop slot "${slug}" not found.`
@@ -220,11 +291,15 @@ export default function PublicHub() {
         );
       }
     },
-    [cacheKey, shop, slug]
+    [cacheKey, slug]
   );
 
   useEffect(() => {
-    fetchHub(false);
+    const controller = new AbortController();
+    fetchHub(false, controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [fetchHub]);
 
   const branding = shop?.branding || {};
@@ -323,6 +398,8 @@ export default function PublicHub() {
   };
 
   const handleParmsDirectCheckout = async () => {
+    if (payingRef.current) return;
+    payingRef.current = true;
     setCheckoutState({ loading: true, info: '', error: '' });
     try {
       const endpoint = resolveApiPath(`/hub/${encodeURIComponent(slug)}/checkout/`);
@@ -332,7 +409,17 @@ export default function PublicHub() {
       });
       const data = res?.data || {};
 
-      if (data.razorpay_enabled && data.razorpay_key_id && data.razorpay_order_id && window.Razorpay) {
+      if (data.razorpay_enabled && data.razorpay_key_id && data.razorpay_order_id) {
+        const sdkLoaded = await loadRazorpayCheckoutScript();
+        if (!sdkLoaded || typeof window.Razorpay !== 'function') {
+          setCheckoutState({
+            loading: false,
+            info: '',
+            error: 'Razorpay checkout SDK load nahi hua. Ad-blocker/network check karein.',
+          });
+          return;
+        }
+
         const rzp = new window.Razorpay({
           key: data.razorpay_key_id,
           amount: Math.round(Number(data.amount_inr || 0) * 100),
@@ -340,6 +427,10 @@ export default function PublicHub() {
           name: 'Parms Group',
           description: `${shopName} (${slug}) · Order #${data.order_id}`,
           order_id: data.razorpay_order_id,
+          notes: {
+            order_id: String(data.order_id),
+            slot_code: data.slot_code || slug,
+          },
           handler: () => {
             setCheckoutState({
               loading: false,
@@ -348,21 +439,31 @@ export default function PublicHub() {
             });
           },
         });
-        rzp.open();
+
+        rzp.on('payment.failed', (resp) => {
+          setCheckoutState({
+            loading: false,
+            info: '',
+            error: resp?.error?.description || 'Payment failed or cancelled.',
+          });
+        });
+
         setCheckoutState((prev) => ({ ...prev, loading: false }));
+        rzp.open();
         return;
       }
 
-      if (data.fallback_upi_id) {
-        try {
-          await navigator.clipboard.writeText(data.fallback_upi_id);
-        } catch {
-          // ignore
-        }
+      const fallbackId = data.fallback_upi_id || 'parmsgroup@upi';
+      try {
+        await navigator.clipboard.writeText(fallbackId);
+      } catch {
+        // ignore
       }
       setCheckoutState({
         loading: false,
-        info: `Order #${data.order_id} created (₹${data.amount_inr}). Gateway keys pending — fallback UPI copied (${data.fallback_upi_id}).`,
+        info: `Order #${data.order_id} created (₹${data.amount_inr}). ${
+          data.razorpay_error ? `${data.razorpay_error} — ` : 'Gateway keys pending — '
+        }fallback UPI copied (${fallbackId}).`,
         error: '',
       });
     } catch (err) {
@@ -371,6 +472,8 @@ export default function PublicHub() {
         info: '',
         error: err?.response?.data?.detail || 'Checkout order create nahi ho paya.',
       });
+    } finally {
+      payingRef.current = false;
     }
   };
 
@@ -393,6 +496,7 @@ export default function PublicHub() {
         whatsapp_number: claimForm.whatsapp_number,
         google_review_url: claimForm.google_review_url,
       }));
+      hasCachedShopRef.current = true;
       try {
         localStorage.removeItem(cacheKey);
       } catch {
