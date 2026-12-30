@@ -1053,13 +1053,13 @@ export default function OwnerDashboard() {
 
                   <label className="block space-y-1">
                     <span className="flex items-center gap-1.5 text-xs font-medium text-sky-400">
-                      <Wallet className="h-3.5 w-3.5" /> 4. UPI Payment Link
+                      <Wallet className="h-3.5 w-3.5" /> 4. Optional Shop UPI ID (Customer-to-Shop)
                     </span>
                     <input
                       type="text"
                       value={form.upi_link}
                       onChange={handleField('upi_link')}
-                      placeholder="upi://pay?pa=shop@okaxis&pn=Shop"
+                      placeholder="shopname@okaxis (direct Parms bank settlement via checkout)"
                       className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                     />
                   </label>

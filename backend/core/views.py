@@ -1,3 +1,4 @@
+import base64
 import csv
 import hashlib
 import hmac
@@ -668,6 +669,38 @@ def _get_or_create_default_plan(plan_code: str, shop: Shop) -> ProductPlan:
     return plan
 
 
+def _create_razorpay_order(amount_inr: Decimal, receipt: str, notes: dict):
+    key_id = (getattr(settings, 'RAZORPAY_KEY_ID', '') or '').strip()
+    key_secret = (getattr(settings, 'RAZORPAY_KEY_SECRET', '') or '').strip()
+    if not key_id or not key_secret:
+        return None, 'Razorpay keys not configured.'
+
+    payload = json.dumps({
+        'amount': int((amount_inr * Decimal('100')).quantize(Decimal('1'))),
+        'currency': 'INR',
+        'receipt': receipt[:40],
+        'notes': notes,
+    }).encode('utf-8')
+
+    auth_token = base64.b64encode(f'{key_id}:{key_secret}'.encode('utf-8')).decode('ascii')
+    req = url_request.Request(
+        'https://api.razorpay.com/v1/orders',
+        data=payload,
+        headers={
+            'Authorization': f'Basic {auth_token}',
+            'Content-Type': 'application/json',
+        },
+        method='POST',
+    )
+    try:
+        with url_request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode('utf-8'))
+            return {'key_id': key_id, 'order': body}, ''
+    except Exception as exc:
+        logger.exception('Razorpay order creation failed')
+        return None, str(exc)
+
+
 @api_view(['GET', 'HEAD'])
 @permission_classes([AllowAny])
 def health_check(request):
@@ -971,6 +1004,133 @@ def public_hub(request, code):
         'status': shop.status,
         'claimable': False,
     })
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def public_hub_checkout_view(request, code):
+    slot = get_object_or_404(CardSlot, code__iexact=code)
+    shop = _get_slot_shop(slot)
+    owner = _get_shop_owner(shop) if shop else None
+    if _is_dummy_slot_shop(shop, owner):
+        return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
+
+    plan_code = (request.data.get('plan_code') or shop.plan_tier or 'starter').strip().lower()
+    plan = _get_or_create_default_plan(plan_code, shop)
+    try:
+        raw_amt = request.data.get('amount')
+        amount = Decimal(str(raw_amt)) if raw_amt not in (None, '') else plan.price_inr
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid amount.'}, status=status.HTTP_400_BAD_REQUEST)
+    if amount <= 0:
+        return Response({'detail': 'Amount must be greater than 0.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        order = SalesOrder.objects.create(
+            shop=shop,
+            salesman=shop.onboarded_by,
+            plan=plan,
+            slot_code=slot.code,
+            order_type=SalesOrder.OrderType.RENEWAL if plan_code == 'renewal' else SalesOrder.OrderType.NEW,
+            gross_amount=amount,
+            discount_amount=Decimal('0.00'),
+            paid_amount=Decimal('0.00'),
+            commission_earned=_compute_commission(plan, amount),
+            payment_status=SalesOrder.PaymentStatus.UNPAID,
+            payment_hold=False,
+        )
+
+    rzp_data, rzp_err = _create_razorpay_order(
+        amount_inr=amount,
+        receipt=f'parms_ord_{order.id}',
+        notes={'order_id': str(order.id), 'shop_id': str(shop.id), 'slot_code': slot.code},
+    )
+
+    parms_upi_id = (getattr(settings, 'PARMS_DEFAULT_UPI_ID', '') or 'parmsgroup@upi').strip()
+    upi_intent = (
+        f'upi://pay?pa={url_parse.quote(parms_upi_id)}'
+        f'&pn={url_parse.quote("Parms Group")}'
+        f'&am={amount}&cu=INR&tn={url_parse.quote(f"Parms Order #{order.id}")}'
+    )
+
+    return Response({
+        'order_id': order.id,
+        'slot_code': slot.code,
+        'amount_inr': str(amount),
+        'settlement_account': 'Parms Group Direct Bank',
+        'razorpay_enabled': bool(rzp_data),
+        'razorpay_key_id': rzp_data['key_id'] if rzp_data else '',
+        'razorpay_order_id': rzp_data['order']['id'] if rzp_data else '',
+        'razorpay_error': rzp_err if not rzp_data else '',
+        'fallback_upi_id': parms_upi_id,
+        'fallback_upi_intent': upi_intent,
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def razorpay_webhook_view(request):
+    secret = (getattr(settings, 'RAZORPAY_WEBHOOK_SECRET', '') or '').strip()
+    signature = (request.headers.get('X-Razorpay-Signature') or '').strip()
+    if not secret or not signature:
+        return Response({'detail': 'Webhook signature missing.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    expected = hmac.new(secret.encode('utf-8'), request.body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        return Response({'detail': 'Invalid webhook signature.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    try:
+        event = json.loads(request.body.decode('utf-8') or '{}')
+    except Exception:
+        return Response({'detail': 'Invalid JSON.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    event_name = event.get('event') or ''
+    if event_name not in ('payment.captured', 'order.paid'):
+        return Response({'ignored': True, 'event': event_name}, status=status.HTTP_200_OK)
+
+    payment_entity = (
+        event.get('payload', {})
+        .get('payment', {})
+        .get('entity', {})
+    )
+    payment_id = (payment_entity.get('id') or '').strip()
+    notes = payment_entity.get('notes') or {}
+    order_id_raw = notes.get('order_id')
+    amount_paise = payment_entity.get('amount')
+
+    if not order_id_raw or not payment_id:
+        return Response({'detail': 'Missing order_id or payment_id.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    amount_inr = (Decimal(str(amount_paise or 0)) / Decimal('100')).quantize(Decimal('0.01'))
+
+    try:
+        with transaction.atomic():
+            order = SalesOrder.objects.select_for_update().select_related('shop').get(id=int(order_id_raw))
+            if PaymentTransaction.objects.filter(reference_no=payment_id).exists():
+                return Response({'ok': True, 'duplicate': True}, status=status.HTTP_200_OK)
+
+            paid_delta = amount_inr if amount_inr > 0 else order.balance_due
+            PaymentTransaction.objects.create(
+                order=order,
+                amount=paid_delta,
+                method=PaymentTransaction.Method.UPI,
+                reference_no=payment_id,
+                recorded_by=None,
+                notes='Razorpay webhook direct bank settlement',
+            )
+            order.paid_amount = (order.paid_amount or Decimal('0')) + paid_delta
+            _recalc_order_status(order)
+            if order.payment_status == SalesOrder.PaymentStatus.PAID:
+                order.payment_hold = False
+            order.save(update_fields=['paid_amount', 'payment_status', 'payment_hold'])
+            if order.shop and order.payment_status == SalesOrder.PaymentStatus.PAID and order.shop.status != 'active':
+                order.shop.status = 'active'
+                order.shop.save(update_fields=['status'])
+            record_audit(None, 'razorpay_payment_settled', 'sales_order', order.id, {'payment_id': payment_id, 'amount': str(paid_delta)})
+    except SalesOrder.DoesNotExist:
+        return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    return Response({'ok': True}, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])

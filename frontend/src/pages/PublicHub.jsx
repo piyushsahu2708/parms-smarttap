@@ -170,6 +170,7 @@ export default function PublicHub() {
   const [upiModalOpen, setUpiModalOpen] = useState(false);
   const [upiAmount, setUpiAmount] = useState('');
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [checkoutState, setCheckoutState] = useState({ loading: false, info: '', error: '' });
   const [linkNotice, setLinkNotice] = useState('');
 
   const [optIn, setOptIn] = useState(true);
@@ -319,6 +320,58 @@ export default function PublicHub() {
   const handleOpenUpi = () => {
     handleCopyUpi();
     window.location.assign(upiHref);
+  };
+
+  const handleParmsDirectCheckout = async () => {
+    setCheckoutState({ loading: true, info: '', error: '' });
+    try {
+      const endpoint = resolveApiPath(`/hub/${encodeURIComponent(slug)}/checkout/`);
+      const res = await api.post(endpoint, {
+        amount: upiAmount ? Number(upiAmount) : undefined,
+        plan_code: shop?.plan_tier || 'starter',
+      });
+      const data = res?.data || {};
+
+      if (data.razorpay_enabled && data.razorpay_key_id && data.razorpay_order_id && window.Razorpay) {
+        const rzp = new window.Razorpay({
+          key: data.razorpay_key_id,
+          amount: Math.round(Number(data.amount_inr || 0) * 100),
+          currency: 'INR',
+          name: 'Parms Group',
+          description: `${shopName} (${slug}) · Order #${data.order_id}`,
+          order_id: data.razorpay_order_id,
+          handler: () => {
+            setCheckoutState({
+              loading: false,
+              info: `Payment submitted for Order #${data.order_id}. Webhook confirmation pending.`,
+              error: '',
+            });
+          },
+        });
+        rzp.open();
+        setCheckoutState((prev) => ({ ...prev, loading: false }));
+        return;
+      }
+
+      if (data.fallback_upi_id) {
+        try {
+          await navigator.clipboard.writeText(data.fallback_upi_id);
+        } catch {
+          // ignore
+        }
+      }
+      setCheckoutState({
+        loading: false,
+        info: `Order #${data.order_id} created (₹${data.amount_inr}). Gateway keys pending — fallback UPI copied (${data.fallback_upi_id}).`,
+        error: '',
+      });
+    } catch (err) {
+      setCheckoutState({
+        loading: false,
+        info: '',
+        error: err?.response?.data?.detail || 'Checkout order create nahi ho paya.',
+      });
+    }
   };
 
   const handleClaimSubmit = async (e) => {
@@ -493,12 +546,15 @@ export default function PublicHub() {
       {
         key: 'upi',
         priority: 4,
-        visible: Boolean(upiId || rawUpiLink),
+        visible: true,
         render: () => (
           <button
             key="upi"
             type="button"
-            onClick={() => setUpiModalOpen(true)}
+            onClick={() => {
+              setCheckoutState({ loading: false, info: '', error: '' });
+              setUpiModalOpen(true);
+            }}
             className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/40 bg-[#0D271C]/75 p-3.5 text-left backdrop-blur-md transition hover:border-[#E5C158]"
           >
             <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -506,9 +562,9 @@ export default function PublicHub() {
                 <Wallet className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold text-white">Quick Pay via UPI</div>
+                <div className="text-sm font-bold text-white">Direct Pay / Settlement</div>
                 <div className="text-xs text-[#C7D6CC] truncate">
-                  {upiId || 'UPI'} · GPay, PhonePe, Paytm
+                  {upiId ? `Merchant UPI: ${upiId}` : 'Parms Group Direct Bank Checkout'}
                 </div>
               </div>
             </div>
@@ -689,7 +745,6 @@ export default function PublicHub() {
     websiteHref,
     whatsappHref,
     upiId,
-    rawUpiLink,
     instaHref,
     instaHandle,
     openDirectLink,
@@ -838,21 +893,23 @@ export default function PublicHub() {
           <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
 
           {bannerUrl && (
-            <div className="relative mb-3 aspect-[3/1] w-full overflow-hidden rounded-2xl border border-[#D4A72C]/45 bg-black/40">
+            <div className="relative mb-3 w-full overflow-hidden rounded-2xl border border-[#D4A72C]/45 bg-slate-950 flex items-center justify-center">
               <img
                 src={bannerUrl}
                 alt={`${shopName} banner`}
-                className="h-full w-full object-cover"
+                referrerPolicy="no-referrer"
+                className="max-h-[240px] w-full object-contain"
               />
             </div>
           )}
 
-          <div className="relative mx-auto mb-3 flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#D4A72C] bg-[#071B13]/90 shadow-lg shadow-black/50">
+          <div className="relative mx-auto mb-3 flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#D4A72C] bg-white shadow-lg shadow-black/50">
             {logoUrl ? (
               <img
                 src={logoUrl}
                 alt={`${shopName} logo`}
-                className="h-full w-full object-cover"
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-contain p-1"
               />
             ) : (
               <ParmsLogoMark className="h-14 w-14" />
@@ -1046,7 +1103,7 @@ export default function PublicHub() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B] p-5 space-y-3.5 text-slate-100">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-[#F2D16B]">UPI Payment · {shopName}</span>
+              <span className="text-sm font-bold text-[#F2D16B]">Pay · {shopName}</span>
               <button
                 type="button"
                 onClick={() => setUpiModalOpen(false)}
@@ -1056,38 +1113,64 @@ export default function PublicHub() {
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs">
-              <span className="font-mono text-emerald-300 truncate">{upiId || 'parmsgroup@upi'}</span>
-              <button
-                type="button"
-                onClick={handleCopyUpi}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D4A72C]/20 px-2.5 py-1 text-[#F2D16B]"
-              >
-                {copiedUpi ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedUpi ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-
             <label className="block space-y-1 text-xs text-[#C7D5CC]">
-              <span>Amount (₹ optional)</span>
+              <span>Amount (₹)</span>
               <input
                 type="number"
                 min="1"
                 step="1"
                 value={upiAmount}
                 onChange={(e) => setUpiAmount(e.target.value)}
-                placeholder="e.g. 250"
+                placeholder="e.g. 2000"
                 className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-sm text-white focus:border-[#F2D16B] focus:outline-none"
               />
             </label>
 
             <button
               type="button"
-              onClick={handleOpenUpi}
-              className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-sm font-extrabold text-[#071B13]"
+              disabled={checkoutState.loading}
+              onClick={handleParmsDirectCheckout}
+              className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-sm font-extrabold text-[#071B13] disabled:opacity-60"
             >
-              Copy UPI &amp; Open App
+              {checkoutState.loading ? 'Creating Order...' : 'Pay Parms Direct (Bank Settlement)'}
             </button>
+
+            {checkoutState.info && (
+              <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/60 px-3 py-2 text-[11px] text-emerald-200">
+                {checkoutState.info}
+              </div>
+            )}
+            {checkoutState.error && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-[11px] text-rose-200">
+                {checkoutState.error}
+              </div>
+            )}
+
+            {upiId && (
+              <div className="border-t border-[#D4A72C]/25 pt-3 space-y-2">
+                <div className="text-[10px] uppercase tracking-wider text-[#9FB3A6]">
+                  Optional Shop Owner UPI
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs">
+                  <span className="font-mono text-emerald-300 truncate">{upiId}</span>
+                  <button
+                    type="button"
+                    onClick={handleCopyUpi}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D4A72C]/20 px-2.5 py-1 text-[#F2D16B]"
+                  >
+                    {copiedUpi ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedUpi ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenUpi}
+                  className="flex w-full items-center justify-center rounded-xl border border-[#D4A72C]/50 bg-[#123325] py-2 text-xs font-bold text-[#F2D16B]"
+                >
+                  Open PhonePe / GPay (Owner UPI)
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
