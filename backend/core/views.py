@@ -1072,15 +1072,19 @@ def public_hub_checkout_view(request, code):
 def razorpay_webhook_view(request):
     secret = (getattr(settings, 'RAZORPAY_WEBHOOK_SECRET', '') or '').strip()
     signature = (request.headers.get('X-Razorpay-Signature') or '').strip()
-    if not secret or not signature:
+    if not secret:
+        logger.error('RAZORPAY_WEBHOOK_SECRET missing in settings/env')
+        return Response({'detail': 'Webhook secret not configured.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    if not signature:
         return Response({'detail': 'Webhook signature missing.'}, status=status.HTTP_401_UNAUTHORIZED)
 
-    expected = hmac.new(secret.encode('utf-8'), request.body, hashlib.sha256).hexdigest()
+    raw_body = request.body or b''
+    expected = hmac.new(secret.encode('utf-8'), raw_body, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, signature):
         return Response({'detail': 'Invalid webhook signature.'}, status=status.HTTP_401_UNAUTHORIZED)
 
     try:
-        event = json.loads(request.body.decode('utf-8') or '{}')
+        event = json.loads(raw_body.decode('utf-8') or '{}')
     except Exception:
         return Response({'detail': 'Invalid JSON.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1088,24 +1092,26 @@ def razorpay_webhook_view(request):
     if event_name not in ('payment.captured', 'order.paid'):
         return Response({'ignored': True, 'event': event_name}, status=status.HTTP_200_OK)
 
-    payment_entity = (
-        event.get('payload', {})
-        .get('payment', {})
-        .get('entity', {})
-    )
+    payment_entity = event.get('payload', {}).get('payment', {}).get('entity', {}) or {}
+    order_entity = event.get('payload', {}).get('order', {}).get('entity', {}) or {}
+
     payment_id = (payment_entity.get('id') or '').strip()
-    notes = payment_entity.get('notes') or {}
+    notes = payment_entity.get('notes') or order_entity.get('notes') or {}
     order_id_raw = notes.get('order_id')
-    amount_paise = payment_entity.get('amount')
+    amount_paise = payment_entity.get('amount') or order_entity.get('amount_paid') or 0
 
     if not order_id_raw or not payment_id:
         return Response({'detail': 'Missing order_id or payment_id.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    amount_inr = (Decimal(str(amount_paise or 0)) / Decimal('100')).quantize(Decimal('0.01'))
+    try:
+        order_id = int(str(order_id_raw).strip())
+        amount_inr = (Decimal(str(amount_paise)) / Decimal('100')).quantize(Decimal('0.01'))
+    except (ValueError, InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid order_id or amount.'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
         with transaction.atomic():
-            order = SalesOrder.objects.select_for_update().select_related('shop').get(id=int(order_id_raw))
+            order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
             if PaymentTransaction.objects.filter(reference_no=payment_id).exists():
                 return Response({'ok': True, 'duplicate': True}, status=status.HTTP_200_OK)
 
@@ -1126,9 +1132,18 @@ def razorpay_webhook_view(request):
             if order.shop and order.payment_status == SalesOrder.PaymentStatus.PAID and order.shop.status != 'active':
                 order.shop.status = 'active'
                 order.shop.save(update_fields=['status'])
-            record_audit(None, 'razorpay_payment_settled', 'sales_order', order.id, {'payment_id': payment_id, 'amount': str(paid_delta)})
+            record_audit(
+                None,
+                'razorpay_payment_settled',
+                'sales_order',
+                order.id,
+                {'payment_id': payment_id, 'amount': str(paid_delta)},
+            )
     except SalesOrder.DoesNotExist:
         return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+    except Exception:
+        logger.exception('Razorpay webhook DB/settlement error for order_id=%s payment_id=%s', order_id, payment_id)
+        return Response({'detail': 'Internal webhook processing error.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     return Response({'ok': True}, status=status.HTTP_200_OK)
 
