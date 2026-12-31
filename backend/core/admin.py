@@ -19,9 +19,9 @@ from .models import (
 
 @admin.register(CardSlot)
 class CardSlotAdmin(admin.ModelAdmin):
-    list_display = ('id', 'code', 'is_assigned', 'created_at')
-    list_filter = ('is_assigned',)
-    search_fields = ('code',)
+    list_display = ('id', 'code', 'access_token', 'is_assigned', 'is_claimed', 'claimed_at', 'created_at')
+    list_filter = ('is_assigned', 'is_claimed')
+    search_fields = ('code', 'access_token')
 
 
 @admin.register(Shop)

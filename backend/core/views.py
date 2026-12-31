@@ -466,7 +466,9 @@ def _create_dummy_slot_stand(slot, city='Pune', plan_tier='starter'):
 
     shop = Shop.objects.create(**shop_kwargs)
     slot.is_assigned = False
-    slot.save(update_fields=['is_assigned'])
+    slot.is_claimed = False
+    slot.claimed_at = None
+    slot.save(update_fields=['is_assigned', 'is_claimed', 'claimed_at'])
     return shop
 
 
@@ -1198,7 +1200,7 @@ def claim_slot_view(request, code):
         slot = get_object_or_404(CardSlot.objects.select_for_update(), code__iexact=code)
         shop = _get_slot_shop(slot)
         owner = _get_shop_owner(shop) if shop else None
-        if slot.is_assigned or (shop and not _is_dummy_slot_shop(shop, owner)):
+        if slot.is_assigned or slot.is_claimed or (shop and not _is_dummy_slot_shop(shop, owner)):
             return Response({'detail': 'This slot is already claimed. Please sign in.'}, status=status.HTTP_409_CONFLICT)
 
         data = request.data
@@ -1240,7 +1242,9 @@ def claim_slot_view(request, code):
             old_owner.delete()
         UserProfile.objects.update_or_create(user=new_owner, defaults={'role': 'owner', 'approval_status': 'approved', 'phone': phone, 'city': city})
         slot.is_assigned = True
-        slot.save(update_fields=['is_assigned'])
+        slot.is_claimed = True
+        slot.claimed_at = timezone.now()
+        slot.save(update_fields=['is_assigned', 'is_claimed', 'claimed_at'])
         record_audit(new_owner, 'slot_claimed', 'shop', shop.id, {'card_code': slot.code})
 
     return Response({'detail': 'Slot claimed successfully.', 'username': new_owner.username, 'card_code': slot.code}, status=status.HTTP_200_OK)
@@ -1412,6 +1416,81 @@ def owner_shop_view(request):
     serializer.save()
     record_audit(request.user, 'owner_shop_updated', 'shop', shop.id, {'fields': sorted(payload.keys())})
     return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def owner_claim_slot_by_token_view(request):
+    raw_token = (request.data.get('access_token') or '').strip().upper()
+    if not raw_token:
+        return Response({'detail': 'Access token is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        slot = CardSlot.objects.select_for_update().filter(access_token__iexact=raw_token).first()
+        if not slot:
+            return Response({'detail': 'Invalid access token.'}, status=status.HTTP_404_NOT_FOUND)
+
+        shop = _get_slot_shop(slot)
+        owner = _get_shop_owner(shop) if shop else None
+        if slot.is_claimed or slot.is_assigned or (shop and not _is_dummy_slot_shop(shop, owner)):
+            return Response(
+                {'detail': 'This stand is already claimed. Contact support to transfer.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        old_dummy_owner = owner if (owner and owner.username.startswith('slot_') and not owner.is_staff) else None
+
+        if shop and _is_dummy_slot_shop(shop, owner):
+            shop.owner = request.user
+            shop.status = 'active'
+            if shop.name.startswith('Dummy Stand'):
+                existing_user_shop = _find_user_shop(request.user)
+                if existing_user_shop and existing_user_shop.id != shop.id:
+                    shop.name = existing_user_shop.name
+                    shop.city = existing_user_shop.city or shop.city
+                    shop.business_category = existing_user_shop.business_category or shop.business_category
+                    shop.phone = existing_user_shop.phone or shop.phone
+            shop.save()
+        else:
+            existing_user_shop = _find_user_shop(request.user)
+            if existing_user_shop and not existing_user_shop.card_slot:
+                shop = existing_user_shop
+                shop.card_slot = slot
+                shop.status = 'active'
+                shop.save(update_fields=['card_slot', 'status'])
+            else:
+                shop = Shop.objects.create(
+                    owner=request.user,
+                    card_slot=slot,
+                    name=f'{request.user.username} Shop',
+                    status='active',
+                )
+
+        if old_dummy_owner and old_dummy_owner.id != request.user.id:
+            old_dummy_owner.delete()
+
+        slot.is_assigned = True
+        slot.is_claimed = True
+        slot.claimed_at = timezone.now()
+        slot.save(update_fields=['is_assigned', 'is_claimed', 'claimed_at'])
+        record_audit(
+            request.user,
+            'slot_claimed_by_token',
+            'shop',
+            shop.id,
+            {'card_code': slot.code},
+        )
+
+    frontend_base = _frontend_base_url()
+    api_base = _api_base_url(request)
+    return Response({
+        'detail': f'Stand {slot.code} activated successfully.',
+        'slot_code': slot.code,
+        'hub_url': f'{frontend_base}/s/{slot.code}',
+        'review_url': f'{frontend_base}/r/{slot.code}',
+        'review_qr_url': f'{api_base}/hub/{slot.code}/review/',
+        'shop': _serialize_shop_with_user(shop, fallback_user=request.user),
+    }, status=status.HTTP_200_OK)
 
 
 @api_view(['PATCH'])
@@ -1682,7 +1761,7 @@ def employee_onboard_shop(request):
             return Response({'detail': f'Slot {card_code} does not exist.'}, status=status.HTTP_404_NOT_FOUND)
         slot_shop = _get_slot_shop(slot)
         slot_owner = _get_shop_owner(slot_shop) if slot_shop else None
-        if slot.is_assigned or (slot_shop and not _is_dummy_slot_shop(slot_shop, slot_owner)):
+        if slot.is_assigned or slot.is_claimed or (slot_shop and not _is_dummy_slot_shop(slot_shop, slot_owner)):
             return Response({'detail': f'Slot {card_code} is already assigned. Refresh slots.'}, status=status.HTTP_409_CONFLICT)
 
         old_dummy_owner = slot_owner if (slot_owner and slot_owner.username.startswith('slot_') and not slot_owner.is_staff) else None
@@ -1726,7 +1805,9 @@ def employee_onboard_shop(request):
         if old_dummy_owner and old_dummy_owner.id != owner.id:
             old_dummy_owner.delete()
         slot.is_assigned = True
-        slot.save(update_fields=['is_assigned'])
+        slot.is_claimed = True
+        slot.claimed_at = timezone.now()
+        slot.save(update_fields=['is_assigned', 'is_claimed', 'claimed_at'])
         record_audit(
             request.user,
             'employee_onboarded_shop',
@@ -2056,6 +2137,7 @@ def admin_slot_list(request):
         result.append({
             'id': slot.id,
             'code': slot.code,
+            'access_token': slot.access_token or '',
             'is_assigned': bool(slot.is_assigned and is_claimed),
             'is_claimed': is_claimed,
             'hub_url': f'{frontend_base}/s/{slot.code}',
@@ -2163,11 +2245,14 @@ def admin_create_slots_batch(request):
                 slot = existing_slots.get(code)
                 if slot is None:
                     slot = CardSlot.objects.create(code=code)
+                elif not slot.access_token:
+                    slot.ensure_access_token()
+                    slot.save(update_fields=['access_token'])
                 if _get_slot_shop(slot) is not None:
                     skipped.append(code)
                     continue
                 _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
-                created.append(code)
+                created.append({'code': slot.code, 'access_token': slot.access_token})
             batch_obj = SlotBatch.objects.create(
                 prefix=prefix,
                 start_num=start,
@@ -2232,7 +2317,9 @@ def admin_approve_shop(request, shop_id):
         shop.status = 'active'
         shop.save(update_fields=['card_slot', 'status'])
         slot.is_assigned = True
-        slot.save(update_fields=['is_assigned'])
+        slot.is_claimed = True
+        slot.claimed_at = timezone.now()
+        slot.save(update_fields=['is_assigned', 'is_claimed', 'claimed_at'])
         record_audit(request.user, 'slot_assigned', 'shop', shop.id, {'card_code': card_code})
     return Response(_serialize_shop_with_user(shop))
 

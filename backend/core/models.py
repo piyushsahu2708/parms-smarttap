@@ -1,13 +1,38 @@
+import secrets
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import models
 from django.utils import timezone
 
 
+def generate_access_token(slot_code: str) -> str:
+    prefix = ''.join(ch for ch in (slot_code or 'PT').upper() if ch.isalnum())[:4] or 'PT'
+    part1 = secrets.token_hex(2).upper()
+    part2 = secrets.token_hex(1).upper()
+    return f'{prefix}-{part1}-{part2}'
+
+
 class CardSlot(models.Model):
     code = models.CharField(max_length=20, unique=True)
+    access_token = models.CharField(max_length=32, unique=True, null=True, blank=True, db_index=True)
     is_assigned = models.BooleanField(default=False)
+    is_claimed = models.BooleanField(default=False)
+    claimed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def ensure_access_token(self):
+        if not self.access_token:
+            for _ in range(10):
+                candidate = generate_access_token(self.code)
+                if not CardSlot.objects.filter(access_token=candidate).exists():
+                    self.access_token = candidate
+                    break
+        return self.access_token
+
+    def save(self, *args, **kwargs):
+        if not self.access_token:
+            self.ensure_access_token()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.code

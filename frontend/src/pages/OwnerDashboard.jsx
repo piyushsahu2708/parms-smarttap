@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Globe,
   Home,
+  KeyRound,
   Link2,
   Lock,
   LogOut,
@@ -115,6 +116,11 @@ export default function OwnerDashboard() {
   const [errorMsg, setErrorMsg] = useState('');
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
+
+  // Access Token self-claim state
+  const [accessTokenInput, setAccessTokenInput] = useState('');
+  const [claimingToken, setClaimingToken] = useState(false);
+  const [claimResult, setClaimResult] = useState(null);
 
   const [selectedCategory, setSelectedCategory] = useState('other');
   const [customCategory, setCustomCategory] = useState('');
@@ -233,6 +239,53 @@ export default function OwnerDashboard() {
       }
     } catch (err) {
       setErrorMsg(err?.response?.data?.detail || 'Selected shop load nahi ho paya.');
+    }
+  };
+
+  const handleClaimStandByToken = async (e) => {
+    e.preventDefault();
+    const cleanToken = accessTokenInput.trim().toUpperCase();
+    if (!cleanToken) return;
+    setClaimingToken(true);
+    setErrorMsg('');
+    setStatusMsg('');
+    setClaimResult(null);
+    try {
+      const token = localStorage.getItem('parms_access_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await api.post(
+        resolvePath('/owner/slots/claim/'),
+        { access_token: cleanToken },
+        { headers }
+      );
+      const data = res?.data || {};
+      setClaimResult(data);
+      setAccessTokenInput('');
+      setStatusMsg(data.detail || `Stand ${data.slot_code} activated!`);
+      toast.success(data.detail || 'Stand activated successfully.');
+
+      const listRes = await api.get(resolvePath('/owner/shops/'), { headers }).catch(() => ({ data: [] }));
+      const shopsArr = Array.isArray(listRes.data) ? listRes.data : [];
+      setOwnedShops(shopsArr);
+
+      if (data.shop) {
+        syncShopState(data.shop);
+        const code = (data.shop.card_code || data.slot_code || '').trim().toLowerCase();
+        if (code) {
+          await loadFeedbackInbox(code, data.shop.id);
+        }
+      }
+      setActiveTab('qr');
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        handleLogout();
+        return;
+      }
+      const msg = err?.response?.data?.detail || 'Invalid or already claimed access token.';
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setClaimingToken(false);
     }
   };
 
@@ -553,7 +606,7 @@ export default function OwnerDashboard() {
     setErrorMsg('');
     setStatusMsg('');
     if (!hasAssignedSlot) {
-      setErrorMsg('Pehle Parms Team se slot assign karwao, uske baad NFC write hoga.');
+      setErrorMsg('Pehle Access Token se stand link karo, uske baad NFC write hoga.');
       return;
     }
     if (typeof window === 'undefined' || !('NDEFReader' in window)) {
@@ -658,9 +711,34 @@ export default function OwnerDashboard() {
         </header>
 
         {!hasAssignedSlot && (
-          <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-200">
-            Stand slot abhi assign nahi hua hai. Parms Team / Sales Employee aapka QR/NFC stand link karega.
-          </div>
+          <form
+            onSubmit={handleClaimStandByToken}
+            className="rounded-2xl border border-[#D4A72C]/50 bg-[#0E1B2B] p-4 space-y-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-[#F2D16B]">
+              <KeyRound className="h-4 w-4" /> Activate Your Stand with Access Token
+            </div>
+            <p className="text-[11px] text-slate-300">
+              Stand ke peeche sticker par likha Access Token daalein — dono QR codes (Review &amp; Social Hub) unlock ho jayenge.
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                required
+                value={accessTokenInput}
+                onChange={(e) => setAccessTokenInput(e.target.value.toUpperCase())}
+                placeholder="e.g. PT05-9K4M-2X"
+                className="flex-1 rounded-xl border border-[#D4A72C]/40 bg-[#070D17] px-3 py-2 text-xs font-mono uppercase text-white focus:border-[#F2D16B] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={claimingToken}
+                className="rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
+              >
+                {claimingToken ? 'Activating...' : 'Claim Stand'}
+              </button>
+            </div>
+          </form>
         )}
 
         {errorMsg && (
@@ -688,6 +766,14 @@ export default function OwnerDashboard() {
         {statusMsg && (
           <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3.5 py-2.5 text-xs text-emerald-200">
             {statusMsg}
+          </div>
+        )}
+
+        {claimResult && (
+          <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/40 px-3.5 py-2.5 text-xs text-emerald-100 space-y-1">
+            <div className="font-bold">Activated Slot: {claimResult.slot_code}</div>
+            <div className="break-all">Hub QR URL: {claimResult.hub_url}</div>
+            <div className="break-all">Review QR URL: {claimResult.review_qr_url}</div>
           </div>
         )}
 
@@ -817,7 +903,7 @@ export default function OwnerDashboard() {
                   <div>
                     <div className="text-xs font-semibold text-white">NTAG213 Stand</div>
                     <div className="text-[11px] text-slate-400">
-                      {hasAssignedSlot ? `Slot ${rawSlotCode} · Ready` : 'Awaiting slot assignment'}
+                      {hasAssignedSlot ? `Slot ${rawSlotCode} · Ready` : 'Claim access token to link'}
                     </div>
                   </div>
                 </div>
@@ -880,7 +966,7 @@ export default function OwnerDashboard() {
           <div className="mx-auto max-w-md space-y-4">
             {!hasAssignedSlot ? (
               <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-6 text-center text-xs text-slate-400">
-                QR Kit slot assign hone ke baad generate hoga.
+                QR Kit Access Token claim karne ke baad unlock hoga.
               </div>
             ) : (
               <>
@@ -1363,7 +1449,33 @@ export default function OwnerDashboard() {
         )}
 
         {activeTab === 'settings' && (
-          <div className="mx-auto max-w-md">
+          <div className="mx-auto max-w-md space-y-4">
+            <form
+              onSubmit={handleClaimStandByToken}
+              className="rounded-2xl border border-[#D4A72C]/45 bg-[#0E1726] p-4 space-y-2.5"
+            >
+              <div className="flex items-center gap-2 text-sm font-bold text-[#F2D16B]">
+                <KeyRound className="h-4 w-4" /> Link Another Stand (Access Token)
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  required
+                  value={accessTokenInput}
+                  onChange={(e) => setAccessTokenInput(e.target.value.toUpperCase())}
+                  placeholder="e.g. PT06-4A9C-7E"
+                  className="flex-1 rounded-xl border border-[#D4A72C]/35 bg-[#070D17] px-3 py-2 text-xs font-mono uppercase text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={claimingToken}
+                  className="rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
+                >
+                  {claimingToken ? 'Linking...' : 'Claim'}
+                </button>
+              </div>
+            </form>
+
             <form
               onSubmit={handleSave}
               className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3.5"

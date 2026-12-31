@@ -74,7 +74,9 @@ export default function AdminBroadcast({ apiBase, token }) {
     setLoading(true);
     setError('');
     try {
-      const url = `${cleanApiBase}/admin/broadcast/customers/?category=${encodeURIComponent(catOverride)}&q=${encodeURIComponent(qOverride)}`;
+      const url = `${cleanApiBase}/admin/broadcast/customers/?category=${encodeURIComponent(
+        catOverride
+      )}&q=${encodeURIComponent(qOverride)}`;
       const res = await fetch(url, {
         headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
       });

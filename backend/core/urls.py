@@ -25,6 +25,7 @@ urlpatterns = [
     path('public/feedback/', views.public_feedback_create, name='public_feedback_create'),
     path('owner/shops/', views.owner_shops_view, name='owner_shops'),
     path('owner/shop/', views.owner_shop_view, name='owner_shop'),
+    path('owner/slots/claim/', views.owner_claim_slot_by_token_view, name='owner_claim_slot_by_token'),
     path('owner/shops/<str:code>/branding/', views.owner_shop_branding_view, name='owner_shop_branding'),
     path('owner/shops/<str:code>/feedback/', views.owner_feedback_list_view, name='owner_feedback_list'),
     path('owner/feedback/<int:feedback_id>/resolve/', views.owner_feedback_resolve_view, name='owner_feedback_resolve'),
