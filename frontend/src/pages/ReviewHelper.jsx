@@ -70,7 +70,7 @@ function BannerCompassOverlay() {
       viewBox="0 0 260 160"
       fill="none"
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full opacity-35"
+      className="pointer-events-none absolute inset-0 h-full w-full opacity-30"
     >
       <defs>
         <pattern id="stGrid" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -83,7 +83,12 @@ function BannerCompassOverlay() {
         <circle r="38" stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
         <line x1="-64" y1="0" x2="64" y2="0" stroke="rgba(255,255,255,0.28)" strokeWidth="0.9" />
         <line x1="0" y1="-64" x2="0" y2="64" stroke="rgba(255,255,255,0.28)" strokeWidth="0.9" />
-        <polygon points="0,-38 14,0 0,38 -14,0" stroke="rgba(255,255,255,0.75)" strokeWidth="1.2" fill="rgba(212,167,44,0.12)" />
+        <polygon
+          points="0,-38 14,0 0,38 -14,0"
+          stroke="rgba(255,255,255,0.75)"
+          strokeWidth="1.2"
+          fill="rgba(212,167,44,0.12)"
+        />
       </g>
     </svg>
   );
@@ -365,7 +370,7 @@ export default function ReviewHelper() {
 
         {/* Merchant Hero Card */}
         <section className="overflow-hidden rounded-3xl border border-[#D4A72C]/35 bg-[#092318]/95 shadow-lg">
-          <div className="relative h-44 w-full bg-gradient-to-br from-[#0A3524] via-[#0B291D] to-[#061811] flex items-center justify-center overflow-hidden">
+          <div className="relative aspect-[4/3] w-full bg-gradient-to-br from-[#0A3524] via-[#0B291D] to-[#061811] flex items-center justify-center overflow-hidden">
             <BannerCompassOverlay />
             {bannerSrc && !bannerBroken && (
               <img
@@ -373,14 +378,15 @@ export default function ReviewHelper() {
                 alt={`${shop?.name || "Shop"} banner`}
                 referrerPolicy="no-referrer"
                 onError={() => setBannerBroken(true)}
-                className="relative z-10 h-full w-full object-cover opacity-85"
+                className="relative z-10 h-full w-full object-cover object-[50%_18%]"
               />
             )}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-[#092318] via-[#092318]/45 to-transparent" />
           </div>
 
           <div className="px-4 pb-5 pt-0">
-            <div className="-mt-10 mb-3 flex items-end justify-between gap-2">
-              <div className="relative z-20 flex h-20 w-20 shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-[#E5C158] bg-white p-1.5 shadow-xl">
+            <div className="-mt-8 mb-3 flex items-end justify-between gap-2">
+              <div className="relative z-20 ml-1 flex h-16 w-16 shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-[#E5C158] bg-white p-1 shadow-xl">
                 {logoSrc && !logoBroken ? (
                   <img
                     src={logoSrc}
@@ -514,14 +520,16 @@ export default function ReviewHelper() {
                     aria-label="Copy review"
                     className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0B261B] text-white hover:bg-[#133A2A] transition"
                   >
-                    {copied ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                    {copied ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
                   </button>
                 </div>
               </div>
 
-              <div className="text-right text-xs text-[#9BB0A3]">
-                {reviewText.length} / 400 chars
-              </div>
+              <div className="text-right text-xs text-[#9BB0A3]">{reviewText.length} / 400 chars</div>
 
               {/* WhatsApp optional box */}
               <div className="space-y-2.5 rounded-2xl border border-[#D4A72C]/35 bg-[#071B13] p-3.5">
