@@ -205,6 +205,7 @@ export default function AdminDashboard() {
   const [pendingShops, setPendingShops] = useState([]);
   const [slots, setSlots] = useState([]);
   const [batchHistory, setBatchHistory] = useState(() => sortBatchesSequential(loadStoredBatches()));
+  const [lastCreatedTokens, setLastCreatedTokens] = useState([]);
   const [deletingBatchId, setDeletingBatchId] = useState(null);
   const [deleteSlotsWithBatch, setDeleteSlotsWithBatch] = useState(true);
   const [purgingSlots, setPurgingSlots] = useState(false);
@@ -555,6 +556,7 @@ export default function AdminDashboard() {
     try {
       const res = await api.post(resolvePath('/admin/slots/purge-unclaimed/'), {}, { headers: getAuthHeaders() });
       setBatchHistory([]);
+      setLastCreatedTokens([]);
       saveStoredBatches([]);
       setStatusMsg(res?.data?.detail || 'Unclaimed slots purged.');
       await loadAll(analyticsPeriod);
@@ -728,6 +730,7 @@ export default function AdminDashboard() {
   const handleClearLocalBatches = () => {
     if (!window.confirm('Local browser batch cache clear karein?')) return;
     setBatchHistory([]);
+    setLastCreatedTokens([]);
     saveStoredBatches([]);
     setStatusMsg('Local batch cache cleared.');
   };
@@ -788,6 +791,16 @@ export default function AdminDashboard() {
         { headers: getAuthHeaders(), timeout: 60000 }
       );
 
+      const rawCreated = Array.isArray(res.data.created) ? res.data.created : [];
+      const normalizedTokens = rawCreated
+        .map((item) =>
+          typeof item === 'string'
+            ? { code: item, access_token: '' }
+            : { code: item?.code || '', access_token: item?.access_token || '' }
+        )
+        .filter((x) => x.code);
+      setLastCreatedTokens(normalizedTokens);
+
       const createdEntry = {
         id: res.data.batch_id,
         prefix,
@@ -808,12 +821,25 @@ export default function AdminDashboard() {
       });
 
       setPdfRange({ start, end });
-      setStatusMsg(`Batch #${res.data.batch_id}: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`);
+      setStatusMsg(
+        `Batch #${res.data.batch_id}: ${res.data.created_count} created, ${res.data.skipped_count} skipped.`
+      );
       await loadAll();
     } catch (err) {
       setErrorMsg(extractApiError(err, 'Batch slots create nahi ho paye'));
     } finally {
       setBatchBusy(false);
+    }
+  };
+
+  const handleCopyText = async (text, key) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(key);
+      window.setTimeout(() => setCopiedId(null), 1500);
+    } catch {
+      // ignore
     }
   };
 
@@ -1003,14 +1029,15 @@ export default function AdminDashboard() {
         const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
         const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
         const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
-        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
+        const tokenLabel = slot.access_token ? `Token: ${slot.access_token}` : 'Token: Pending Migration';
+        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="tok">${escapeHtml(tokenLabel)}</div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
       })
       .join('');
 
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return setErrorMsg('Popup block hua hai.');
     win.document.write(
-      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${targetSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #5eead4;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${targetSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
     );
     win.document.close();
   };
@@ -1335,6 +1362,62 @@ export default function AdminDashboard() {
           <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200 break-words">
             {statusMsg}
           </div>
+        )}
+
+        {lastCreatedTokens.length > 0 && (
+          <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0E1726] p-4 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-[#F2D16B]">
+                Generated Access Tokens ({lastCreatedTokens.length}) — Stand ke peeche sticker lagayein
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyText(
+                      lastCreatedTokens.map((x) => `${x.code}: ${x.access_token}`).join('\n'),
+                      'batch_tokens'
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-emerald-200"
+                >
+                  {copiedId === 'batch_tokens' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedId === 'batch_tokens' ? 'Copied All' : 'Copy All'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLastCreatedTokens([])}
+                  className="text-slate-400 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-44 overflow-y-auto">
+              {lastCreatedTokens.map((item) => (
+                <div
+                  key={item.code}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#070D17] px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold uppercase text-white">{item.code}</div>
+                    <div className="font-mono text-[11px] text-emerald-300 truncate">
+                      {item.access_token || 'Pending'}
+                    </div>
+                  </div>
+                  {item.access_token && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(item.access_token, `tok-${item.code}`)}
+                      className="shrink-0 rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-200"
+                    >
+                      {copiedId === `tok-${item.code}` ? 'Copied' : 'Copy'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
         <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -2316,11 +2399,25 @@ export default function AdminDashboard() {
               {sortedSlots.map((sl) => (
                 <div
                   key={sl.code}
-                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 space-y-1"
+                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 space-y-1.5"
                 >
                   <div className="font-bold uppercase text-white truncate">{sl.code}</div>
                   <div className="text-[10px] text-slate-400 truncate">
                     {sl.is_claimed ? sl.shop_name : 'Unclaimed Stand'}
+                  </div>
+                  <div className="flex items-center justify-between gap-1 rounded bg-[#070D17] px-2 py-1">
+                    <span className="font-mono text-[10px] text-emerald-300 truncate">
+                      {sl.access_token || 'No token'}
+                    </span>
+                    {sl.access_token && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(sl.access_token, `grid-${sl.code}`)}
+                        className="text-[10px] text-slate-300 hover:text-white shrink-0"
+                      >
+                        {copiedId === `grid-${sl.code}` ? '✓' : 'Copy'}
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -2409,7 +2506,7 @@ export default function AdminDashboard() {
                           {String(b.end_num).padStart(pad, '0')}
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          {b.city || 'Pune'} · {Number(b.end_num) - Number(b.start_num) + 1} slots
+                          {b.city || 'Pune'} · {Number(b.end_num) - Number(b.start_num) + 1} slots · Access tokens PDF cards mein print honge
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -2538,7 +2635,12 @@ export default function AdminDashboard() {
                   key={sl.code}
                   className="rounded bg-white p-3 text-black text-xs font-bold uppercase truncate"
                 >
-                  {sl.code}
+                  <div>{sl.code}</div>
+                  {sl.access_token && (
+                    <div className="font-mono text-[10px] text-teal-800 mt-0.5">
+                      {sl.access_token}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
