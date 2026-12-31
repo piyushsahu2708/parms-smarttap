@@ -1236,7 +1236,7 @@ def claim_slot_view(request, code):
         if google_review_url:
             shop.google_review_url = google_review_url
         shop.status = 'active'
-        shop.review_url_locked = True
+        shop.review_url_locked = False
         shop.save()
         if old_owner:
             old_owner.delete()
@@ -1389,14 +1389,6 @@ def owner_shop_view(request):
     if request.method == 'GET':
         return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
 
-    if 'google_review_url' in request.data:
-        incoming = (request.data.get('google_review_url') or '').strip()
-        if incoming != (shop.google_review_url or '').strip():
-            return Response(
-                {'detail': 'Google Review URL cannot be edited directly. Submit a change request.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
     if 'account_email' in request.data:
         new_email = _normalize_email(request.data.get('account_email'))
         if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=request.user.pk).exists():
@@ -1406,11 +1398,31 @@ def owner_shop_view(request):
 
     shop_fields = _shop_field_names()
     allowed_fields = {
-        'name', 'phone', 'city', 'business_category', 'whatsapp_number',
-        'website_url', 'instagram_url', 'linkedin_url', 'youtube_url',
-        'facebook_url', 'x_url', 'maps_url', 'upi_link', 'offer_banner', 'show_parms_branding',
+        'name', 'phone', 'city', 'business_category', 'google_review_url',
+        'whatsapp_number', 'website_url', 'instagram_url', 'linkedin_url',
+        'youtube_url', 'facebook_url', 'x_url', 'maps_url', 'upi_link',
+        'offer_banner', 'show_parms_branding',
     }
-    payload = {k: v for k, v in request.data.items() if k in allowed_fields and k in shop_fields}
+    payload = {}
+    for k, v in request.data.items():
+        if k not in allowed_fields or k not in shop_fields:
+            continue
+        if k == 'google_review_url':
+            cleaned_url = (v or '').strip()
+            if cleaned_url and not cleaned_url.startswith(('http://', 'https://')):
+                return Response(
+                    {'detail': 'Enter a valid http/https Google Review URL.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if len(cleaned_url) > 1000:
+                return Response(
+                    {'detail': 'Google Review URL 1000 characters se chhota hona chahiye.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            payload[k] = cleaned_url
+        else:
+            payload[k] = v
+
     serializer = ShopSerializer(shop, data=payload, partial=True)
     serializer.is_valid(raise_exception=True)
     serializer.save()
@@ -1443,6 +1455,7 @@ def owner_claim_slot_by_token_view(request):
         if shop and _is_dummy_slot_shop(shop, owner):
             shop.owner = request.user
             shop.status = 'active'
+            shop.review_url_locked = False
             if shop.name.startswith('Dummy Stand'):
                 existing_user_shop = _find_user_shop(request.user)
                 if existing_user_shop and existing_user_shop.id != shop.id:
@@ -1457,13 +1470,15 @@ def owner_claim_slot_by_token_view(request):
                 shop = existing_user_shop
                 shop.card_slot = slot
                 shop.status = 'active'
-                shop.save(update_fields=['card_slot', 'status'])
+                shop.review_url_locked = False
+                shop.save(update_fields=['card_slot', 'status', 'review_url_locked'])
             else:
                 shop = Shop.objects.create(
                     owner=request.user,
                     card_slot=slot,
                     name=f'{request.user.username} Shop',
                     status='active',
+                    review_url_locked=False,
                 )
 
         if old_dummy_owner and old_dummy_owner.id != request.user.id:
@@ -1799,7 +1814,7 @@ def employee_onboard_shop(request):
             if field_name in shop_fields:
                 setattr(shop, field_name, val)
         shop.status = 'active'
-        shop.review_url_locked = True
+        shop.review_url_locked = False
         shop.save()
 
         if old_dummy_owner and old_dummy_owner.id != owner.id:

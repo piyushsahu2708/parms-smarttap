@@ -405,7 +405,6 @@ export default function OwnerDashboard() {
   const rawSlotCode = (shop?.card_code || shop?.code || '').trim().toLowerCase();
   const hasAssignedSlot = Boolean(rawSlotCode);
   const slotCode = rawSlotCode || 'unassigned';
-  const reviewLocked = shop?.review_url_locked !== false;
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
@@ -472,7 +471,7 @@ export default function OwnerDashboard() {
     try {
       const token = localStorage.getItem('parms_access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const { google_review_url: _ignoredReviewUrl, username: _ignoredUser, ...restForm } = form;
+      const { username: _ignoredUser, ...restForm } = form;
       const finalCategory =
         selectedCategory === 'other'
           ? (customCategory || '').trim() || 'other'
@@ -485,6 +484,7 @@ export default function OwnerDashboard() {
         city: (form.city || '').trim(),
         business_category: finalCategory,
         account_email: (form.account_email || '').trim(),
+        google_review_url: normalizeUrlInput(form.google_review_url),
         whatsapp_number: (form.whatsapp_number || '').trim(),
         upi_link: (form.upi_link || '').trim(),
         offer_banner: (form.offer_banner || '').trim(),
@@ -640,9 +640,6 @@ export default function OwnerDashboard() {
     { day: 'Sun', taps: 64, clicks: 31 },
   ];
   const maxBar = Math.max(...weeklyBars.map((b) => b.taps), 1);
-  const pendingReviewReq = ownerRequests.find(
-    (r) => r.request_type === 'review_url_change' && r.status === 'pending'
-  );
 
   if (loading) {
     return (
@@ -1087,35 +1084,18 @@ export default function OwnerDashboard() {
                     </p>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5 text-xs font-medium text-[#F2D16B]">
-                        <Star className="h-3.5 w-3.5" /> 1. Google Review URL
-                      </span>
-                      <button
-                        type="button"
-                        disabled={Boolean(pendingReviewReq)}
-                        onClick={() => {
-                          setReviewReqUrl(form.google_review_url || '');
-                          setShowReviewModal(true);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-950/35 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/40 disabled:opacity-60"
-                      >
-                        <Lock className="h-3 w-3" />
-                        {pendingReviewReq ? 'Request Pending' : 'Request Change'}
-                      </button>
-                    </div>
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-[#F2D16B]">
+                      <Star className="h-3.5 w-3.5" /> 1. Google Review URL (Direct Edit)
+                    </span>
                     <input
-                      type="url"
+                      type="text"
                       value={form.google_review_url}
-                      readOnly={reviewLocked}
+                      onChange={handleField('google_review_url')}
                       placeholder="https://g.page/r/..."
-                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17]/80 px-3 py-2.5 text-sm text-slate-300 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#070D17] px-3 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
                     />
-                    <p className="text-[11px] text-slate-400">
-                      Google Review URL directly edit nahi hota — change ke liye Admin approval request bhejein.
-                    </p>
-                  </div>
+                  </label>
 
                   <label className="block space-y-1">
                     <span className="flex items-center gap-1.5 text-xs font-medium text-cyan-300">
