@@ -1267,6 +1267,13 @@ def public_review_redirect(request, code):
     if shop.status == 'suspended' or has_hold:
         _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
         return Response({'detail': 'This shop hub is currently on payment hold.'}, status=status.HTTP_423_LOCKED)
+
+    target_api_base = (getattr(settings, 'MIGRATION_REDIRECT_BASE_URL', '') or '').strip().rstrip('/')
+    if target_api_base:
+        qs = request.META.get('QUERY_STRING', '')
+        suffix = f'?{qs}' if qs else ''
+        return redirect(f'{target_api_base}/api/hub/{slot.code}/review/{suffix}', permanent=False)
+
     TapEvent.objects.create(shop=shop, event_type='review_click')
     _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.REVIEW)
     return redirect(f'{_frontend_base_url()}/r/{slot.code}')

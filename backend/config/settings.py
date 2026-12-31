@@ -212,6 +212,9 @@ BACKEND_PUBLIC_API_URL = os.environ.get(
     'https://parms-smarttap.onrender.com/api',
 ).rstrip('/')
 
+# AWS Cutover Relay (Render -> AWS API base URL without trailing slash)
+MIGRATION_REDIRECT_BASE_URL = os.environ.get('MIGRATION_REDIRECT_BASE_URL', '').strip().rstrip('/')
+
 # Razorpay Payment Gateway
 RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID', '').strip()
 RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '').strip()
