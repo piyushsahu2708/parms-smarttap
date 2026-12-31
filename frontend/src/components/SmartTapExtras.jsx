@@ -1,4 +1,14 @@
 import React, { useEffect, useState } from "react";
+import {
+  BookmarkPlus,
+  ExternalLink,
+  Film,
+  Images,
+  Play,
+  Smartphone,
+  UserPlus,
+  X,
+} from "lucide-react";
 
 const getYouTubeEmbedUrl = (url = "") => {
   const match = url.match(
@@ -30,9 +40,24 @@ const getFacebookVideoEmbedUrl = (url = "") => {
 const isDirectVideoFile = (url = "") =>
   /\.(mp4|webm|ogg)(\?.*)?$/i.test((url || "").trim());
 
+const normalizeMediaSrc = (raw = "") => {
+  const val = String(raw || "").trim();
+  if (!val) return "";
+  if (val.startsWith("data:image/")) return val;
+  const fileMatch = val.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  const queryMatch = val.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  const driveId = fileMatch?.[1] || (val.includes("drive.google.com") ? queryMatch?.[1] : "");
+  if (driveId) return `https://drive.google.com/thumbnail?id=${driveId}&sz=w1200`;
+  return /^https?:\/\//i.test(val) ? val : `https://${val}`;
+};
+
 export default function SmartTapExtras({ shop }) {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [showIosTip, setShowIosTip] = useState(false);
+  const [savedToast, setSavedToast] = useState("");
+  const [activeEmbedIdx, setActiveEmbedIdx] = useState({});
+  const [brokenGallery, setBrokenGallery] = useState({});
+  const [lightboxImg, setLightboxImg] = useState(null);
 
   useEffect(() => {
     const handler = (e) => {
@@ -45,7 +70,6 @@ export default function SmartTapExtras({ shop }) {
 
   if (!shop) return null;
 
-  // 1. One-Tap Save Contact (.vcf vCard)
   const handleSaveContact = () => {
     const cleanPhone = (shop.phone || shop.whatsapp_number || "").replace(/\s+/g, "");
     const cardUrl = window.location.href;
@@ -74,9 +98,11 @@ export default function SmartTapExtras({ shop }) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+
+    setSavedToast("Contact (.vcf) downloaded.");
+    window.setTimeout(() => setSavedToast(""), 2000);
   };
 
-  // 2. Save Card to Home Screen (PWA)
   const handleInstallCard = async () => {
     if (deferredPrompt) {
       deferredPrompt.prompt();
@@ -88,57 +114,75 @@ export default function SmartTapExtras({ shop }) {
   };
 
   const videos = (shop.featured_videos || []).slice(0, 3);
-  const images = shop.gallery_images || [];
+  const images = (shop.gallery_images || []).slice(0, 8);
 
   return (
-    <div className="space-y-4 mt-4 text-white">
+    <div className="space-y-3.5 pt-1 text-[#F5ECD4]">
       {/* Save Contact + Add to Home Screen */}
       <div className="space-y-2">
         <button
           type="button"
           onClick={handleSaveContact}
-          className="w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-sm shadow-lg transition flex items-center justify-center gap-2"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-4 py-3.5 text-sm font-extrabold text-[#071B13] shadow-lg transition hover:brightness-105"
         >
-          <span>📇</span> Save Contact (Number + Card Links)
+          <UserPlus className="h-4 w-4 shrink-0" />
+          <span>Save Contact (Number + Card Links)</span>
         </button>
 
         <button
           type="button"
           onClick={handleInstallCard}
-          className="w-full py-2.5 px-4 rounded-xl border border-amber-400/40 bg-emerald-950/60 hover:bg-emerald-900/60 text-amber-200 text-xs font-medium transition"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#D4A72C]/40 bg-[#0A2519]/90 px-4 py-3 text-xs font-semibold text-[#EFE3C2] transition hover:border-[#F2D16B]"
         >
-          📲 Save Card to Home Screen
+          <Smartphone className="h-4 w-4 shrink-0 text-[#E5C158]" />
+          <span>Save Card to Home Screen</span>
         </button>
 
+        {savedToast && (
+          <p className="rounded-xl border border-emerald-400/35 bg-emerald-950/60 px-3 py-1.5 text-center text-[11px] text-emerald-200">
+            {savedToast}
+          </p>
+        )}
+
         {showIosTip && (
-          <p className="text-[11px] text-center text-amber-200/80 bg-black/40 p-2 rounded-lg">
-            iPhone / browser mein <b>Share → Add to Home Screen</b> tap karke is card ko app ki tarah save karein.
+          <p className="flex items-center justify-center gap-1.5 rounded-xl border border-[#D4A72C]/30 bg-[#071B13]/90 p-2.5 text-center text-[11px] text-[#EBD07D]">
+            <BookmarkPlus className="h-3.5 w-3.5 shrink-0" />
+            <span>Tap Share → Add to Home Screen to save this card as an app.</span>
           </p>
         )}
       </div>
 
-      {/* 3. Featured Reels & Videos (Max 3) */}
+      {/* Featured Reels & Videos (Max 3) */}
       {videos.length > 0 && (
-        <div className="space-y-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-            Featured Reels &amp; Videos
-          </h3>
+        <section className="space-y-2.5 rounded-3xl border border-[#D4A72C]/35 bg-[#0A2519]/90 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#E5C158]">
+              <Film className="h-3.5 w-3.5" />
+              Featured Reels &amp; Videos
+            </h3>
+            <span className="text-[11px] font-medium text-[#A9BEB2]">
+              {videos.length} {videos.length === 1 ? "clip" : "clips"}
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 gap-3">
             {videos.map((item, idx) => {
-              const url = typeof item === "string" ? item : item.url;
-              const title = typeof item === "string" ? "" : item.title;
+              const url = typeof item === "string" ? item : item?.url || "";
+              const title = typeof item === "string" ? "" : item?.title || "";
               const ytEmbed = getYouTubeEmbedUrl(url);
               const igEmbed = getInstagramEmbedUrl(url);
               const fbEmbed = getFacebookVideoEmbedUrl(url);
               const directMp4 = isDirectVideoFile(url);
+              const embedUrl = ytEmbed || fbEmbed || igEmbed;
+              const isExpanded = Boolean(activeEmbedIdx[idx]);
 
               return (
                 <div
                   key={idx}
-                  className="rounded-xl overflow-hidden border border-amber-400/30 bg-black/50 p-2.5 space-y-2"
+                  className="space-y-2.5 overflow-hidden rounded-2xl border border-[#D4A72C]/30 bg-[#061811] p-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-medium text-amber-100 truncate">
+                    <p className="truncate text-xs font-bold text-white">
                       {title || `Video ${idx + 1}`}
                     </p>
                     {url && (
@@ -146,13 +190,16 @@ export default function SmartTapExtras({ shop }) {
                         href={url}
                         target="_blank"
                         rel="noreferrer"
-                        className="shrink-0 rounded-lg border border-amber-400/35 bg-amber-400/10 px-2 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-400/20"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#D4A72C]/40 bg-[#0C2B1E] px-2.5 py-1 text-[10px] font-semibold text-[#F2D16B] hover:border-[#F2D16B]"
                       >
-                        {igEmbed
-                          ? "Open in Instagram ↗"
-                          : fbEmbed
-                          ? "Open on Facebook ↗"
-                          : "Open ↗"}
+                        <span>
+                          {igEmbed
+                            ? "Open in Instagram"
+                            : fbEmbed
+                            ? "Open on Facebook"
+                            : "Open"}
+                        </span>
+                        <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     )}
                   </div>
@@ -163,72 +210,136 @@ export default function SmartTapExtras({ shop }) {
                       controls
                       playsInline
                       preload="metadata"
-                      className="w-full max-h-[420px] rounded-lg bg-black"
+                      className="max-h-[420px] w-full rounded-xl bg-black"
                     />
-                  ) : ytEmbed ? (
-                    <iframe
-                      src={ytEmbed}
-                      title={title || `Video ${idx + 1}`}
-                      className="w-full aspect-video rounded-lg"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                    />
-                  ) : fbEmbed ? (
-                    <iframe
-                      src={fbEmbed}
-                      title={title || `Facebook Video ${idx + 1}`}
-                      className="w-full aspect-[9/14] max-h-[460px] rounded-lg bg-black"
-                      allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-                      allowFullScreen
-                    />
-                  ) : igEmbed ? (
-                    <iframe
-                      src={igEmbed}
-                      title={title || `Instagram Reel ${idx + 1}`}
-                      className="w-full h-[440px] rounded-lg bg-white"
-                      allow="autoplay; clipboard-write; encrypted-media; picture-in-picture"
-                      allowFullScreen
-                    />
+                  ) : embedUrl && isExpanded ? (
+                    <div className="space-y-2">
+                      <iframe
+                        src={embedUrl}
+                        title={title || `Video ${idx + 1}`}
+                        className={`w-full rounded-xl ${
+                          ytEmbed
+                            ? "aspect-video"
+                            : fbEmbed
+                            ? "aspect-[9/14] max-h-[440px] bg-black"
+                            : "h-[420px] bg-white"
+                        }`}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveEmbedIdx((prev) => ({ ...prev, [idx]: false }))
+                        }
+                        className="w-full rounded-xl border border-[#D4A72C]/25 bg-[#0A2519] py-1.5 text-[11px] text-[#A9BEB2] hover:text-white"
+                      >
+                        Hide player
+                      </button>
+                    </div>
+                  ) : embedUrl ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveEmbedIdx((prev) => ({ ...prev, [idx]: true }))
+                      }
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#D4A72C]/25 bg-gradient-to-r from-[#0C2B1E] via-[#092117] to-[#1A2614] px-3.5 py-3 text-left transition hover:border-[#F2D16B]/70"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white">
+                          {ytEmbed
+                            ? "Play YouTube Preview"
+                            : fbEmbed
+                            ? "Load Facebook Video Player"
+                            : "Load Instagram Reel Player"}
+                        </div>
+                        <div className="text-[10px] text-[#9BB0A3]">
+                          If unavailable in embed, use the Open button above
+                        </div>
+                      </div>
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E5C158] text-[#071B13]">
+                        <Play className="h-4 w-4 fill-current ml-0.5" />
+                      </span>
+                    </button>
                   ) : (
                     <a
                       href={url}
                       target="_blank"
                       rel="noreferrer"
-                      className="block text-center py-3 text-xs text-amber-300 underline"
+                      className="block rounded-xl border border-[#D4A72C]/25 bg-[#0A2519] py-2.5 text-center text-xs font-semibold text-[#F2D16B] underline"
                     >
-                      Open Video / Reel ↗
+                      Open Video / Reel
                     </a>
                   )}
                 </div>
               );
             })}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* 4. Photo Gallery */}
+      {/* Photo Gallery */}
       {images.length > 0 && (
-        <div className="space-y-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-            Gallery
-          </h3>
+        <section className="space-y-2.5 rounded-3xl border border-[#D4A72C]/35 bg-[#0A2519]/90 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#E5C158]">
+              <Images className="h-3.5 w-3.5" />
+              Gallery
+            </h3>
+            <span className="text-[11px] font-medium text-[#A9BEB2]">{images.length} photos</span>
+          </div>
+
           <div className="grid grid-cols-2 gap-2.5">
-            {images.map((imgUrl, idx) => (
-              <a
-                key={idx}
-                href={imgUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="block rounded-xl overflow-hidden border border-amber-400/25 bg-black/40"
-              >
-                <img
-                  src={imgUrl}
-                  alt={`${shop.name} ${idx + 1}`}
-                  className="w-full h-32 object-cover hover:scale-105 transition"
-                  loading="lazy"
-                />
-              </a>
-            ))}
+            {images.map((rawUrl, idx) => {
+              const src = normalizeMediaSrc(rawUrl);
+              if (!src || brokenGallery[idx]) return null;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setLightboxImg({ src, alt: `${shop.name} ${idx + 1}` })}
+                  className="group relative aspect-[4/3] overflow-hidden rounded-2xl border border-[#D4A72C]/30 bg-[#061811]"
+                >
+                  <img
+                    src={src}
+                    alt={`${shop.name} ${idx + 1}`}
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    onError={() =>
+                      setBrokenGallery((prev) => ({ ...prev, [idx]: true }))
+                    }
+                    className="h-full w-full object-cover object-[50%_20%] transition duration-300 group-hover:scale-105"
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {lightboxImg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxImg(null)}
+        >
+          <div
+            className="relative max-w-md w-full overflow-hidden rounded-3xl border border-[#D4A72C]/50 bg-[#061811] p-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImg(null)}
+              aria-label="Close gallery preview"
+              className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={lightboxImg.src}
+              alt={lightboxImg.alt}
+              referrerPolicy="no-referrer"
+              className="max-h-[75vh] w-full rounded-2xl object-contain"
+            />
           </div>
         </div>
       )}
