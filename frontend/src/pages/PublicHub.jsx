@@ -597,7 +597,7 @@ export default function PublicHub() {
             to={isSuspended ? '#' : reviewHref}
             onClick={handleReviewClick}
             aria-disabled={isSuspended}
-            className={`flex items-center justify-between gap-2.5 rounded-3xl border border-[#D4A72C]/50 bg-[#0A2519]/78 p-4 backdrop-blur-md transition ${
+            className={`flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/50 bg-[#0A2519]/78 p-4 backdrop-blur-md transition ${
               isSuspended ? 'opacity-60 cursor-not-allowed pointer-events-none' : 'hover:border-[#F2D16B]'
             }`}
           >
@@ -616,7 +616,7 @@ export default function PublicHub() {
                 </div>
               </div>
             </div>
-            <span className="shrink-0 whitespace-nowrap rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-3.5 py-2.5 text-xs font-extrabold text-[#071B13] shadow">
+            <span className="shrink-0 whitespace-nowrap rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-3.5 py-2.5 text-xs font-extrabold text-[#071B13] shadow-[0_0_20px_rgba(212,167,44,0.22)]">
               {isSuspended ? 'On Hold' : 'Review Now'}
             </span>
           </Link>
@@ -632,9 +632,9 @@ export default function PublicHub() {
             href={websiteHref}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-cyan-400/70"
+            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-cyan-400/70"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-cyan-400/30 bg-cyan-950/60 text-cyan-300">
                 <Globe className="h-5 w-5" />
               </div>
@@ -655,9 +655,9 @@ export default function PublicHub() {
           <a
             key="whatsapp"
             href={whatsappHref}
-            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-emerald-400/70"
+            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-emerald-400/70"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-emerald-400/30 bg-emerald-950/60 text-emerald-300">
                 <MessageCircle className="h-5 w-5" />
               </div>
@@ -684,9 +684,9 @@ export default function PublicHub() {
               setCheckoutState({ loading: false, info: '', error: '' });
               setUpiModalOpen(true);
             }}
-            className="flex w-full items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 text-left backdrop-blur-md transition hover:border-[#E5C158]"
+            className="flex w-full items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 text-left backdrop-blur-md transition hover:border-[#E5C158]"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-sky-400/30 bg-sky-950/60 text-sky-300">
                 <Wallet className="h-5 w-5" />
               </div>
@@ -712,9 +712,9 @@ export default function PublicHub() {
             key="instagram"
             href={instaHref}
             onClick={(e) => openDirectLink(e, instaHref, 'Instagram link not configured.')}
-            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-pink-400/70"
+            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-pink-400/70"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-pink-400/30 bg-pink-950/50 text-pink-300">
                 <Camera className="h-5 w-5" />
               </div>
@@ -739,9 +739,9 @@ export default function PublicHub() {
             href={linkedinHref}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-blue-400/70"
+            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-blue-400/70"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-blue-400/30 bg-blue-950/50 text-blue-300">
                 <Share2 className="h-5 w-5" />
               </div>
@@ -764,9 +764,9 @@ export default function PublicHub() {
             href={youtubeHref}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-red-400/70"
+            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-red-400/70"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-red-400/30 bg-red-950/50 text-red-300">
                 <Video className="h-5 w-5" />
               </div>
@@ -789,9 +789,9 @@ export default function PublicHub() {
             href={facebookHref}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-indigo-400/70"
+            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-indigo-400/70"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-indigo-400/30 bg-indigo-950/50 text-indigo-300">
                 <Globe className="h-5 w-5" />
               </div>
@@ -814,9 +814,9 @@ export default function PublicHub() {
             href={xHref}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-slate-300/70"
+            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-slate-300/70"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-slate-400/30 bg-slate-900/60 text-slate-200">
                 <ExternalLink className="h-5 w-5" />
               </div>
@@ -838,9 +838,9 @@ export default function PublicHub() {
             key="maps"
             href={mapsHref}
             onClick={(e) => openDirectLink(e, mapsHref, 'Google Maps link not configured.')}
-            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-[#E5C158]"
+            className="flex items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/38 bg-[#0A2519]/78 p-4 backdrop-blur-md transition hover:border-[#E5C158]"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-rose-400/30 bg-rose-950/50 text-rose-300">
                 <MapPin className="h-5 w-5" />
               </div>
@@ -891,7 +891,7 @@ export default function PublicHub() {
     return (
       <div className="min-h-screen bg-[#04120C] flex flex-col items-center justify-center gap-3 p-6 text-center text-[#F3E6C4]">
         <ParmsLogoMark className="h-14 w-14" />
-        <p className="text-sm font-medium">Loading {slug} hub...</p>
+        <p className="text-xs font-medium">Loading {slug} hub...</p>
       </div>
     );
   }
@@ -901,20 +901,20 @@ export default function PublicHub() {
       <div className="min-h-screen bg-[#04120C] text-[#F5ECD4] py-4 px-3">
         <form
           onSubmit={handleClaimSubmit}
-          className="mx-auto max-w-md rounded-[28px] border border-[#C9A23F]/55 bg-[#0C241A] p-5 shadow-2xl space-y-3"
+          className="mx-auto max-w-md rounded-[28px] border border-[#C9A23F]/55 bg-[#0C241A]/90 p-4 shadow-2xl backdrop-blur-md space-y-3"
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <ParmsLogoMark className="h-10 w-10" />
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-[#E5C158]">
                 Slot {slug} · Unclaimed Stand
               </div>
-              <h1 className="text-xl font-extrabold text-white">Claim This SmartTap Hub</h1>
+              <h1 className="text-base font-extrabold text-white">Claim This SmartTap Hub</h1>
             </div>
           </div>
 
           {claimError && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+            <div className="rounded-2xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
               {claimError}
             </div>
           )}
@@ -925,17 +925,17 @@ export default function PublicHub() {
             placeholder="Shop Name"
             value={claimForm.shop_name}
             onChange={(e) => setClaimForm({ ...claimForm, shop_name: e.target.value })}
-            className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+            className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white"
           />
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <input
               type="text"
               required
               placeholder="Login Username"
               value={claimForm.username}
               onChange={(e) => setClaimForm({ ...claimForm, username: e.target.value })}
-              className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+              className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white"
             />
             <input
               type="email"
@@ -943,7 +943,7 @@ export default function PublicHub() {
               placeholder="Owner Email"
               value={claimForm.email}
               onChange={(e) => setClaimForm({ ...claimForm, email: e.target.value })}
-              className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+              className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white"
             />
           </div>
 
@@ -954,13 +954,13 @@ export default function PublicHub() {
             placeholder="Password (min 6 chars)"
             value={claimForm.password}
             onChange={(e) => setClaimForm({ ...claimForm, password: e.target.value })}
-            className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-sm text-white"
+            className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white"
           />
 
           <button
             type="submit"
             disabled={claiming}
-            className="w-full rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-3 text-sm font-extrabold text-[#071B13] disabled:opacity-60"
+            className="w-full rounded-2xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-3 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
           >
             {claiming ? 'Claiming Stand...' : 'Claim & Activate Stand'}
           </button>
@@ -978,7 +978,7 @@ export default function PublicHub() {
 
   return (
     <div className="min-h-screen bg-[#04120C] text-[#F5ECD4] py-4 px-3">
-      <div className="relative mx-auto max-w-md overflow-hidden rounded-[30px] border border-[#C9A23F]/55 bg-[#061A12] shadow-2xl">
+      <div className="relative mx-auto max-w-md overflow-hidden rounded-[30px] border border-[#C9A23F]/55 bg-[#061A12] shadow-[0_24px_70px_rgba(0,0,0,0.65)]">
         <img
           src={activeBgSrc}
           alt=""
@@ -993,19 +993,19 @@ export default function PublicHub() {
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#05160F]/45 via-[#05120C]/62 to-[#040D09]/88"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#05160F]/45 via-[#05120C]/65 to-[#040D09]/92"
         />
 
         <div className="relative z-10 p-4 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-[#0A2519]/85 px-3.5 py-1.5 text-xs font-medium text-emerald-200 backdrop-blur-md">
+          <div className="flex items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-[#0A2519]/80 px-3.5 py-1.5 text-[11px] font-medium text-emerald-200 backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
               <span>Verified Merchant · Slot: {slug}</span>
             </div>
             <button
               type="button"
               onClick={handleShareHub}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4A72C]/45 bg-[#0A2519]/85 px-3.5 py-1.5 text-xs font-semibold text-[#EFE3C2] backdrop-blur-md hover:border-[#F2D16B] transition"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4A72C]/45 bg-[#0A2519]/80 px-3.5 py-1.5 text-[11px] font-semibold text-[#EFE3C2] backdrop-blur-md hover:border-[#F2D16B] transition"
             >
               <Share2 className="h-3.5 w-3.5 text-[#E5C158]" />
               <span>Share</span>
@@ -1013,12 +1013,12 @@ export default function PublicHub() {
           </div>
 
           {sharedToast && (
-            <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/75 px-3 py-1.5 text-center text-xs text-emerald-200">
+            <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/75 px-3 py-2 text-center text-xs text-emerald-200 backdrop-blur-md">
               {sharedToast}
             </div>
           )}
 
-          <header className="relative overflow-hidden rounded-3xl border border-[#D4A72C]/40 bg-[#082217]/45 px-5 pt-7 pb-6 text-center backdrop-blur-[2px]">
+          <header className="relative overflow-hidden rounded-3xl border border-[#D4A72C]/40 bg-[#082217]/55 px-4 pt-6 pb-5 text-center backdrop-blur-md">
             <GoldFiligree className="left-0 top-0 h-16 w-28" />
             <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
 
@@ -1033,7 +1033,7 @@ export default function PublicHub() {
               </div>
             )}
 
-            <div className="relative z-20 mx-auto mb-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border-2 border-[#E5C158] bg-white p-2 shadow-xl">
+            <div className="relative z-20 mx-auto mb-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border-2 border-[#E5C158] bg-white p-2 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
               {logoUrl && !logoFailed ? (
                 <img
                   src={logoUrl}
@@ -1062,7 +1062,7 @@ export default function PublicHub() {
               </span>
             </div>
 
-            <p className="relative z-10 mt-3 text-sm text-[#DCE8E0]">
+            <p className="relative z-10 mt-2.5 text-xs text-[#DCE8E0]">
               Tap. Connect. Grow.{city ? ` · ${city} Local Merchant` : ''}
             </p>
 
@@ -1133,8 +1133,8 @@ export default function PublicHub() {
               }}
             />
 
-            <section className="rounded-3xl border border-[#D4A72C]/45 bg-[#0A2519]/82 p-4 backdrop-blur-md space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            <section className="rounded-3xl border border-[#D4A72C]/45 bg-[#0A2519]/78 p-4 backdrop-blur-md space-y-3">
+              <div className="flex items-center justify-between gap-3">
                 <h2 className="flex items-center gap-2 text-base font-bold text-white">
                   <Gift className="h-4 w-4 shrink-0 text-[#F2D16B]" /> Customer Loyalty &amp; Rewards
                 </h2>
@@ -1178,10 +1178,10 @@ export default function PublicHub() {
             <button
               type="button"
               onClick={() => setSpinOpen(true)}
-              className="flex w-full items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/45 bg-[#0A2519]/82 p-4 text-left backdrop-blur-md transition hover:border-[#F2D16B]"
+              className="flex w-full items-center justify-between gap-3 rounded-3xl border border-[#D4A72C]/45 bg-[#0A2519]/78 p-4 text-left backdrop-blur-md transition hover:border-[#F2D16B]"
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#D4A72C]/40 bg-[#071B13] text-[#F2D16B]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#D4A72C]/40 bg-[#071B13] text-[#F2D16B]">
                   <Sparkles className="h-5 w-5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1198,7 +1198,7 @@ export default function PublicHub() {
 
             <form
               onSubmit={handleOfferSubmit}
-              className="rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/85 p-4 backdrop-blur-md space-y-3"
+              className="rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/82 p-4 backdrop-blur-md space-y-3"
             >
               <div className="flex items-center gap-2 text-base font-bold text-white">
                 <Bell className="h-4 w-4 text-[#F2D16B]" /> Get Special Offers &amp; Updates
@@ -1224,7 +1224,7 @@ export default function PublicHub() {
                     value={mobile}
                     onChange={(e) => setMobile(e.target.value)}
                     placeholder="Enter your mobile number"
-                    className="w-full bg-transparent px-3 py-2.5 text-sm text-white placeholder:text-[#7E9688] focus:outline-none"
+                    className="w-full bg-transparent px-3 py-2.5 text-xs text-white placeholder:text-[#7E9688] focus:outline-none"
                   />
                 </div>
                 <button
@@ -1244,11 +1244,11 @@ export default function PublicHub() {
           </main>
 
           {showBranding && (
-            <footer className="border-t border-[#C9A23F]/35 pt-3 text-center text-xs text-[#C7D6CC]">
+            <footer className="border-t border-[#C9A23F]/35 pt-3 text-center text-[11px] text-[#C7D6CC]">
               <div className="font-semibold text-[#EBD07D]">
                 Powered by Parms Group Company — smarttap.parmsgroup.in
               </div>
-              <div className="text-[11px] text-[#9BB0A3]">
+              <div className="text-[#9BB0A3]">
                 Parms SmartTap · Tap. Connect. Grow.
               </div>
             </footer>
@@ -1258,13 +1258,13 @@ export default function PublicHub() {
 
       {upiModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B] p-5 space-y-3.5 text-slate-100">
+          <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B]/95 p-4 space-y-3 text-slate-100 backdrop-blur-md">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-[#F2D16B]">Pay · {shopName}</span>
+              <span className="text-base font-bold text-[#F2D16B]">Pay · {shopName}</span>
               <button
                 type="button"
                 onClick={() => setUpiModalOpen(false)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10"
+                className="rounded-xl p-1.5 text-slate-300 hover:bg-white/10"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1279,7 +1279,7 @@ export default function PublicHub() {
                 value={upiAmount}
                 onChange={(e) => setUpiAmount(e.target.value)}
                 placeholder="e.g. 2000"
-                className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-sm text-white focus:border-[#F2D16B] focus:outline-none"
+                className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white focus:border-[#F2D16B] focus:outline-none"
               />
             </label>
 
@@ -1287,33 +1287,33 @@ export default function PublicHub() {
               type="button"
               disabled={checkoutState.loading}
               onClick={handleParmsDirectCheckout}
-              className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-sm font-extrabold text-[#071B13] disabled:opacity-60"
+              className="flex w-full items-center justify-center rounded-2xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
             >
               {checkoutState.loading ? 'Creating Order...' : 'Pay Parms Direct (Bank Settlement)'}
             </button>
 
             {checkoutState.info && (
-              <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/60 px-3 py-2 text-[11px] text-emerald-200">
+              <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/60 px-3 py-2 text-[11px] text-emerald-200">
                 {checkoutState.info}
               </div>
             )}
             {checkoutState.error && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-[11px] text-rose-200">
+              <div className="rounded-2xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-[11px] text-rose-200">
                 {checkoutState.error}
               </div>
             )}
 
             {upiId && (
               <div className="border-t border-[#D4A72C]/25 pt-3 space-y-2">
-                <div className="text-[10px] uppercase tracking-wider text-[#9FB3A6]">
+                <div className="text-[11px] uppercase tracking-wider text-[#9FB3A6]">
                   Optional Shop Owner UPI
                 </div>
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs">
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs">
                   <span className="font-mono text-emerald-300 truncate">{upiId}</span>
                   <button
                     type="button"
                     onClick={handleCopyUpi}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D4A72C]/20 px-2.5 py-1 text-[#F2D16B]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#D4A72C]/20 px-2.5 py-1 text-[11px] text-[#F2D16B]"
                   >
                     {copiedUpi ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                     {copiedUpi ? 'Copied' : 'Copy'}
@@ -1322,7 +1322,7 @@ export default function PublicHub() {
                 <button
                   type="button"
                   onClick={handleOpenUpi}
-                  className="flex w-full items-center justify-center rounded-xl border border-[#D4A72C]/50 bg-[#123325] py-2 text-xs font-bold text-[#F2D16B]"
+                  className="flex w-full items-center justify-center rounded-2xl border border-[#D4A72C]/50 bg-[#123325] py-2 text-xs font-bold text-[#F2D16B]"
                 >
                   Open PhonePe / GPay (Owner UPI)
                 </button>
@@ -1334,13 +1334,13 @@ export default function PublicHub() {
 
       {spinOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B] p-5 text-center space-y-4">
+          <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B]/95 p-4 text-center backdrop-blur-md space-y-3.5">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-[#F2D16B]">Spin &amp; Win</span>
+              <span className="text-base font-bold text-[#F2D16B]">Spin &amp; Win</span>
               <button
                 type="button"
                 onClick={() => setSpinOpen(false)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10"
+                className="rounded-xl p-1.5 text-slate-300 hover:bg-white/10"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1359,7 +1359,7 @@ export default function PublicHub() {
             </div>
 
             {wonReward ? (
-              <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/60 px-3 py-2 text-xs font-bold text-emerald-200">
+              <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/60 px-3 py-2 text-xs font-bold text-emerald-200">
                 You unlocked: {wonReward}
               </div>
             ) : (
@@ -1370,7 +1370,7 @@ export default function PublicHub() {
               type="button"
               onClick={handleSpin}
               disabled={spinning}
-              className="w-full rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-sm font-extrabold text-[#071B13] disabled:opacity-60"
+              className="w-full rounded-2xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
             >
               {spinning ? 'Spinning...' : wonReward ? 'Spin Again' : 'Spin Wheel'}
             </button>
