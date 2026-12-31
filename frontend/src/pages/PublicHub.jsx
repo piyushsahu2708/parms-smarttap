@@ -231,6 +231,7 @@ export default function PublicHub() {
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadStatus, setLeadStatus] = useState('');
   const [hubBgFailed, setHubBgFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
 
   useEffect(() => {
     try {
@@ -322,6 +323,10 @@ export default function PublicHub() {
   useEffect(() => {
     setHubBgFailed(false);
   }, [hubBgUrl]);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoUrl]);
 
   const reviewHref = `/r/${encodeURIComponent(slug)}`;
   const isSuspended = shop?.status === 'suspended';
@@ -974,7 +979,6 @@ export default function PublicHub() {
   return (
     <div className="min-h-screen bg-[#04120C] text-[#F5ECD4] py-4 px-3">
       <div className="relative mx-auto max-w-md overflow-hidden rounded-[30px] border border-[#C9A23F]/55 bg-[#061A12] shadow-2xl">
-        {/* Default / Custom card background image across the full card */}
         <img
           src={activeBgSrc}
           alt=""
@@ -993,7 +997,6 @@ export default function PublicHub() {
         />
 
         <div className="relative z-10 p-4 space-y-3.5">
-          {/* Top bar */}
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-[#0A2519]/85 px-3.5 py-1.5 text-xs font-medium text-emerald-200 backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
@@ -1015,7 +1018,6 @@ export default function PublicHub() {
             </div>
           )}
 
-          {/* Hero Merchant Header (transparent over hub background image) */}
           <header className="relative overflow-hidden rounded-3xl border border-[#D4A72C]/40 bg-[#082217]/45 px-5 pt-7 pb-6 text-center backdrop-blur-[2px]">
             <GoldFiligree className="left-0 top-0 h-16 w-28" />
             <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
@@ -1031,24 +1033,17 @@ export default function PublicHub() {
               </div>
             )}
 
-            {/* Dynamic Shop Owner Logo on top */}
             <div className="relative z-20 mx-auto mb-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border-2 border-[#E5C158] bg-white p-2 shadow-xl">
-              {logoUrl ? (
+              {logoUrl && !logoFailed ? (
                 <img
                   src={logoUrl}
                   alt={`${shopName} logo`}
                   referrerPolicy="no-referrer"
+                  onError={() => setLogoFailed(true)}
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <div className="flex flex-col items-center justify-center text-slate-900 leading-none">
-                  <span className="rounded-lg border-2 border-[#082217] bg-[#E5C158] px-2 py-1 text-lg font-black">
-                    {(shopName || 'P').slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="mt-1 text-[8px] font-extrabold tracking-tight uppercase">
-                    {shopName.split(' ')[0] || 'SMARTTAP'}
-                  </span>
-                </div>
+                <ParmsLogoMark className="h-16 w-16" />
               )}
             </div>
 
