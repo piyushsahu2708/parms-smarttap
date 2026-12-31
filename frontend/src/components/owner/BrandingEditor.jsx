@@ -41,6 +41,13 @@ export function normalizeMediaUrl(raw) {
   return val;
 }
 
+function normalizeVideoUrl(raw) {
+  const val = (raw || "").trim();
+  if (!val) return "";
+  if (/^https?:\/\//i.test(val)) return val;
+  return `https://${val}`;
+}
+
 function fileToCompressedDataUrl(file, maxWidth = 1200, quality = 0.82) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -181,7 +188,7 @@ export default function BrandingEditor({ shop, onSaved }) {
 
   const addVideo = () => {
     if (form.featured_videos.length >= 3) {
-      toast.error("Maximum 3 Reels / YouTube videos allowed.");
+      toast.error("Maximum 3 Reels / YouTube / Facebook videos allowed.");
       return;
     }
     setForm((prev) => ({
@@ -253,8 +260,8 @@ export default function BrandingEditor({ shop, onSaved }) {
     const cleanedVideos = form.featured_videos
       .map((v) =>
         typeof v === "string"
-          ? { title: "", url: v.trim() }
-          : { title: (v.title || "").trim(), url: (v.url || "").trim() }
+          ? { title: "", url: normalizeVideoUrl(v) }
+          : { title: (v.title || "").trim(), url: normalizeVideoUrl(v.url) }
       )
       .filter((v) => v.url)
       .slice(0, 3);
@@ -412,7 +419,7 @@ export default function BrandingEditor({ shop, onSaved }) {
         <Card>
           <CardHeader className="pb-3 flex flex-row items-center justify-between">
             <CardTitle className="text-base flex items-center gap-2">
-              <Video className="h-4 w-4" /> Featured Reels / YouTube ({form.featured_videos.length}/3)
+              <Video className="h-4 w-4" /> Featured Reels / YouTube / FB ({form.featured_videos.length}/3)
             </CardTitle>
             <Button
               type="button"
@@ -449,7 +456,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                   <Input
                     value={item.url || ""}
                     onChange={(e) => updateVideo(idx, "url", e.target.value)}
-                    placeholder="https://www.instagram.com/reel/... or https://youtu.be/..."
+                    placeholder="Instagram Reel, YouTube, Facebook Reel/Video, or .mp4 URL"
                     className="h-8 text-xs"
                   />
                 </div>

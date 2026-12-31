@@ -8,9 +8,27 @@ const getYouTubeEmbedUrl = (url = "") => {
 };
 
 const getInstagramEmbedUrl = (url = "") => {
-  const match = url.match(/instagram\.com\/(?:reel|p)\/([A-Za-z0-9_-]+)/);
-  return match ? `https://www.instagram.com/reel/${match[1]}/embed` : null;
+  const match = url.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+  return match ? `https://www.instagram.com/p/${match[1]}/embed/` : null;
 };
+
+const getFacebookVideoEmbedUrl = (url = "") => {
+  const clean = (url || "").trim();
+  const isFb =
+    /(?:facebook\.com\/(?:share\/v\/|share\/r\/|reel\/|watch\/?|.*\/videos\/)|fb\.watch\/)/i.test(
+      clean
+    );
+  if (!isFb) return null;
+  const params = new URLSearchParams({
+    href: clean,
+    show_text: "false",
+    width: "540",
+  });
+  return `https://www.facebook.com/plugins/video.php?${params.toString()}`;
+};
+
+const isDirectVideoFile = (url = "") =>
+  /\.(mp4|webm|ogg)(\?.*)?$/i.test((url || "").trim());
 
 export default function SmartTapExtras({ shop }) {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -77,6 +95,7 @@ export default function SmartTapExtras({ shop }) {
       {/* Save Contact + Add to Home Screen */}
       <div className="space-y-2">
         <button
+          type="button"
           onClick={handleSaveContact}
           className="w-full py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-sm shadow-lg transition flex items-center justify-center gap-2"
         >
@@ -84,6 +103,7 @@ export default function SmartTapExtras({ shop }) {
         </button>
 
         <button
+          type="button"
           onClick={handleInstallCard}
           className="w-full py-2.5 px-4 rounded-xl border border-amber-400/40 bg-emerald-950/60 hover:bg-emerald-900/60 text-amber-200 text-xs font-medium transition"
         >
@@ -97,11 +117,11 @@ export default function SmartTapExtras({ shop }) {
         )}
       </div>
 
-      {/* 3. Featured Reels & YouTube Videos (Max 3) */}
+      {/* 3. Featured Reels & Videos (Max 3) */}
       {videos.length > 0 && (
         <div className="space-y-2.5">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-            Featured Reels & Videos
+            Featured Reels &amp; Videos
           </h3>
           <div className="grid grid-cols-1 gap-3">
             {videos.map((item, idx) => {
@@ -109,17 +129,43 @@ export default function SmartTapExtras({ shop }) {
               const title = typeof item === "string" ? "" : item.title;
               const ytEmbed = getYouTubeEmbedUrl(url);
               const igEmbed = getInstagramEmbedUrl(url);
+              const fbEmbed = getFacebookVideoEmbedUrl(url);
+              const directMp4 = isDirectVideoFile(url);
 
               return (
                 <div
                   key={idx}
-                  className="rounded-xl overflow-hidden border border-amber-400/30 bg-black/50 p-2"
+                  className="rounded-xl overflow-hidden border border-amber-400/30 bg-black/50 p-2.5 space-y-2"
                 >
-                  {title && (
-                    <p className="text-xs font-medium text-amber-100 mb-2">{title}</p>
-                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-medium text-amber-100 truncate">
+                      {title || `Video ${idx + 1}`}
+                    </p>
+                    {url && (
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 rounded-lg border border-amber-400/35 bg-amber-400/10 px-2 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-400/20"
+                      >
+                        {igEmbed
+                          ? "Open in Instagram ↗"
+                          : fbEmbed
+                          ? "Open on Facebook ↗"
+                          : "Open ↗"}
+                      </a>
+                    )}
+                  </div>
 
-                  {ytEmbed ? (
+                  {directMp4 ? (
+                    <video
+                      src={url}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full max-h-[420px] rounded-lg bg-black"
+                    />
+                  ) : ytEmbed ? (
                     <iframe
                       src={ytEmbed}
                       title={title || `Video ${idx + 1}`}
@@ -127,13 +173,21 @@ export default function SmartTapExtras({ shop }) {
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                     />
+                  ) : fbEmbed ? (
+                    <iframe
+                      src={fbEmbed}
+                      title={title || `Facebook Video ${idx + 1}`}
+                      className="w-full aspect-[9/14] max-h-[460px] rounded-lg bg-black"
+                      allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                      allowFullScreen
+                    />
                   ) : igEmbed ? (
                     <iframe
                       src={igEmbed}
-                      title={title || `Reel ${idx + 1}`}
-                      className="w-full h-[420px] rounded-lg bg-white"
-                      allowTransparency="true"
-                      frameBorder="0"
+                      title={title || `Instagram Reel ${idx + 1}`}
+                      className="w-full h-[440px] rounded-lg bg-white"
+                      allow="autoplay; clipboard-write; encrypted-media; picture-in-picture"
+                      allowFullScreen
                     />
                   ) : (
                     <a
