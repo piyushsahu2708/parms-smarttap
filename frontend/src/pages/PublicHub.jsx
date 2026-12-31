@@ -313,6 +313,7 @@ export default function PublicHub() {
   const bannerUrl = normalizeHttpUrl(branding.banner_url || shop?.banner_url);
   const logoUrl = normalizeHttpUrl(branding.logo_url || shop?.logo_url);
   const hubBgUrl = normalizeHttpUrl(branding.hub_bg_url || shop?.hub_bg_url) || '/hub-bg.png';
+  const activeBgSrc = hubBgFailed ? '/hub-bg.png' : hubBgUrl;
   const showBranding =
     shop?.white_label_footer === true ? false : shop?.show_parms_branding !== false;
 
@@ -991,8 +992,9 @@ export default function PublicHub() {
   return (
     <div className="min-h-screen bg-[#05120D] text-[#F5ECD4] py-3 px-3">
       <div className="relative mx-auto max-w-md overflow-hidden rounded-[28px] border border-[#C9A23F]/55 bg-[#06150E] shadow-2xl">
+        {/* Full-card soft ambient backdrop */}
         <img
-          src={hubBgFailed ? '/hub-bg.png' : hubBgUrl}
+          src={activeBgSrc}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
@@ -1001,11 +1003,27 @@ export default function PublicHub() {
               setHubBgFailed(true);
             }
           }}
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top opacity-25 blur-[2px] scale-105"
         />
+
+        {/* Responsive hero background slice sized to card width */}
+        <img
+          src={activeBgSrc}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (!hubBgFailed && hubBgUrl !== '/hub-bg.png') {
+              setHubBgFailed(true);
+            }
+          }}
+          className="pointer-events-none absolute inset-x-0 top-0 h-[440px] w-full object-cover object-center opacity-70"
+        />
+
+        {/* Readability gradient overlay */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#05160F]/40 via-[#05120C]/50 to-[#040D09]/78"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#05160F]/20 via-[#05120C]/68 to-[#040D09]/94"
         />
 
         <div className="relative z-10">
