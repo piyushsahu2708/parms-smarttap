@@ -117,6 +117,7 @@ class ShopBrandingConfig(models.Model):
     )
     banner_url = models.TextField(blank=True, default='')
     logo_url = models.TextField(blank=True, default='')
+    hub_bg_url = models.TextField(blank=True, default='')
     promo_text = models.CharField(max_length=255, blank=True, default='')
     review_templates = models.JSONField(default=list, blank=True)
     require_phone_on_review = models.BooleanField(default=False)

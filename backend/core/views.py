@@ -1004,6 +1004,8 @@ def public_hub(request, code):
     maps_value = getattr(shop, 'maps_url', '') or ''
     gallery_images = getattr(shop, 'gallery_images', None)
     featured_videos = getattr(shop, 'featured_videos', None)
+    branding_cfg = ShopBrandingConfig.objects.filter(shop=shop).first()
+    hub_bg_url = getattr(branding_cfg, 'hub_bg_url', '') or ''
 
     hub_links = [
         {'key': 'google_review', 'label': 'Google Review', 'url': google_review_url, 'priority': 1},
@@ -1036,6 +1038,7 @@ def public_hub(request, code):
         'x_url': x_url,
         'maps_url': maps_value,
         'google_maps_url': maps_value,
+        'hub_bg_url': hub_bg_url,
         'gallery_images': gallery_images if isinstance(gallery_images, list) else [],
         'featured_videos': featured_videos if isinstance(featured_videos, list) else [],
         'offer_banner': getattr(shop, 'offer_banner', '') or '',
@@ -1296,6 +1299,7 @@ def public_review_config(request, code):
         'branding': {
             'banner_url': getattr(branding_cfg, 'banner_url', '') or '',
             'logo_url': getattr(branding_cfg, 'logo_url', '') or '',
+            'hub_bg_url': getattr(branding_cfg, 'hub_bg_url', '') or '',
             'promo_text': (getattr(branding_cfg, 'promo_text', '') or getattr(shop, 'offer_banner', '') or ''),
             'review_templates': templates[:4],
             'require_phone_on_review': bool(getattr(branding_cfg, 'require_phone_on_review', False)),
@@ -1422,6 +1426,7 @@ def owner_shop_branding_view(request, code):
 
     banner_url = str(branding_data.get('banner_url') or '').strip() if 'banner_url' in branding_data else None
     logo_url = str(branding_data.get('logo_url') or '').strip() if 'logo_url' in branding_data else None
+    hub_bg_url = str(branding_data.get('hub_bg_url') or '').strip() if 'hub_bg_url' in branding_data else None
 
     if banner_url and len(banner_url) > 2_000_000:
         return Response(
@@ -1431,6 +1436,11 @@ def owner_shop_branding_view(request, code):
     if logo_url and len(logo_url) > 1_000_000:
         return Response(
             {'detail': 'Logo image bahut badi hai. Chhoti image upload karein ya Drive link use karein.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if hub_bg_url and len(hub_bg_url) > 2_000_000:
+        return Response(
+            {'detail': 'Background image bahut badi hai. Chhoti image upload karein ya Drive link use karein.'},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -1464,10 +1474,13 @@ def owner_shop_branding_view(request, code):
 
         if _table_exists(ShopBrandingConfig._meta.db_table):
             cfg, _ = ShopBrandingConfig.objects.get_or_create(shop=shop)
+            cfg_fields = {f.name for f in ShopBrandingConfig._meta.get_fields()}
             if banner_url is not None:
                 cfg.banner_url = banner_url
             if logo_url is not None:
                 cfg.logo_url = logo_url
+            if hub_bg_url is not None and 'hub_bg_url' in cfg_fields:
+                cfg.hub_bg_url = hub_bg_url
             if 'promo_text' in branding_data:
                 cfg.promo_text = str(branding_data['promo_text'] or '').strip()[:255]
             if 'require_phone_on_review' in branding_data:

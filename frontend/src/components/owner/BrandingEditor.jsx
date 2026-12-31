@@ -78,6 +78,7 @@ export default function BrandingEditor({ shop, onSaved }) {
     category: shop?.category || shop?.business_category || "Local Business",
     banner_url: initialBranding.banner_url || shop?.banner_url || "",
     logo_url: initialBranding.logo_url || shop?.logo_url || "",
+    hub_bg_url: initialBranding.hub_bg_url || shop?.hub_bg_url || "",
     promo_text: initialBranding.promo_text || shop?.offer_banner || "",
     white_label_footer: Boolean(shop?.white_label_footer),
     require_phone_on_review: Boolean(initialBranding.require_phone_on_review),
@@ -115,6 +116,7 @@ export default function BrandingEditor({ shop, onSaved }) {
 
   const resolvedBanner = normalizeMediaUrl(form.banner_url);
   const resolvedLogo = normalizeMediaUrl(form.logo_url);
+  const resolvedHubBg = normalizeMediaUrl(form.hub_bg_url);
 
   useEffect(() => {
     setPreviewBannerErr(false);
@@ -135,7 +137,13 @@ export default function BrandingEditor({ shop, onSaved }) {
       const isLogo = field === "logo_url";
       const dataUrl = await fileToCompressedDataUrl(file, isLogo ? 512 : 1280, isLogo ? 0.85 : 0.8);
       setForm((prev) => ({ ...prev, [field]: dataUrl }));
-      toast.success(isLogo ? "Logo uploaded & adjusted." : "Banner uploaded & adjusted.");
+      toast.success(
+        isLogo
+          ? "Logo uploaded & adjusted."
+          : field === "hub_bg_url"
+          ? "Card background uploaded & adjusted."
+          : "Banner uploaded & adjusted."
+      );
     } catch (err) {
       toast.error(err?.message || "Image upload failed.");
     } finally {
@@ -275,6 +283,7 @@ export default function BrandingEditor({ shop, onSaved }) {
       branding: {
         banner_url: resolvedBanner,
         logo_url: resolvedLogo,
+        hub_bg_url: resolvedHubBg,
         promo_text: form.promo_text,
         require_phone_on_review: form.require_phone_on_review,
         review_templates: form.review_templates.filter((t) => t.text.trim()),
@@ -285,7 +294,7 @@ export default function BrandingEditor({ shop, onSaved }) {
         resolveApiPath(`/owner/shops/${encodeURIComponent(shop?.code || "pt-003")}/branding/`),
         payload
       );
-      toast.success("Branding, gallery, videos & templates saved! QR/NFC URL stays unchanged.");
+      toast.success("Branding, background, gallery & videos saved! QR/NFC URL stays unchanged.");
       if (onSaved) onSaved(res?.data || payload);
     } catch {
       try {
@@ -295,6 +304,7 @@ export default function BrandingEditor({ shop, onSaved }) {
             ...form,
             banner_url: resolvedBanner,
             logo_url: resolvedLogo,
+            hub_bg_url: resolvedHubBg,
             gallery_images: cleanedGallery,
             featured_videos: cleanedVideos,
           })
@@ -384,6 +394,40 @@ export default function BrandingEditor({ shop, onSaved }) {
                   placeholder="Paste Google Drive link or image URL"
                 />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-muted-foreground">
+                  Card Background Image (Optional · Default: hub-bg)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {form.hub_bg_url && (
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, hub_bg_url: "" }))}
+                      className="text-[11px] text-rose-500 hover:underline"
+                    >
+                      Reset Default
+                    </button>
+                  )}
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:bg-muted">
+                    <Upload className="h-3 w-3" />
+                    {uploadingField === "hub_bg_url" ? "..." : "Upload"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleUploadFile("hub_bg_url", e.target.files?.[0])}
+                    />
+                  </label>
+                </div>
+              </div>
+              <Input
+                value={form.hub_bg_url}
+                onChange={(e) => setForm({ ...form, hub_bg_url: e.target.value })}
+                placeholder="Khali chhodne par default Dr. Doom (hub-bg.png) dikhega"
+              />
             </div>
 
             <div className="space-y-1.5">

@@ -89,6 +89,7 @@ function normalizeHttpUrl(url) {
   const raw = String(url || '').trim();
   if (!raw) return '';
   if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^data:image\//i.test(raw)) return raw;
   return `https://${raw}`;
 }
 
@@ -310,6 +311,7 @@ export default function PublicHub() {
   const offerBanner = branding.promo_text || shop?.offer_banner || '';
   const bannerUrl = normalizeHttpUrl(branding.banner_url || shop?.banner_url);
   const logoUrl = normalizeHttpUrl(branding.logo_url || shop?.logo_url);
+  const hubBgUrl = normalizeHttpUrl(branding.hub_bg_url || shop?.hub_bg_url) || '/hub-bg.png';
   const showBranding =
     shop?.white_label_footer === true ? false : shop?.show_parms_branding !== false;
 
@@ -986,8 +988,7 @@ export default function PublicHub() {
       <div
         className="mx-auto max-w-md overflow-hidden rounded-[28px] border border-[#C9A23F]/55 shadow-2xl"
         style={{
-          backgroundImage:
-            "linear-gradient(180deg, rgba(5,22,15,0.52) 0%, rgba(5,18,12,0.74) 55%, rgba(4,13,9,0.92) 100%), url('/hub-bg.png')",
+          backgroundImage: `linear-gradient(180deg, rgba(5,22,15,0.52) 0%, rgba(5,18,12,0.74) 55%, rgba(4,13,9,0.92) 100%), url('${hubBgUrl}')`,
           backgroundSize: 'cover',
           backgroundPosition: 'center top',
           backgroundRepeat: 'no-repeat',

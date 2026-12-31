@@ -179,6 +179,7 @@ class ShopSerializer(serializers.ModelSerializer):
             return {
                 'banner_url': '',
                 'logo_url': '',
+                'hub_bg_url': '',
                 'promo_text': obj.offer_banner or '',
                 'review_templates': [],
                 'require_phone_on_review': False,
@@ -188,6 +189,7 @@ class ShopSerializer(serializers.ModelSerializer):
         return {
             'banner_url': cfg.banner_url or '',
             'logo_url': cfg.logo_url or '',
+            'hub_bg_url': cfg.hub_bg_url or '',
             'promo_text': cfg.promo_text or obj.offer_banner or '',
             'review_templates': cfg.review_templates if isinstance(cfg.review_templates, list) else [],
             'require_phone_on_review': bool(cfg.require_phone_on_review),
