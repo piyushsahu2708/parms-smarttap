@@ -228,6 +228,7 @@ export default function PublicHub() {
   const [mobile, setMobile] = useState('');
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadStatus, setLeadStatus] = useState('');
+  const [hubBgFailed, setHubBgFailed] = useState(false);
 
   useEffect(() => {
     try {
@@ -314,6 +315,10 @@ export default function PublicHub() {
   const hubBgUrl = normalizeHttpUrl(branding.hub_bg_url || shop?.hub_bg_url) || '/hub-bg.png';
   const showBranding =
     shop?.white_label_footer === true ? false : shop?.show_parms_branding !== false;
+
+  useEffect(() => {
+    setHubBgFailed(false);
+  }, [hubBgUrl]);
 
   const reviewHref = `/r/${encodeURIComponent(slug)}`;
   const isSuspended = shop?.status === 'suspended';
@@ -987,15 +992,20 @@ export default function PublicHub() {
     <div className="min-h-screen bg-[#05120D] text-[#F5ECD4] py-3 px-3">
       <div className="relative mx-auto max-w-md overflow-hidden rounded-[28px] border border-[#C9A23F]/55 bg-[#06150E] shadow-2xl">
         <img
-          src={hubBgUrl}
+          src={hubBgFailed ? '/hub-bg.png' : hubBgUrl}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-45 sm:object-contain sm:opacity-35"
+          onError={() => {
+            if (!hubBgFailed && hubBgUrl !== '/hub-bg.png') {
+              setHubBgFailed(true);
+            }
+          }}
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#05160F]/45 via-[#05120C]/55 to-[#040D09]/80"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#05160F]/40 via-[#05120C]/50 to-[#040D09]/78"
         />
 
         <div className="relative z-10">
