@@ -116,7 +116,7 @@ export default function BrandingEditor({ shop, onSaved }) {
 
   const resolvedBanner = normalizeMediaUrl(form.banner_url);
   const resolvedLogo = normalizeMediaUrl(form.logo_url);
-  const resolvedHubBg = normalizeMediaUrl(form.hub_bg_url);
+  const resolvedHubBg = normalizeMediaUrl(form.hub_bg_url) || "/hub-bg.png";
 
   useEffect(() => {
     setPreviewBannerErr(false);
@@ -283,7 +283,7 @@ export default function BrandingEditor({ shop, onSaved }) {
       branding: {
         banner_url: resolvedBanner,
         logo_url: resolvedLogo,
-        hub_bg_url: resolvedHubBg,
+        hub_bg_url: normalizeMediaUrl(form.hub_bg_url),
         promo_text: form.promo_text,
         require_phone_on_review: form.require_phone_on_review,
         review_templates: form.review_templates.filter((t) => t.text.trim()),
@@ -304,7 +304,7 @@ export default function BrandingEditor({ shop, onSaved }) {
             ...form,
             banner_url: resolvedBanner,
             logo_url: resolvedLogo,
-            hub_bg_url: resolvedHubBg,
+            hub_bg_url: normalizeMediaUrl(form.hub_bg_url),
             gallery_images: cleanedGallery,
             featured_videos: cleanedVideos,
           })
@@ -622,8 +622,20 @@ export default function BrandingEditor({ shop, onSaved }) {
             </a>
           </div>
 
-          <div className="mx-auto w-full max-w-[340px] rounded-[28px] border-4 border-slate-900 bg-slate-50 overflow-hidden shadow-xl">
-            <div className="w-full bg-slate-950 flex items-center justify-center overflow-hidden">
+          <div className="relative mx-auto w-full max-w-[340px] rounded-[28px] border-4 border-slate-900 bg-slate-950 overflow-hidden shadow-xl">
+            <img
+              src={resolvedHubBg}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-35"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/45 via-slate-950/55 to-slate-950/80"
+            />
+
+            <div className="relative z-10 w-full bg-slate-950/70 flex items-center justify-center overflow-hidden">
               {resolvedBanner && !previewBannerErr ? (
                 <img
                   src={resolvedBanner}
@@ -637,7 +649,7 @@ export default function BrandingEditor({ shop, onSaved }) {
               )}
             </div>
 
-            <div className="p-4 pt-0 space-y-3">
+            <div className="relative z-10 p-4 pt-0 space-y-3">
               <div className="-mt-7 flex items-end justify-between gap-2">
                 <div className="relative z-10 h-14 w-14 rounded-2xl border-4 border-white bg-white shadow overflow-hidden flex items-center justify-center shrink-0">
                   {resolvedLogo && !previewLogoErr ? (
@@ -660,10 +672,10 @@ export default function BrandingEditor({ shop, onSaved }) {
               </div>
 
               <div>
-                <h3 className="font-semibold text-slate-900 leading-tight">
+                <h3 className="font-semibold text-white leading-tight">
                   {form.name || "Your Shop Name"}
                 </h3>
-                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                <p className="text-xs text-slate-200 mt-0.5 leading-relaxed">
                   {form.promo_text || "How was your experience today? Tap a star."}
                 </p>
               </div>
@@ -672,7 +684,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                 {[1, 2, 3, 4, 5].map((n) => (
                   <div
                     key={n}
-                    className="h-9 rounded-lg border border-amber-400 bg-amber-50 flex items-center justify-center"
+                    className="h-9 rounded-lg border border-amber-400 bg-amber-50/95 flex items-center justify-center"
                   >
                     <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
                   </div>
@@ -683,23 +695,23 @@ export default function BrandingEditor({ shop, onSaved }) {
                 {form.review_templates.map((tpl, i) => (
                   <span
                     key={tpl.id || i}
-                    className="rounded-full bg-slate-900 text-white px-2.5 py-1 text-[10px] font-medium"
+                    className="rounded-full bg-slate-900/90 text-white px-2.5 py-1 text-[10px] font-medium"
                   >
                     {tpl.label || `Option ${i + 1}`}
                   </span>
                 ))}
               </div>
 
-              <div className="rounded-xl border bg-white p-2.5 text-[11px] text-slate-700 leading-relaxed">
+              <div className="rounded-xl border border-white/15 bg-slate-900/80 p-2.5 text-[11px] text-slate-100 leading-relaxed">
                 {form.review_templates[0]?.text || "Sample review text appears here..."}
               </div>
 
-              <div className="rounded-xl bg-slate-900 text-white text-center py-2 text-xs font-semibold">
+              <div className="rounded-xl bg-amber-400 text-slate-950 text-center py-2 text-xs font-semibold">
                 Copy &amp; Open Google Review
               </div>
 
               {!form.white_label_footer && (
-                <div className="text-center text-[10px] text-slate-400 pt-1">
+                <div className="text-center text-[10px] text-slate-300 pt-1">
                   Powered by Parms SmartTap
                 </div>
               )}

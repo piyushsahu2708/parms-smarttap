@@ -985,239 +985,245 @@ export default function PublicHub() {
 
   return (
     <div className="min-h-screen bg-[#05120D] text-[#F5ECD4] py-3 px-3">
-      <div
-        className="mx-auto max-w-md overflow-hidden rounded-[28px] border border-[#C9A23F]/55 shadow-2xl"
-        style={{
-          backgroundImage: `linear-gradient(180deg, rgba(5,22,15,0.52) 0%, rgba(5,18,12,0.74) 55%, rgba(4,13,9,0.92) 100%), url('${hubBgUrl}')`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center top',
-          backgroundRepeat: 'no-repeat',
-        }}
-      >
-        <header className="relative border-b border-[#C9A23F]/40 px-5 pt-6 pb-5 text-center">
-          <GoldFiligree className="left-0 top-0 h-16 w-28" />
-          <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
+      <div className="relative mx-auto max-w-md overflow-hidden rounded-[28px] border border-[#C9A23F]/55 bg-[#06150E] shadow-2xl">
+        <img
+          src={hubBgUrl}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-45 sm:object-contain sm:opacity-35"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#05160F]/45 via-[#05120C]/55 to-[#040D09]/80"
+        />
 
-          {bannerUrl && (
-            <div className="relative mb-3 w-full overflow-hidden rounded-2xl border border-[#D4A72C]/45 bg-slate-950 flex items-center justify-center">
-              <img
-                src={bannerUrl}
-                alt={`${shopName} banner`}
-                referrerPolicy="no-referrer"
-                className="max-h-[240px] w-full object-contain"
-              />
-            </div>
-          )}
+        <div className="relative z-10">
+          <header className="relative border-b border-[#C9A23F]/40 px-5 pt-6 pb-5 text-center">
+            <GoldFiligree className="left-0 top-0 h-16 w-28" />
+            <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
 
-          <div className="relative mx-auto mb-3 flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#D4A72C] bg-white shadow-lg shadow-black/50">
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt={`${shopName} logo`}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-contain p-1"
-              />
-            ) : (
-              <ParmsLogoMark className="h-14 w-14" />
+            {bannerUrl && (
+              <div className="relative mb-3 w-full overflow-hidden rounded-2xl border border-[#D4A72C]/45 bg-slate-950 flex items-center justify-center">
+                <img
+                  src={bannerUrl}
+                  alt={`${shopName} banner`}
+                  referrerPolicy="no-referrer"
+                  className="max-h-[240px] w-full object-contain"
+                />
+              </div>
             )}
-          </div>
 
-          <div className="relative inline-flex items-center justify-center gap-1.5">
-            <h1 className="text-2xl font-extrabold tracking-tight text-white">{shopName}</h1>
-            <BadgeCheck className="h-5 w-5 shrink-0 text-[#E5C158]" />
-          </div>
-
-          <div className="relative mt-2 inline-flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-[#D4A72C]/45 bg-black/45 px-3 py-1 text-[11px] font-semibold tracking-wide text-[#EBD07D]">
-            <span className="uppercase">
-              {category} · {city}
-            </span>
-            <span className="text-[#D4A72C]">(Slot: {slug})</span>
-          </div>
-
-          <p className="relative mt-2 text-xs text-[#D5E0D8]">
-            Tap. Connect. Grow. · {city} Local Merchant
-          </p>
-
-          {offerBanner && (
-            <div className="relative mt-3 rounded-xl border border-[#D4A72C]/50 bg-[#D4A72C]/20 px-3 py-2 text-xs font-semibold text-[#F6DF93]">
-              <Sparkles className="mr-1 inline h-3.5 w-3.5" />
-              {offerBanner}
-            </div>
-          )}
-        </header>
-
-        <main className="space-y-3 p-4">
-          {(isSuspended || holdBanner) && (
-            <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/50 bg-rose-950/75 px-3.5 py-3 text-xs text-rose-100">
-              <Lock className="h-4 w-4 shrink-0 text-rose-300 mt-0.5" />
-              <span>{holdBanner || 'This shop hub is currently on hold (payment/status lock).'}</span>
-            </div>
-          )}
-
-          {linkNotice && (
-            <div className="rounded-2xl border border-amber-400/40 bg-amber-950/70 px-3.5 py-2.5 text-xs text-amber-100">
-              {linkNotice}
-            </div>
-          )}
-
-          {claimedSuccess && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-950/70 px-3.5 py-2.5 text-xs text-emerald-100">
-              <span>{claimedSuccess}</span>
-              <button
-                type="button"
-                onClick={() => navigate('/login')}
-                className="shrink-0 rounded-lg bg-[#D4A72C] px-2.5 py-1 font-bold text-[#071B13]"
-              >
-                Login
-              </button>
-            </div>
-          )}
-
-          {error && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-950/70 px-3.5 py-2.5 text-xs text-amber-100">
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={() => fetchHub(true)}
-                disabled={retrying}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D4A72C] px-2.5 py-1 font-bold text-[#071B13]"
-              >
-                <RefreshCw className={`h-3 w-3 ${retrying ? 'animate-spin' : ''}`} />
-                Retry
-              </button>
-            </div>
-          )}
-
-          {priorityItems.map((item) => item.render())}
-
-          <SmartTapExtras
-            shop={{
-              ...shop,
-              name: shopName,
-              whatsapp_number: shop?.whatsapp_number,
-              phone: shop?.phone || shop?.whatsapp_number,
-              website_url: websiteHref,
-              instagram_url: instaHref,
-              facebook_url: facebookHref,
-              maps_url: mapsHref,
-              featured_videos: shop?.featured_videos || branding?.featured_videos || [],
-              gallery_images: shop?.gallery_images || branding?.gallery_images || [],
-            }}
-          />
-
-          <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0C241A]/80 p-3.5 backdrop-blur-md space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-sm font-bold text-[#F2D16B]">
-                <Gift className="h-4 w-4 shrink-0" /> Customer Loyalty &amp; Rewards
-              </h2>
-              <button
-                type="button"
-                onClick={handleCollectStamp}
-                className="shrink-0 rounded-lg border border-[#D4A72C]/50 bg-[#D4A72C]/20 px-2.5 py-1 text-[11px] font-semibold text-[#F5E09B]"
-              >
-                + Stamp
-              </button>
+            <div className="relative mx-auto mb-3 flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#D4A72C] bg-white shadow-lg shadow-black/50">
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt={`${shopName} logo`}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-contain p-1"
+                />
+              ) : (
+                <ParmsLogoMark className="h-14 w-14" />
+              )}
             </div>
 
-            <div>
-              <div className="text-xs font-semibold text-white">
-                Get 1 Stamp per Visit — {stamps}/6 Stamps Collected!
+            <div className="relative inline-flex items-center justify-center gap-1.5">
+              <h1 className="text-2xl font-extrabold tracking-tight text-white">{shopName}</h1>
+              <BadgeCheck className="h-5 w-5 shrink-0 text-[#E5C158]" />
+            </div>
+
+            <div className="relative mt-2 inline-flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-[#D4A72C]/45 bg-black/45 px-3 py-1 text-[11px] font-semibold tracking-wide text-[#EBD07D]">
+              <span className="uppercase">
+                {category} · {city}
+              </span>
+              <span className="text-[#D4A72C]">(Slot: {slug})</span>
+            </div>
+
+            <p className="relative mt-2 text-xs text-[#D5E0D8]">
+              Tap. Connect. Grow. · {city} Local Merchant
+            </p>
+
+            {offerBanner && (
+              <div className="relative mt-3 rounded-xl border border-[#D4A72C]/50 bg-[#D4A72C]/20 px-3 py-2 text-xs font-semibold text-[#F6DF93]">
+                <Sparkles className="mr-1 inline h-3.5 w-3.5" />
+                {offerBanner}
               </div>
-              <div className="text-[11px] text-[#C7D6CC]">
-                Next reward: Special Gift / Offer on 6th stamp!
+            )}
+          </header>
+
+          <main className="space-y-3 p-4">
+            {(isSuspended || holdBanner) && (
+              <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/50 bg-rose-950/75 px-3.5 py-3 text-xs text-rose-100">
+                <Lock className="h-4 w-4 shrink-0 text-rose-300 mt-0.5" />
+                <span>{holdBanner || 'This shop hub is currently on hold (payment/status lock).'}</span>
               </div>
-            </div>
+            )}
 
-            <div className="grid grid-cols-6 gap-1.5">
-              {[1, 2, 3, 4, 5, 6].map((n) => {
-                const earned = n <= stamps;
-                return (
-                  <div
-                    key={n}
-                    className={`flex h-11 items-center justify-center rounded-full text-[10px] font-extrabold ${
-                      earned
-                        ? 'border border-[#F2D16B] bg-gradient-to-b from-[#E5C158] to-[#A67C1E] text-[#091A12]'
-                        : 'border border-dashed border-[#D4A72C]/55 bg-black/35 text-[#B3C4B8]'
-                    }`}
-                  >
-                    {earned ? <Check className="h-4 w-4" /> : n}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+            {linkNotice && (
+              <div className="rounded-2xl border border-amber-400/40 bg-amber-950/70 px-3.5 py-2.5 text-xs text-amber-100">
+                {linkNotice}
+              </div>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setSpinOpen(true)}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/50 bg-gradient-to-r from-[#133526]/85 to-[#1D2D1B]/85 p-3.5 text-left backdrop-blur-md transition hover:border-[#F2D16B]"
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <Sparkles className="h-5 w-5 shrink-0 text-[#F2D16B]" />
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold text-white">Spin &amp; Win Today&apos;s Offer</div>
-                <div className="text-xs text-[#C7D6CC] truncate">
-                  {wonReward ? `Won: ${wonReward}` : 'Tap to try your luck on your visit'}
+            {claimedSuccess && (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-950/70 px-3.5 py-2.5 text-xs text-emerald-100">
+                <span>{claimedSuccess}</span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/login')}
+                  className="shrink-0 rounded-lg bg-[#D4A72C] px-2.5 py-1 font-bold text-[#071B13]"
+                >
+                  Login
+                </button>
+              </div>
+            )}
+
+            {error && (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-950/70 px-3.5 py-2.5 text-xs text-amber-100">
+                <span>{error}</span>
+                <button
+                  type="button"
+                  onClick={() => fetchHub(true)}
+                  disabled={retrying}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D4A72C] px-2.5 py-1 font-bold text-[#071B13]"
+                >
+                  <RefreshCw className={`h-3 w-3 ${retrying ? 'animate-spin' : ''}`} />
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {priorityItems.map((item) => item.render())}
+
+            <SmartTapExtras
+              shop={{
+                ...shop,
+                name: shopName,
+                whatsapp_number: shop?.whatsapp_number,
+                phone: shop?.phone || shop?.whatsapp_number,
+                website_url: websiteHref,
+                instagram_url: instaHref,
+                facebook_url: facebookHref,
+                maps_url: mapsHref,
+                featured_videos: shop?.featured_videos || branding?.featured_videos || [],
+                gallery_images: shop?.gallery_images || branding?.gallery_images || [],
+              }}
+            />
+
+            <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0C241A]/80 p-3.5 backdrop-blur-md space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-[#F2D16B]">
+                  <Gift className="h-4 w-4 shrink-0" /> Customer Loyalty &amp; Rewards
+                </h2>
+                <button
+                  type="button"
+                  onClick={handleCollectStamp}
+                  className="shrink-0 rounded-lg border border-[#D4A72C]/50 bg-[#D4A72C]/20 px-2.5 py-1 text-[11px] font-semibold text-[#F5E09B]"
+                >
+                  + Stamp
+                </button>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold text-white">
+                  Get 1 Stamp per Visit — {stamps}/6 Stamps Collected!
+                </div>
+                <div className="text-[11px] text-[#C7D6CC]">
+                  Next reward: Special Gift / Offer on 6th stamp!
                 </div>
               </div>
-            </div>
-            <span className="shrink-0 rounded-xl border border-[#D4A72C]/50 bg-[#D4A72C]/20 px-3 py-1 text-xs font-bold text-[#F5E09B]">
-              Spin
-            </span>
-          </button>
 
-          <form
-            onSubmit={handleOfferSubmit}
-            className="rounded-2xl border border-[#D4A72C]/40 bg-[#0A1E15]/85 p-3.5 backdrop-blur-md space-y-2.5"
-          >
-            <div className="flex items-center gap-2 text-sm font-bold text-[#F2D16B]">
-              <Bell className="h-4 w-4" /> Get Special Offers &amp; Updates
-            </div>
+              <div className="grid grid-cols-6 gap-1.5">
+                {[1, 2, 3, 4, 5, 6].map((n) => {
+                  const earned = n <= stamps;
+                  return (
+                    <div
+                      key={n}
+                      className={`flex h-11 items-center justify-center rounded-full text-[10px] font-extrabold ${
+                        earned
+                          ? 'border border-[#F2D16B] bg-gradient-to-b from-[#E5C158] to-[#A67C1E] text-[#091A12]'
+                          : 'border border-dashed border-[#D4A72C]/55 bg-black/35 text-[#B3C4B8]'
+                      }`}
+                    >
+                      {earned ? <Check className="h-4 w-4" /> : n}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
 
-            <label className="flex items-start gap-2 text-xs text-[#D6E2DA]">
-              <input
-                type="checkbox"
-                checked={optIn}
-                onChange={(e) => setOptIn(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[#D4A72C]"
-              />
-              <span>Notify me of weekly offers, updates &amp; direct support via WhatsApp/SMS</span>
-            </label>
+            <button
+              type="button"
+              onClick={() => setSpinOpen(true)}
+              className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#D4A72C]/50 bg-gradient-to-r from-[#133526]/85 to-[#1D2D1B]/85 p-3.5 text-left backdrop-blur-md transition hover:border-[#F2D16B]"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <Sparkles className="h-5 w-5 shrink-0 text-[#F2D16B]" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-white">Spin &amp; Win Today&apos;s Offer</div>
+                  <div className="text-xs text-[#C7D6CC] truncate">
+                    {wonReward ? `Won: ${wonReward}` : 'Tap to try your luck on your visit'}
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-xl border border-[#D4A72C]/50 bg-[#D4A72C]/20 px-3 py-1 text-xs font-bold text-[#F5E09B]">
+                Spin
+              </span>
+            </button>
 
-            <div className="flex gap-2">
-              <input
-                type="tel"
-                value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
-                placeholder="Enter your mobile number"
-                className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D]/80 px-3 py-2 text-sm text-white placeholder-[#8FA597] focus:border-[#F2D16B] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={submittingLead}
-                className="shrink-0 rounded-xl bg-[#D4A72C] px-3.5 py-2 text-xs font-bold text-[#071B13] disabled:opacity-60"
-              >
-                {submittingLead ? '...' : 'Join'}
-              </button>
-            </div>
+            <form
+              onSubmit={handleOfferSubmit}
+              className="rounded-2xl border border-[#D4A72C]/40 bg-[#0A1E15]/85 p-3.5 backdrop-blur-md space-y-2.5"
+            >
+              <div className="flex items-center gap-2 text-sm font-bold text-[#F2D16B]">
+                <Bell className="h-4 w-4" /> Get Special Offers &amp; Updates
+              </div>
 
-            {leadStatus && <p className="text-[11px] text-emerald-300">{leadStatus}</p>}
-            <p className="text-[10px] text-[#9FB3A6]">
-              We respect your privacy. Direct Google fallback. Unsubscribe in 1 click.
-            </p>
-          </form>
-        </main>
+              <label className="flex items-start gap-2 text-xs text-[#D6E2DA]">
+                <input
+                  type="checkbox"
+                  checked={optIn}
+                  onChange={(e) => setOptIn(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#D4A72C]"
+                />
+                <span>Notify me of weekly offers, updates &amp; direct support via WhatsApp/SMS</span>
+              </label>
 
-        {showBranding && (
-          <footer className="relative border-t border-[#C9A23F]/40 bg-[#06150E]/90 px-4 py-3 text-center text-[11px] text-[#C8D6CD]">
-            <div className="font-semibold text-[#EBD07D]">
-              Powered by Parms Group Company — smarttap.parmsgroup.in
-            </div>
-            <div className="text-[10px] text-[#8FA597]">
-              Parms SmartTap · Tap. Connect. Grow.
-            </div>
-          </footer>
-        )}
+              <div className="flex gap-2">
+                <input
+                  type="tel"
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value)}
+                  placeholder="Enter your mobile number"
+                  className="w-full rounded-xl border border-[#D4A72C]/35 bg-[#05120D]/80 px-3 py-2 text-sm text-white placeholder-[#8FA597] focus:border-[#F2D16B] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={submittingLead}
+                  className="shrink-0 rounded-xl bg-[#D4A72C] px-3.5 py-2 text-xs font-bold text-[#071B13] disabled:opacity-60"
+                >
+                  {submittingLead ? '...' : 'Join'}
+                </button>
+              </div>
+
+              {leadStatus && <p className="text-[11px] text-emerald-300">{leadStatus}</p>}
+              <p className="text-[10px] text-[#9FB3A6]">
+                We respect your privacy. Direct Google fallback. Unsubscribe in 1 click.
+              </p>
+            </form>
+          </main>
+
+          {showBranding && (
+            <footer className="relative border-t border-[#C9A23F]/40 bg-[#06150E]/90 px-4 py-3 text-center text-[11px] text-[#C8D6CD]">
+              <div className="font-semibold text-[#EBD07D]">
+                Powered by Parms Group Company — smarttap.parmsgroup.in
+              </div>
+              <div className="text-[10px] text-[#8FA597]">
+                Parms SmartTap · Tap. Connect. Grow.
+              </div>
+            </footer>
+          )}
+        </div>
       </div>
 
       {upiModalOpen && (
