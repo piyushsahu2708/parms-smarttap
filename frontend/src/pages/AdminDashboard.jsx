@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   Check,
   ClipboardList,
   Copy,
@@ -276,6 +277,8 @@ export default function AdminDashboard() {
   });
 
   const [showPrintGrid, setShowPrintGrid] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState(null);
+  const [buildingPdf, setBuildingPdf] = useState(false);
   const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(true);
   const [pdfRange, setPdfRange] = useState({ start: 1, end: 10 });
   const [errorMsg, setErrorMsg] = useState('');
@@ -1034,6 +1037,19 @@ export default function AdminDashboard() {
     });
   }, [sortedSlots, batchForm.prefix, pdfRange.start, pdfRange.end, onlyUnclaimedPrint]);
 
+  useEffect(() => {
+    if (!showPrintGrid && !pdfPreview && !selectedQrShop) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (pdfPreview) setPdfPreview(null);
+        else if (showPrintGrid) setShowPrintGrid(false);
+        else if (selectedQrShop) setSelectedQrShop(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showPrintGrid, pdfPreview, selectedQrShop]);
+
   const openPdfWindowForRange = async ({ prefix, pad, startNum, endNum, labelPrefix }) => {
     clearBanners();
     const cleanPrefix = normalizePrefix(prefix || batchForm.prefix);
@@ -1051,27 +1067,52 @@ export default function AdminDashboard() {
       return setErrorMsg(`Range ${cleanPrefix}${minN}-${maxN} mein koi slot nahi mila.`);
     }
 
-    const win = window.open('', '_blank', 'width=900,height=700');
-    if (!win) return setErrorMsg('Popup block hua hai.');
-    win.opener = null;
-
     const title = `${labelPrefix} (${cleanPrefix}${String(minN).padStart(cleanPad, '0')} to ${cleanPrefix}${String(maxN).padStart(cleanPad, '0')})`;
-    const cardHtmlList = await Promise.all(
-      targetSlots.map(async (slot) => {
-        const hubUrl = String(slot.hub_url || `${origin}/s/${slot.code}`).trim().replace(/([^:]\/)\/+/g, '$1');
-        const reviewQrUrl = String(slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`).trim().replace(/([^:]\/)\/+/g, '$1');
-        const [hubQrImg, reviewQrImg] = await Promise.all([
-          renderQrToDataUrl(hubUrl, { exportSize: 480, outerPad: 20, margin: 4, showCenterLogo: true }),
-          renderQrToDataUrl(reviewQrUrl, { exportSize: 480, outerPad: 20, margin: 4, showCenterLogo: true }),
-        ]);
-        const tokenLabel = slot.access_token ? `Token: ${slot.access_token}` : 'Token: Pending Migration';
-        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="tok">${escapeHtml(tokenLabel)}</div><div class="qrs"><div class="qr"><img src="${escapeHtml(hubQrImg)}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${escapeHtml(reviewQrImg)}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
-      })
-    );
-    const cardsHtml = cardHtmlList.join('');
+    setBuildingPdf(true);
+    setPdfPreview({ title, cards: [], loading: true });
+    try {
+      const cards = await Promise.all(
+        targetSlots.map(async (slot) => {
+          const hubUrl = String(slot.hub_url || `${origin}/s/${slot.code}`).trim().replace(/([^:]\/)\/+/g, '$1');
+          const reviewQrUrl = String(slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`).trim().replace(/([^:]\/)\/+/g, '$1');
+          const [hubQrImg, reviewQrImg] = await Promise.all([
+            renderQrToDataUrl(hubUrl, { exportSize: 480, outerPad: 20, margin: 4, showCenterLogo: true }),
+            renderQrToDataUrl(reviewQrUrl, { exportSize: 480, outerPad: 20, margin: 4, showCenterLogo: true }),
+          ]);
+          return {
+            code: String(slot.code).toUpperCase(),
+            label: slot.is_claimed ? slot.shop_name : 'Unclaimed Stand',
+            tokenLabel: slot.access_token ? `Token: ${slot.access_token}` : 'Token: Pending Migration',
+            hubQrImg,
+            reviewQrImg,
+          };
+        })
+      );
+      setPdfPreview({ title, cards, loading: false });
+    } catch {
+      setPdfPreview(null);
+      setErrorMsg('PDF preview generate karne mein error aaya.');
+    } finally {
+      setBuildingPdf(false);
+    }
+  };
 
+  const handlePrintPreviewPdf = () => {
+    if (!pdfPreview || !pdfPreview.cards?.length) return;
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (!win) {
+      toast.error('Popup blocked — allow popups to print PDF.');
+      return;
+    }
+    win.opener = null;
+    const cardsHtml = pdfPreview.cards
+      .map(
+        (c) =>
+          `<div class="card"><div class="head"><strong>${escapeHtml(c.code)}</strong><span>${escapeHtml(c.label)}</span></div><div class="tok">${escapeHtml(c.tokenLabel)}</div><div class="qrs"><div class="qr"><img src="${escapeHtml(c.hubQrImg)}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${escapeHtml(c.reviewQrImg)}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`
+      )
+      .join('');
     win.document.write(
-      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #5eead4;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${targetSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(pdfPreview.title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #5eead4;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(pdfPreview.title)} (${pdfPreview.cards.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
     );
     win.document.close();
   };
@@ -1310,7 +1351,7 @@ export default function AdminDashboard() {
       </AnimatePresence>
 
       <StackRecedeShell
-        active={Boolean(mobileMenuOpen || selectedQrShop || settleDrawerPayout || showPrintGrid)}
+        active={Boolean(mobileMenuOpen || selectedQrShop || settleDrawerPayout || showPrintGrid || pdfPreview)}
         className="flex-1 min-w-0"
       >
         <header
@@ -2475,18 +2516,28 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'qr-grid' && (
-          <div className="space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-3">
-              <span className="text-slate-300">
-                Total Slots: <strong className="text-white">{sortedSlots.length}</strong> · Unclaimed:{' '}
-                <strong className="text-amber-300">{slotDist.unclaimed}</strong>
-              </span>
+          <div className="space-y-3 text-xs pb-24">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/20 bg-[#0B1814]/90 p-3 backdrop-blur-xl">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveNav('dashboard')}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#D4AF37]/25 bg-[#0A1412] px-3 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/55 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4AF37]"
+                >
+                  <ArrowLeft className="h-4 w-4 text-[#E5C76B]" />
+                  <span>Back to Admin</span>
+                </button>
+                <span className="truncate text-[#9FB0AA]">
+                  Total: <strong className="text-[#F4F7F6]">{sortedSlots.length}</strong> · Unclaimed:{' '}
+                  <strong className="text-[#E5C76B]">{slotDist.unclaimed}</strong>
+                </span>
+              </div>
               {isOwnerAccess && (
                 <HoldToConfirmButton
                   disabled={purgingSlots}
                   holdingLabel="Hold to purge..."
                   onConfirm={() => handlePurgeUnclaimedSlots(true)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {purgingSlots ? 'Purging...' : 'Hold: Purge All Unclaimed'}
@@ -2497,21 +2548,21 @@ export default function AdminDashboard() {
               {sortedSlots.map((sl) => (
                 <div
                   key={sl.code}
-                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 space-y-2"
+                  className="rounded-xl border border-[#D4AF37]/16 bg-[#0B1814]/88 p-3 space-y-2"
                 >
-                  <div className="font-bold uppercase text-white truncate">{sl.code}</div>
-                  <div className="text-xs text-slate-400 truncate">
+                  <div className="font-bold uppercase text-[#F4F7F6] truncate">{sl.code}</div>
+                  <div className="text-xs text-[#9FB0AA] truncate">
                     {sl.is_claimed ? sl.shop_name : 'Unclaimed Stand'}
                   </div>
-                  <div className="flex items-center justify-between gap-1 rounded bg-[#070D17] px-2 py-1">
-                    <span className="font-mono text-xs text-emerald-300 truncate">
+                  <div className="flex items-center justify-between gap-1 rounded bg-[#050C0A] px-2 py-1">
+                    <span className="font-mono text-xs text-[#34D399] truncate">
                       {sl.access_token || 'No token'}
                     </span>
                     {sl.access_token && (
                       <button
                         type="button"
                         onClick={() => handleCopyText(sl.access_token, `grid-${sl.code}`)}
-                        className="text-xs text-slate-300 hover:text-white shrink-0"
+                        className="text-xs text-[#9FB0AA] hover:text-[#F4F7F6] shrink-0"
                       >
                         {copiedId === `grid-${sl.code}` ? '✓' : 'Copy'}
                       </button>
@@ -2524,27 +2575,35 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'pdf-gen' && (
-          <div className="space-y-4 text-xs">
-            <div className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-4 text-xs pb-24">
+            <div className="rounded-2xl border border-[#D4AF37]/20 bg-[#0B1814]/90 p-4 flex flex-wrap items-center justify-between gap-3 backdrop-blur-xl">
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveNav('dashboard')}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#D4AF37]/25 bg-[#0A1412] px-3 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/55 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4AF37]"
+                >
+                  <ArrowLeft className="h-4 w-4 text-[#E5C76B]" />
+                  <span>Back</span>
+                </button>
                 <input
                   type="number"
                   min={1}
                   value={pdfRange.start}
                   onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
-                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-2 text-white"
+                  className="min-h-[44px] w-24 rounded-lg border border-[#9FB0AA]/25 bg-[#0A1412] px-2.5 py-2 text-[#F4F7F6] focus:border-[#D4AF37] focus:outline-none"
                 />
                 <input
                   type="number"
                   min={1}
                   value={pdfRange.end}
                   onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
-                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-2 text-white"
+                  className="min-h-[44px] w-24 rounded-lg border border-[#9FB0AA]/25 bg-[#0A1412] px-2.5 py-2 text-[#F4F7F6] focus:border-[#D4AF37] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleExportRangePdf}
-                  className="rounded-lg bg-emerald-500 px-4 py-2 font-bold text-slate-950"
+                  className="min-h-[44px] shrink-0 rounded-xl bg-[#10B981] px-4 py-2 font-bold text-[#06100D] transition hover:bg-[#34D399]"
                 >
                   Print Custom Range
                 </button>
@@ -2724,33 +2783,149 @@ export default function AdminDashboard() {
       )}
 
       {showPrintGrid && (
-        <div className="fixed inset-0 z-40 overflow-auto bg-[#070D17]/95 p-4 sm:p-6">
-          <div className="mx-auto max-w-4xl space-y-3">
-            <div className="flex justify-between items-center">
-              <span className="text-sm font-bold">Grid ({rangedSlots.length})</span>
+        <div
+          className="fixed inset-0 z-40 overflow-y-auto overflow-x-hidden bg-[#050C0A]/94 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowPrintGrid(false);
+          }}
+        >
+          <div
+            style={{ paddingTop: 'max(12px, env(safe-area-inset-top, 0px))' }}
+            className="sticky top-0 z-10 border-b border-[#D4AF37]/20 bg-[#0B1814]/95 px-4 pb-3 backdrop-blur-xl"
+          >
+            <div className="mx-auto flex max-w-4xl items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPrintGrid(false)}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#D4AF37]/25 bg-[#0A1412] px-3 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/55 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4AF37]"
+                >
+                  <ArrowLeft className="h-4 w-4 text-[#E5C76B]" />
+                  <span>Back</span>
+                </button>
+                <span className="truncate text-sm font-bold text-[#F4F7F6]">
+                  Grid ({rangedSlots.length})
+                </span>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setShowPrintGrid(false)}
-                className="rounded border border-slate-700 px-3 py-1 text-xs"
+                onClick={handleExportRangePdf}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#10B981] px-3.5 text-xs font-bold text-[#06100D] transition hover:bg-[#34D399]"
               >
-                Close
+                <FileDown className="h-4 w-4 shrink-0" />
+                <span>Range PDF</span>
               </button>
             </div>
+          </div>
+
+          <div
+            className="mx-auto max-w-4xl p-4 sm:p-6 pb-[calc(96px+env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {rangedSlots.map((sl) => (
                 <div
                   key={sl.code}
-                  className="rounded bg-white p-3 text-black text-xs font-bold uppercase truncate"
+                  className="rounded-xl border border-[#D4AF37]/20 bg-white p-3 text-black text-xs font-bold uppercase truncate"
                 >
                   <div>{sl.code}</div>
                   {sl.access_token && (
-                    <div className="font-mono text-xs text-teal-800 mt-0.5">
+                    <div className="font-mono text-xs text-teal-800 mt-0.5 truncate">
                       {sl.access_token}
                     </div>
                   )}
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {pdfPreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Range PDF Preview"
+          className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden bg-[#050C0A]/94 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPdfPreview(null);
+          }}
+        >
+          <div
+            style={{ paddingTop: 'max(12px, env(safe-area-inset-top, 0px))' }}
+            className="sticky top-0 z-10 border-b border-[#D4AF37]/20 bg-[#0B1814]/95 px-4 pb-3 backdrop-blur-xl"
+          >
+            <div className="mx-auto flex max-w-4xl items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPdfPreview(null)}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#D4AF37]/25 bg-[#0A1412] px-3 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/55 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4AF37]"
+                >
+                  <ArrowLeft className="h-4 w-4 text-[#E5C76B]" />
+                  <span>Close PDF</span>
+                </button>
+                <span className="hidden sm:inline truncate text-sm font-bold text-[#F4F7F6]">
+                  {pdfPreview.title}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={buildingPdf || !pdfPreview.cards?.length}
+                onClick={handlePrintPreviewPdf}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E5C76B] via-[#D4AF37] to-[#9C791B] px-3.5 text-xs font-extrabold text-[#06100D] transition hover:brightness-105 disabled:opacity-60"
+              >
+                <Printer className="h-4 w-4 shrink-0" />
+                <span>Print / PDF</span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6 pb-[calc(96px+env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sm:hidden text-sm font-bold text-[#F4F7F6] break-words">
+              {pdfPreview.title} ({pdfPreview.cards?.length || 0} slots)
+            </div>
+            {pdfPreview.loading ? (
+              <div className="rounded-2xl border border-[#D4AF37]/20 bg-[#0B1814]/90 p-8 text-center text-xs text-[#9FB0AA]">
+                Generating ECC-H QR sheet with real Parms logo...
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {pdfPreview.cards.map((card) => (
+                  <div
+                    key={card.code}
+                    className="min-w-0 overflow-hidden rounded-2xl border border-[#D4AF37]/22 bg-[#0B1814]/90 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2 text-xs">
+                      <strong className="text-[#F4F7F6] uppercase">{card.code}</strong>
+                      <span className="truncate text-[#9FB0AA]">{card.label}</span>
+                    </div>
+                    <div className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-1 text-center font-mono text-[11px] font-semibold text-[#34D399] truncate">
+                      {card.tokenLabel}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5 text-center text-[11px] font-semibold text-[#C8D5D0]">
+                      <div className="space-y-1">
+                        <div className="mx-auto flex aspect-square max-w-[140px] items-center justify-center rounded-xl bg-white p-2">
+                          <img src={card.hubQrImg} alt={`${card.code} Social QR`} className="h-full w-full object-contain" />
+                        </div>
+                        <div>Social / Hub QR</div>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="mx-auto flex aspect-square max-w-[140px] items-center justify-center rounded-xl bg-white p-2">
+                          <img src={card.reviewQrImg} alt={`${card.code} Review QR`} className="h-full w-full object-contain" />
+                        </div>
+                        <div>Google Review QR</div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
