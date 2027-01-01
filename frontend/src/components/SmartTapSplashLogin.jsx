@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -830,8 +831,15 @@ export default function SmartTapSplashLogin({
                 className="flex flex-col items-center gap-2 pt-1 text-center"
               >
                 <div className="inline-flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-[#8FA29B]">
-                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#34D399]" />
                   <span>256-bit Encrypted · Parms Group © 2027 · Pune Operations</span>
+                </div>
+                <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[#9CA3AF]">
+                  <Link to="/privacy" className="hover:text-[#34D399] transition">Privacy</Link>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <Link to="/terms" className="hover:text-[#34D399] transition">Terms</Link>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <Link to="/grievance" className="hover:text-[#34D399] transition">Grievance</Link>
                 </div>
                 {!reduced && (
                   <button

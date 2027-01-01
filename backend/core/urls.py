@@ -82,4 +82,12 @@ urlpatterns = [
     path('admin/broadcast/send/', views.admin_broadcast_category_view, name='admin_broadcast_send'),
     path('automation/followups/due/', views.automation_followups_due_view, name='automation_followups_due'),
     path('automation/followups/<int:contact_id>/mark-sent/', views.automation_followup_mark_sent_view, name='automation_followup_mark_sent'),
+    # Phase 2: Privacy Compliance, Nominee, Data Access & Grievance Management
+    path('compliance/consent/', views.compliance_consent_view, name='compliance_consent'),
+    path('compliance/grievance/', views.compliance_grievance_create_view, name='compliance_grievance_create'),
+    path('compliance/nominee/', views.compliance_nominee_view, name='compliance_nominee'),
+    path('compliance/my-data/', views.compliance_my_data_view, name='compliance_my_data'),
+    path('admin/grievances/', views.admin_grievance_list_view, name='admin_grievance_list'),
+    path('admin/grievances/<int:grievance_id>/', views.admin_grievance_detail_view, name='admin_grievance_detail'),
+    path('orders/<int:order_id>/receipt/', views.order_receipt_view, name='order_receipt'),
 ]

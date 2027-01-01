@@ -1459,3 +1459,400 @@ class Phase6ReliabilityAndEndToEndTests(TestCase):
             cwd=str(settings.BASE_DIR),
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
+class Phase2ComplianceAndAuditTests(TestCase):
+    def setUp(self):
+        from .models import AdminRoleAssignment, CardSlot, Shop, UserProfile
+
+        cache.clear()
+        self.client = APIClient()
+        self.owner = User.objects.create_user(
+            username='comp_owner',
+            email='comp_owner@example.com',
+            password='OwnerPassword!123',
+        )
+        UserProfile.objects.create(user=self.owner, role='owner', approval_status='approved', phone='9876543210', city='Pune')
+        self.admin = User.objects.create_superuser(
+            username='comp_admin',
+            email='comp_admin@example.com',
+            password='AdminPassword!123',
+        )
+        AdminRoleAssignment.objects.create(
+            user=self.admin,
+            role=AdminRoleAssignment.Role.SUPER_ADMIN,
+            is_active=True,
+            can_view_finance=True,
+            can_delete_shops=True,
+            can_export_csv=True,
+        )
+        self.slot = CardSlot.objects.create(code='pt-901', is_assigned=True, is_claimed=True)
+        self.shop = Shop.objects.create(
+            name='Compliance Cafe',
+            owner=self.owner,
+            card_slot=self.slot,
+            city='Pune',
+            status='active',
+        )
+
+    def test_public_consent_and_withdrawal_audit(self):
+        # Public consent record
+        res = self.client.post(
+            reverse('compliance_consent'),
+            {
+                'tenant_slot': 'pt-901',
+                'ground': 'consent',
+                'consent_type': 'whatsapp',
+                'consent_version': '1.0',
+                'accepted': True,
+            },
+            format='json',
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertTrue(res.data['accepted'])
+
+        # Authenticated consent withdrawal creates AuditLog entry
+        self.client.force_authenticate(user=self.owner)
+        res2 = self.client.post(
+            reverse('compliance_consent'),
+            {
+                'tenant_slot': 'pt-901',
+                'ground': 'consent',
+                'consent_type': 'whatsapp',
+                'consent_version': '1.0',
+                'accepted': False,
+            },
+            format='json',
+        )
+        self.assertEqual(res2.status_code, 201)
+        self.assertFalse(res2.data['accepted'])
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.owner,
+                action='consent_withdrawal',
+                tenant_slot='pt-901',
+            ).exists()
+        )
+
+    def test_public_grievance_and_admin_management(self):
+        # Missing email and phone rejected
+        bad = self.client.post(
+            reverse('compliance_grievance_create'),
+            {
+                'request_type': 'grievance',
+                'name': 'Visitor',
+                'description': 'Need clarification about my request.',
+            },
+            format='json',
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        # Valid submission returns ticket_id + SLA
+        ok = self.client.post(
+            reverse('compliance_grievance_create'),
+            {
+                'request_type': 'content_report',
+                'name': 'Concerned Visitor',
+                'email': 'visitor@example.com',
+                'tenant_slot': 'pt-901',
+                'description': 'Reporting outdated promotional banner text on hub.',
+            },
+            format='json',
+        )
+        self.assertEqual(ok.status_code, 201)
+        self.assertTrue(ok.data['ticket_id'].startswith('PST-'))
+        self.assertEqual(ok.data['status'], 'open')
+        self.assertEqual(ok.data['sla']['statutory_max_days'], 90)
+
+        # Non-admin denied
+        self.client.force_authenticate(user=self.owner)
+        self.assertEqual(self.client.get(reverse('admin_grievance_list')).status_code, 403)
+
+        # Admin lists and updates status
+        self.client.force_authenticate(user=self.admin)
+        listed = self.client.get(reverse('admin_grievance_list'), {'status': 'open'})
+        self.assertEqual(listed.status_code, 200)
+        results = listed.data['results'] if isinstance(listed.data, dict) else listed.data
+        self.assertEqual(len(results), 1)
+        gid = results[0]['id']
+
+        patched = self.client.patch(
+            reverse('admin_grievance_detail', kwargs={'grievance_id': gid}),
+            {'status': 'resolved'},
+            format='json',
+        )
+        self.assertEqual(patched.status_code, 200)
+        self.assertEqual(patched.data['status'], 'resolved')
+
+    def test_nominee_and_my_data_access(self):
+        # Unauthenticated rejected
+        self.assertEqual(self.client.get(reverse('compliance_nominee')).status_code, 401)
+        self.assertEqual(self.client.get(reverse('compliance_my_data')).status_code, 401)
+
+        self.client.force_authenticate(user=self.owner)
+        empty = self.client.get(reverse('compliance_nominee'))
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.data['nominee_name'], '')
+
+        saved = self.client.put(
+            reverse('compliance_nominee'),
+            {
+                'nominee_name': 'Priya Sharma',
+                'nominee_email': 'priya@example.com',
+                'nominee_phone': '9999988888',
+            },
+            format='json',
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.data['nominee_name'], 'Priya Sharma')
+
+        # Right to Access (Section 11)
+        access = self.client.get(reverse('compliance_my_data'))
+        self.assertEqual(access.status_code, 200)
+        self.assertEqual(access.data['profile']['username'], 'comp_owner')
+        self.assertNotIn('password', access.data['profile'])
+        self.assertEqual(access.data['nominee']['nominee_name'], 'Priya Sharma')
+        self.assertEqual(len(access.data['shops']), 1)
+        self.assertTrue(
+            AuditLog.objects.filter(actor=self.owner, action='data_export').exists()
+        )
+
+    def test_audit_log_redacts_secrets_and_tracks_login_lock_delete(self):
+        from .views import record_audit
+
+        record_audit(
+            self.admin,
+            'test_redaction',
+            'system',
+            '1',
+            {'password': 'super-secret-value', 'api_key': 'sk-live-1234', 'note': 'ok'},
+        )
+        log = AuditLog.objects.filter(action='test_redaction').first()
+        self.assertIsNotNone(log)
+        self.assertEqual(log.details['password'], '[REDACTED]')
+        self.assertEqual(log.details['api_key'], '[REDACTED]')
+        self.assertEqual(log.details['note'], 'ok')
+
+        # Failed + successful login emit audit logs
+        self.client.post(reverse('token_obtain_pair'), {'username': 'comp_owner', 'password': 'wrong'}, format='json')
+        self.assertTrue(AuditLog.objects.filter(action='failed_login').exists())
+
+        ok_login = self.client.post(
+            reverse('token_obtain_pair'),
+            {'username': 'comp_owner', 'password': 'OwnerPassword!123'},
+            format='json',
+        )
+        self.assertEqual(ok_login.status_code, 200)
+        self.assertTrue(AuditLog.objects.filter(action='login', actor=self.owner).exists())
+
+        # Admin lock & tenant delete emit audit logs
+        self.client.force_authenticate(user=self.admin)
+        self.assertEqual(
+            self.client.post(reverse('admin_toggle_review_lock', kwargs={'shop_id': self.shop.id})).status_code,
+            200,
+        )
+        self.assertTrue(AuditLog.objects.filter(action='admin_lock', tenant_slot='pt-901').exists())
+
+        self.assertEqual(
+            self.client.delete(reverse('admin_delete_shop', kwargs={'shop_id': self.shop.id})).status_code,
+            200,
+        )
+        self.assertTrue(AuditLog.objects.filter(action='tenant_delete', tenant_slot='pt-901').exists())
+
+        # Filter admin audit logs by action
+        filtered = self.client.get(reverse('admin_audit_logs'), {'action': 'admin_lock'})
+        self.assertEqual(filtered.status_code, 200)
+        rows = filtered.data['results'] if isinstance(filtered.data, dict) else filtered.data
+        self.assertGreaterEqual(len(rows), 1)
+        self.assertEqual(rows[0]['action'], 'admin_lock')
+
+
+class Phase3RetentionAccuracyAndReceiptTests(TestCase):
+    def setUp(self):
+        from decimal import Decimal
+        from .models import (
+            AdminRoleAssignment,
+            CardSlot,
+            GrievanceRequest,
+            PaymentTransaction,
+            ProductPlan,
+            QRScanEvent,
+            SalesOrder,
+            Shop,
+            TapEvent,
+            UserProfile,
+        )
+
+        cache.clear()
+        self.Decimal = Decimal
+        self.GrievanceRequest = GrievanceRequest
+        self.QRScanEvent = QRScanEvent
+        self.TapEvent = TapEvent
+        self.SalesOrder = SalesOrder
+        self.client = APIClient()
+
+        self.owner = User.objects.create_user(
+            username='p3_owner',
+            email='p3_owner@example.com',
+            password='OwnerPassword!123',
+        )
+        UserProfile.objects.create(user=self.owner, role='owner', approval_status='approved')
+
+        self.other_owner = User.objects.create_user(
+            username='p3_other',
+            email='p3_other@example.com',
+            password='OtherPassword!123',
+        )
+        UserProfile.objects.create(user=self.other_owner, role='owner', approval_status='approved')
+
+        self.finance_admin = User.objects.create_user(
+            username='p3_finance',
+            email='p3_finance@example.com',
+            password='FinPassword!123',
+            is_staff=True,
+        )
+        AdminRoleAssignment.objects.create(
+            user=self.finance_admin,
+            role=AdminRoleAssignment.Role.FINANCE_ADMIN,
+            is_active=True,
+            can_view_finance=True,
+        )
+
+        self.slot = CardSlot.objects.create(code='pt-903', is_assigned=True, is_claimed=True)
+        self.shop = Shop.objects.create(
+            name='Receipt Cafe',
+            owner=self.owner,
+            card_slot=self.slot,
+            city='Pune',
+            status='active',
+        )
+        self.plan = ProductPlan.objects.create(code='STARTER', name='Starter Plan', price_inr=Decimal('2000.00'))
+        self.order = SalesOrder.objects.create(
+            shop=self.shop,
+            plan=self.plan,
+            slot_code='pt-903',
+            gross_amount=Decimal('2000.00'),
+            paid_amount=Decimal('2000.00'),
+            payment_status=SalesOrder.PaymentStatus.PAID,
+        )
+        PaymentTransaction.objects.create(
+            order=self.order,
+            amount=Decimal('2000.00'),
+            method='UPI',
+            reference_no='UTR-P3-001',
+        )
+
+    def test_purge_expired_data_preserves_1yr_logs_and_billing_and_deactivates_erasure(self):
+        from datetime import timedelta
+        from django.core.management import call_command
+        from django.utils import timezone
+        from .models import ConsentRecord
+
+        now = timezone.now()
+        old_dt = now - timedelta(days=400)
+
+        # Open erasure request for self.owner
+        erasure_req = self.GrievanceRequest.objects.create(
+            ticket_id='PST-ERASURE1',
+            request_type='erasure',
+            name='P3 Owner',
+            email='p3_owner@example.com',
+            description='Please deactivate and erase my account.',
+            status='open',
+        )
+        # Old resolved grievance (should be anonymized)
+        resolved_old = self.GrievanceRequest.objects.create(
+            ticket_id='PST-OLD00001',
+            request_type='grievance',
+            name='Old Person',
+            email='old@example.com',
+            phone='9876500000',
+            description='Old complaint details.',
+            status='resolved',
+        )
+        self.GrievanceRequest.objects.filter(pk=resolved_old.pk).update(updated_at=old_dt)
+
+        # Recent vs expired audit logs
+        recent_audit = AuditLog.objects.create(actor=self.owner, action='login', target_type='user', target_id=str(self.owner.id))
+        old_audit = AuditLog.objects.create(actor=self.owner, action='login', target_type='user', target_id=str(self.owner.id))
+        AuditLog.objects.filter(pk=old_audit.pk).update(created_at=old_dt)
+
+        # Recent vs expired QRScanEvent & TapEvent
+        recent_qr = self.QRScanEvent.objects.create(slot_code='pt-903', shop=self.shop, qr_kind='hub')
+        old_qr = self.QRScanEvent.objects.create(slot_code='pt-903', shop=self.shop, qr_kind='hub')
+        self.QRScanEvent.objects.filter(pk=old_qr.pk).update(scanned_at=old_dt)
+
+        recent_tap = self.TapEvent.objects.create(shop=self.shop, event_type='view')
+        old_tap = self.TapEvent.objects.create(shop=self.shop, event_type='view')
+        self.TapEvent.objects.filter(pk=old_tap.pk).update(created_at=old_dt)
+
+        # Dry run must not mutate anything
+        call_command('purge_expired_data', '--dry-run')
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.is_active)
+        self.assertTrue(AuditLog.objects.filter(pk=old_audit.pk).exists())
+
+        # Real run enforces soft-deactivation + 1-year retention + billing preservation
+        call_command('purge_expired_data')
+        self.owner.refresh_from_db()
+        erasure_req.refresh_from_db()
+        resolved_old.refresh_from_db()
+
+        self.assertFalse(self.owner.is_active)
+        self.assertEqual(erasure_req.status, 'acknowledged')
+        self.assertTrue(ConsentRecord.objects.filter(user=self.owner, accepted=False, consent_type='marketing').exists())
+
+        self.assertFalse(AuditLog.objects.filter(pk=old_audit.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(pk=recent_audit.pk).exists())
+        self.assertFalse(self.QRScanEvent.objects.filter(pk=old_qr.pk).exists())
+        self.assertTrue(self.QRScanEvent.objects.filter(pk=recent_qr.pk).exists())
+        self.assertFalse(self.TapEvent.objects.filter(pk=old_tap.pk).exists())
+        self.assertTrue(self.TapEvent.objects.filter(pk=recent_tap.pk).exists())
+
+        self.assertEqual(resolved_old.name, '[ANONYMIZED]')
+        self.assertEqual(resolved_old.email, '')
+        self.assertEqual(resolved_old.ticket_id, 'PST-OLD00001')
+
+        # Billing order must remain untouched
+        self.assertTrue(self.SalesOrder.objects.filter(pk=self.order.pk).exists())
+
+    def test_owner_profile_accuracy_validation(self):
+        self.client.force_authenticate(user=self.owner)
+        bad_email = self.client.patch(reverse('owner_shop'), {'account_email': 'not-an-email'}, format='json')
+        self.assertEqual(bad_email.status_code, 400)
+
+        bad_phone = self.client.patch(reverse('owner_shop'), {'phone': '123'}, format='json')
+        self.assertEqual(bad_phone.status_code, 400)
+
+        good = self.client.patch(
+            reverse('owner_shop'),
+            {'account_email': 'valid_owner@example.com', 'phone': '+91 9876543210'},
+            format='json',
+        )
+        self.assertEqual(good.status_code, 200)
+
+    def test_order_receipt_rbac_and_optional_gstin(self):
+        url = reverse('order_receipt', kwargs={'order_id': self.order.id})
+
+        # Unauthenticated & cross-tenant denied
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.client.force_authenticate(user=self.other_owner)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        # Owner allowed; GSTIN omitted when unset
+        self.client.force_authenticate(user=self.owner)
+        with self.settings(PARMS_GSTIN=''):
+            res = self.client.get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data['invoice_id'].startswith('INV-PST-'))
+        self.assertEqual(res.data['currency'], 'INR')
+        self.assertEqual(res.data['payment_status'], 'PAID')
+        self.assertNotIn('gstin', res.data['issuer'])
+        self.assertEqual(len(res.data['payments']), 1)
+
+        # Finance admin allowed; GSTIN included when configured
+        self.client.force_authenticate(user=self.finance_admin)
+        with self.settings(PARMS_GSTIN='27AAACP1234A1Z5'):
+            res2 = self.client.get(url)
+        self.assertEqual(res2.status_code, 200)
+        self.assertEqual(res2.data['issuer']['gstin'], '27AAACP1234A1Z5')

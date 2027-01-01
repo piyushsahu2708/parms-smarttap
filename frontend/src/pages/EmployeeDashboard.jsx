@@ -504,6 +504,9 @@ export default function EmployeeDashboard() {
               ? 'Link Shop to Existing Owner & Bind Slot'
               : 'Activate Shop & Bind Slot'}
           </button>
+          <p className="text-[11px] leading-relaxed text-[#9CA3AF]">
+            Merchant details are used only to activate their SmartTap hub, dual QRs, and account recovery.
+          </p>
         </form>
 
         <form onSubmit={handleSlotRequest} autoComplete="off" className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2">

@@ -113,7 +113,8 @@ export default function ReviewHelper() {
   const [selectedTemplateId, setSelectedTemplateId] = useState("friendly");
   const [reviewText, setReviewText] = useState(DEFAULT_TEMPLATES[0].text);
   const [phone, setPhone] = useState("");
-  const [optIn, setOptIn] = useState(true);
+  const [optIn, setOptIn] = useState(false);
+  const [showOptionalFeedback, setShowOptionalFeedback] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const [bannerBroken, setBannerBroken] = useState(false);
@@ -581,17 +582,17 @@ export default function ReviewHelper() {
                     className="border-0 bg-transparent text-xs text-white placeholder:text-slate-500 focus-visible:ring-0"
                   />
                 </div>
-                {phone.trim() && (
-                  <label className="flex items-center gap-2 text-xs text-[#B9CCC0]">
-                    <input
-                      type="checkbox"
-                      checked={optIn}
-                      onChange={(e) => setOptIn(e.target.checked)}
-                      className="rounded border-slate-400 accent-[#E5C158]"
-                    />
-                    Okay to send occasional offers or visit reminders
-                  </label>
-                )}
+                <label className="flex items-start gap-2 text-xs text-[#B9CCC0]">
+                  <input
+                    type="checkbox"
+                    checked={optIn}
+                    onChange={(e) => setOptIn(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 accent-[#34D399]"
+                  />
+                  <span>
+                    I agree to receive updates on WhatsApp from {shop?.name || "this business"}.
+                  </span>
+                </label>
               </div>
 
               <ProgressButton
@@ -620,10 +621,20 @@ export default function ReviewHelper() {
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShowOptionalFeedback((prev) => !prev)}
+                className="mx-auto block text-xs text-[#9CA3AF] underline underline-offset-4 hover:text-[#34D399] transition"
+              >
+                {showOptionalFeedback
+                  ? "Hide private feedback form"
+                  : "Prefer to send private feedback instead?"}
+              </button>
             </div>
           )}
 
-          {isLowRating && (
+          {(isLowRating || showOptionalFeedback) && (
             <form onSubmit={handlePrivateFeedbackSubmit} className="space-y-3 pt-1">
               {feedbackSubmitted ? (
                 <div className="rounded-2xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] p-4 text-xs text-emerald-200">
@@ -677,6 +688,17 @@ export default function ReviewHelper() {
                       className="border-0 bg-transparent text-xs text-white placeholder:text-slate-500 focus-visible:ring-0"
                     />
                   </div>
+                  <label className="flex items-start gap-2 text-xs text-[#B9CCC0]">
+                    <input
+                      type="checkbox"
+                      checked={optIn}
+                      onChange={(e) => setOptIn(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 accent-[#34D399]"
+                    />
+                    <span>
+                      I agree to receive updates on WhatsApp from {shop?.name || "this business"}.
+                    </span>
+                  </label>
                   <ProgressButton
                     type="submit"
                     state={submitting ? "loading" : feedbackSubmitted ? "success" : "idle"}
@@ -685,17 +707,43 @@ export default function ReviewHelper() {
                     idleContent="Send Private Feedback"
                     className="h-11 w-full rounded-2xl bg-gradient-to-r from-[#E2BE58] to-[#C89B2B] text-xs font-extrabold text-[#0B1115]"
                   />
+                  {shop?.google_review_url && isLowRating && (
+                    <a
+                      href={shop.google_review_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => postEvent("google_click")}
+                      className="flex items-center justify-center gap-1 pt-1 text-xs font-medium text-[#34D399] underline underline-offset-4 hover:text-emerald-200 transition"
+                    >
+                      Or leave a public review directly on Google
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
                 </>
               )}
             </form>
           )}
         </section>
 
-        {!shop?.white_label_footer && (
-          <footer className="border-t border-[#D4A72C]/25 pt-3 text-center text-xs text-[#9BB0A3]">
-            Powered by <span className="font-semibold text-[#E5C158]">Parms SmartTap</span>
-          </footer>
-        )}
+        <footer className="border-t border-[#D4A72C]/25 pt-3 text-center text-xs text-[#9BB0A3] space-y-1.5">
+          {!shop?.white_label_footer && (
+            <div>
+              Powered by <span className="font-semibold text-[#E5C158]">Parms SmartTap</span>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[#9CA3AF]">
+            <Link to="/privacy" className="hover:text-[#34D399] transition">Privacy</Link>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <Link to="/terms" className="hover:text-[#34D399] transition">Terms</Link>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <Link
+              to={`/grievance?type=content_report&slot=${encodeURIComponent(slug)}`}
+              className="hover:text-[#E5C76B] transition"
+            >
+              Report Content
+            </Link>
+          </div>
+        </footer>
       </div>
     </div>
   );

@@ -50,7 +50,9 @@ from .models import (
     AdminRoleAssignment,
     AuditLog,
     ChangeRequest,
+    ConsentRecord,
     Expense,
+    GrievanceRequest,
     InventoryItem,
     OrderLineItem,
     PaymentTransaction,
@@ -62,6 +64,7 @@ from .models import (
     SalesmanPayout,
     Shop,
     SlotBatchCost,
+    UserNominee,
     UserProfile,
 )
 
@@ -361,12 +364,15 @@ class AuditLogSerializer(serializers.ModelSerializer):
             'id',
             'actor',
             'actor_username',
+            'tenant_slot',
             'action',
             'target_type',
             'target_id',
             'details',
+            'ip_address',
             'created_at',
         ]
+        read_only_fields = fields
 
 
 class ProductPlanSerializer(serializers.ModelSerializer):
@@ -732,3 +738,86 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
             'approval_status': approval_status,
             'username': user.username,
         }
+
+
+class ConsentRecordSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConsentRecord
+        fields = [
+            'id',
+            'tenant_slot',
+            'ground',
+            'consent_type',
+            'consent_version',
+            'accepted',
+            'accepted_at',
+        ]
+        read_only_fields = ['id', 'accepted_at']
+
+
+class ConsentRecordCreateSerializer(serializers.Serializer):
+    tenant_slot = serializers.CharField(max_length=40, required=False, allow_blank=True, default='')
+    ground = serializers.ChoiceField(
+        choices=ConsentRecord.Ground.choices,
+        default=ConsentRecord.Ground.CONSENT,
+    )
+    consent_type = serializers.ChoiceField(choices=ConsentRecord.ConsentType.choices)
+    consent_version = serializers.CharField(max_length=32, required=False, allow_blank=True, default='1.0')
+    accepted = serializers.BooleanField()
+
+
+class GrievanceRequestCreateSerializer(serializers.Serializer):
+    request_type = serializers.ChoiceField(choices=GrievanceRequest.RequestType.choices)
+    name = serializers.CharField(max_length=120)
+    email = serializers.EmailField(required=False, allow_blank=True, default='')
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True, default='')
+    tenant_slot = serializers.CharField(max_length=40, required=False, allow_blank=True, default='')
+    description = serializers.CharField(max_length=4000, min_length=10)
+
+    def validate(self, attrs):
+        if not (attrs.get('email') or '').strip() and not (attrs.get('phone') or '').strip():
+            raise serializers.ValidationError({'detail': 'Please provide an email address or phone number.'})
+        return attrs
+
+
+class GrievanceRequestSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = GrievanceRequest
+        fields = [
+            'id',
+            'ticket_id',
+            'request_type',
+            'name',
+            'email',
+            'phone',
+            'tenant_slot',
+            'description',
+            'status',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = fields
+
+
+class GrievanceRequestUpdateSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=GrievanceRequest.Status.choices)
+
+
+class UserNomineeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = UserNominee
+        fields = ['nominee_name', 'nominee_email', 'nominee_phone', 'updated_at']
+        read_only_fields = ['updated_at']
+
+    def validate(self, attrs):
+        name = (attrs.get('nominee_name') or '').strip()
+        email = (attrs.get('nominee_email') or '').strip()
+        phone = (attrs.get('nominee_phone') or '').strip()
+        if not name:
+            raise serializers.ValidationError({'nominee_name': 'Nominee name is required.'})
+        if not email and not phone:
+            raise serializers.ValidationError({'detail': 'Provide nominee email or phone number.'})
+        attrs['nominee_name'] = name
+        attrs['nominee_email'] = email
+        attrs['nominee_phone'] = phone
+        return attrs

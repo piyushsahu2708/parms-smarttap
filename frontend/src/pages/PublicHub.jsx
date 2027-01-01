@@ -238,7 +238,7 @@ export default function PublicHub() {
   const [checkoutState, setCheckoutState] = useState({ loading: false, info: '', error: '' });
   const [linkNotice, setLinkNotice] = useState('');
 
-  const [optIn, setOptIn] = useState(true);
+  const [optIn, setOptIn] = useState(false);
   const [mobile, setMobile] = useState('');
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadStatus, setLeadStatus] = useState('');
@@ -1239,9 +1239,9 @@ export default function PublicHub() {
                   type="checkbox"
                   checked={optIn}
                   onChange={(e) => setOptIn(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[#D4A72C]"
+                  className="mt-0.5 h-4 w-4 accent-[#34D399]"
                 />
-                <span>Notify me of weekly offers, updates &amp; direct support via WhatsApp/SMS</span>
+                <span>I agree to receive updates on WhatsApp from {shopName}.</span>
               </label>
 
               <div className="flex gap-2">
@@ -1273,16 +1273,32 @@ export default function PublicHub() {
             </form>
           </main>
 
-          {showBranding && (
-            <footer className="border-t border-[#C9A23F]/35 pt-3 text-center text-xs text-[#C7D6CC]">
-              <div className="font-semibold text-[#EBD07D]">
-                Powered by Parms Group Company — smarttap.parmsgroup.in
+          <footer className="border-t border-[#C9A23F]/25 pt-3 text-center text-xs text-[#C7D6CC] space-y-2">
+            {showBranding && (
+              <div>
+                <div className="font-semibold text-[#EBD07D]">
+                  Powered by Parms Group Company — smarttap.parmsgroup.in
+                </div>
+                <div className="text-[#9BB0A3]">
+                  Parms SmartTap · Tap. Connect. Grow.
+                </div>
               </div>
-              <div className="text-[#9BB0A3]">
-                Parms SmartTap · Tap. Connect. Grow.
-              </div>
-            </footer>
-          )}
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[#9CA3AF]">
+              <Link to="/privacy" className="hover:text-[#34D399] transition">Privacy</Link>
+              <span aria-hidden="true" className="text-white/20">·</span>
+              <Link to="/terms" className="hover:text-[#34D399] transition">Terms</Link>
+              <span aria-hidden="true" className="text-white/20">·</span>
+              <Link to="/grievance" className="hover:text-[#34D399] transition">Grievance</Link>
+              <span aria-hidden="true" className="text-white/20">·</span>
+              <Link
+                to={`/grievance?type=content_report&slot=${encodeURIComponent(slug)}`}
+                className="text-[#E5C76B]/90 hover:text-[#E5C76B] underline underline-offset-2 transition"
+              >
+                Report Content
+              </Link>
+            </div>
+          </footer>
         </div>
       </div>
       </StackRecedeShell>

@@ -155,6 +155,19 @@ export default function OwnerDashboard() {
   const [reviewReqReason, setReviewReqReason] = useState('');
   const [submittingReq, setSubmittingReq] = useState(false);
 
+  // Data Rights & Nominee UI draft state (persisted locally until Phase 2 API sync)
+  const [nominee, setNominee] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('parms_owner_nominee_draft') || 'null');
+      return saved && typeof saved === 'object'
+        ? { name: saved.name || '', contact: saved.contact || '', relation: saved.relation || '' }
+        : { name: '', contact: '', relation: '' };
+    } catch {
+      return { name: '', contact: '', relation: '' };
+    }
+  });
+  const [nomineeSavedMsg, setNomineeSavedMsg] = useState('');
+
   const [form, setForm] = useState({
     name: '',
     username: '',
@@ -1850,6 +1863,101 @@ export default function OwnerDashboard() {
               >
                 <LogOut className="h-4 w-4" /> Sign Out
               </button>
+            </form>
+
+            {/* Data Rights & Nominee Card (Section 14, Rule 14(4)) */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!nominee.name.trim() || !nominee.contact.trim()) {
+                  toast.error('Please enter both nominee name and contact details.');
+                  return;
+                }
+                try {
+                  localStorage.setItem(
+                    'parms_owner_nominee_draft',
+                    JSON.stringify({
+                      name: nominee.name.trim(),
+                      contact: nominee.contact.trim(),
+                      relation: nominee.relation.trim(),
+                      updated_at: new Date().toISOString(),
+                    })
+                  );
+                } catch {
+                  // ignore storage errors
+                }
+                setNomineeSavedMsg('Nominee saved locally. Account sync arrives in Phase 2.');
+                toast.success('Nominee details saved locally.');
+                window.setTimeout(() => setNomineeSavedMsg(''), 3500);
+              }}
+              className="rounded-2xl border border-[#D4AF37]/22 bg-[#10171C]/82 p-4 space-y-3"
+            >
+              <div className="space-y-1">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-[#F4F7F6]">
+                  <ShieldCheck className="h-4 w-4 text-[#34D399]" />
+                  <span>Data Rights &amp; Nominee</span>
+                </h2>
+                <p className="text-xs leading-relaxed text-[#9CA3AF]">
+                  Designate a nominee who can exercise your account data rights in case of death or
+                  incapacity (Section 14, Rule 14(4)).
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs text-[#9CA3AF]">Nominee Full Name</span>
+                  <input
+                    type="text"
+                    value={nominee.name}
+                    onChange={(e) => setNominee((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder="e.g. Priya Sharma"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#0B1115] px-3 py-2 text-sm text-[#F4F7F6] placeholder:text-[#9CA3AF]/60 focus:border-[#D4AF37]/60 focus:outline-none"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs text-[#9CA3AF]">Nominee Email or Phone</span>
+                  <input
+                    type="text"
+                    value={nominee.contact}
+                    onChange={(e) => setNominee((prev) => ({ ...prev, contact: e.target.value }))}
+                    placeholder="nominee@example.com or +91..."
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#0B1115] px-3 py-2 text-sm text-[#F4F7F6] placeholder:text-[#9CA3AF]/60 focus:border-[#D4AF37]/60 focus:outline-none"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs text-[#9CA3AF]">Relationship (optional)</span>
+                  <input
+                    type="text"
+                    value={nominee.relation}
+                    onChange={(e) => setNominee((prev) => ({ ...prev, relation: e.target.value }))}
+                    placeholder="e.g. Spouse, Partner, Co-founder"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#0B1115] px-3 py-2 text-sm text-[#F4F7F6] placeholder:text-[#9CA3AF]/60 focus:border-[#D4AF37]/60 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              {nomineeSavedMsg && (
+                <p className="rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-3 py-2 text-xs text-[#34D399]">
+                  {nomineeSavedMsg}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                className="w-full rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] py-2.5 text-xs font-semibold text-[#34D399] transition hover:bg-[#34D399]/[0.18]"
+              >
+                Save Nominee Draft
+              </button>
+
+              <p className="text-[11px] text-[#9CA3AF]">
+                Stored locally in this browser until Phase 2 backend sync is enabled.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-white/[0.08] pt-3 text-xs text-[#9CA3AF]">
+                <Link to="/privacy" className="hover:text-[#34D399] transition">Privacy Policy</Link>
+                <Link to="/terms" className="hover:text-[#34D399] transition">Terms of Service</Link>
+                <Link to="/grievance" className="hover:text-[#34D399] transition">Grievance Officer</Link>
+              </div>
             </form>
           </div>
         )}

@@ -23,6 +23,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.core.mail import EmailMultiAlternatives, send_mail
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Count, DecimalField, F, Q, Sum, Value
@@ -45,8 +46,10 @@ from .models import (
     AuditLog,
     CardSlot,
     ChangeRequest,
+    ConsentRecord,
     CustomerContact,
     Expense,
+    GrievanceRequest,
     InventoryItem,
     PasswordResetOTP,
     PaymentTransaction,
@@ -62,15 +65,21 @@ from .models import (
     SlotBatch,
     SlotBatchCost,
     TapEvent,
+    UserNominee,
     UserProfile,
 )
 from .serializers import (
     AdminRoleAssignmentSerializer,
     AuditLogSerializer,
     ChangeRequestSerializer,
+    ConsentRecordCreateSerializer,
+    ConsentRecordSerializer,
     EmailOrUsernameTokenObtainPairSerializer,
     EmployeeRegisterSerializer,
     ExpenseSerializer,
+    GrievanceRequestCreateSerializer,
+    GrievanceRequestSerializer,
+    GrievanceRequestUpdateSerializer,
     InventoryItemSerializer,
     OwnerRegisterSerializer,
     ProductItemSerializer,
@@ -80,6 +89,7 @@ from .serializers import (
     SalesmanPayoutSerializer,
     ShopSerializer,
     SlotBatchCostSerializer,
+    UserNomineeSerializer,
     UserProfileSerializer,
     ensure_admin_role,
     get_or_build_profile,
@@ -89,7 +99,7 @@ from .pagination import (
     BoundedPageNumberPagination,
     QRScanCursorPagination,
 )
-from .logging_utils import record_security_event
+from .logging_utils import record_security_event, redact_data
 from .resilience import (
     email_breaker,
     enqueue_background_task,
@@ -463,6 +473,7 @@ class EmailOrUsernameLoginView(TokenObtainPairView):
 
         if not _cache_incr_limited(f'login_ip:{ip}', limit=10, window_seconds=900):
             record_security_event('login_rate_limited_ip', request=request, details={'identifier': identifier})
+            record_audit(None, 'failed_login', 'auth', '', {'identifier': identifier, 'reason': 'rate_limit_ip'}, request=request)
             return Response(
                 {'detail': 'Bahut zyada login attempts hue hain. 15 minute baad dubara koshish karein.'},
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -470,6 +481,7 @@ class EmailOrUsernameLoginView(TokenObtainPairView):
 
         if identifier and not _cache_incr_limited(f'login_user:{identifier}', limit=5, window_seconds=900):
             record_security_event('login_rate_limited_account', request=request, details={'identifier': identifier})
+            record_audit(None, 'failed_login', 'auth', '', {'identifier': identifier, 'reason': 'rate_limit_account'}, request=request)
             return Response(
                 {'detail': 'Is account par bahut zyada failed attempts hue hain. 15 minute baad try karein.'},
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -483,22 +495,52 @@ class EmailOrUsernameLoginView(TokenObtainPairView):
                 request=request,
                 details={'identifier': identifier, 'status_code': 400},
             )
+            record_audit(None, 'failed_login', 'auth', '', {'identifier': identifier, 'status_code': 400}, request=request)
             raise
-        if response.status_code == status.HTTP_200_OK and identifier:
-            try:
-                cache.delete(f'login_user:{identifier}')
-            except Exception:
-                pass
+        if response.status_code == status.HTTP_200_OK:
+            if identifier:
+                try:
+                    cache.delete(f'login_user:{identifier}')
+                except Exception:
+                    pass
+            authed_user = User.objects.filter(
+                Q(username__iexact=identifier) | Q(email__iexact=identifier)
+            ).first() if identifier else None
+            record_audit(
+                authed_user,
+                'login',
+                'user',
+                authed_user.id if authed_user else '',
+                {'identifier': identifier},
+                request=request,
+            )
         elif response.status_code >= 400:
             record_security_event(
                 'login_failed',
                 request=request,
                 details={'identifier': identifier, 'status_code': response.status_code},
             )
+            record_audit(
+                None,
+                'failed_login',
+                'auth',
+                '',
+                {'identifier': identifier, 'status_code': response.status_code},
+                request=request,
+            )
         return response
 
 
-def record_audit(actor, action, target_type, target_id='', details=None):
+def _safe_ip_or_none(raw_ip: str):
+    if not raw_ip:
+        return None
+    try:
+        return str(ipaddress.ip_address(str(raw_ip).strip()))
+    except ValueError:
+        return None
+
+
+def record_audit(actor, action, target_type, target_id='', details=None, *, request=None, tenant_slot=''):
     actor_role = ''
     if getattr(actor, 'is_authenticated', False):
         role_obj = _get_active_role_obj(actor)
@@ -509,16 +551,20 @@ def record_audit(actor, action, target_type, target_id='', details=None):
             actor_role = fallback.role if fallback else ('SUPER_ADMIN' if actor.is_superuser else 'ADMIN')
         else:
             actor_role = 'SUPER_ADMIN' if actor.is_superuser else 'ADMIN'
-    payload = dict(details or {})
+    payload = redact_data(dict(details or {}))
     if actor_role:
         payload.setdefault('actor_role', actor_role)
+    ip_addr = _safe_ip_or_none(_get_client_ip(request)) if request is not None else None
+    slot_val = (tenant_slot or payload.get('slot_code') or payload.get('card_code') or '')[:40]
     try:
         AuditLog.objects.create(
             actor=actor if getattr(actor, 'is_authenticated', False) else None,
+            tenant_slot=str(slot_val),
             action=action,
             target_type=target_type,
             target_id=str(target_id or ''),
             details=payload,
+            ip_address=ip_addr,
         )
     except Exception:
         logger.exception('AuditLog create failed')
@@ -1330,7 +1376,8 @@ def auth_reset_password(request):
             u.set_password(new_password)
             u.save(update_fields=['password'])
         PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(is_used=True, consumed_at=now)
-        record_audit(target_users[0], 'password_reset_completed', 'user', target_users[0].id, {'method': 'otp'})
+        record_audit(target_users[0], 'password_reset_completed', 'user', target_users[0].id, {'method': 'otp'}, request=request)
+        record_audit(target_users[0], 'password_reset', 'user', target_users[0].id, {'method': 'otp'}, request=request)
 
     try:
         cache.delete(f'otp_verify_email:{email}')
@@ -1414,7 +1461,8 @@ def password_reset_confirm(request):
 
         user.set_password(new_password)
         user.save(update_fields=['password'])
-        record_audit(user, 'password_reset_completed', 'user', user.id, {'method': 'link'})
+        record_audit(user, 'password_reset_completed', 'user', user.id, {'method': 'link'}, request=request)
+        record_audit(user, 'password_reset', 'user', user.id, {'method': 'link'}, request=request)
 
     return Response({'detail': 'Password updated successfully.'}, status=status.HTTP_200_OK)
 
@@ -1948,10 +1996,26 @@ def owner_shop_view(request):
 
     if 'account_email' in request.data:
         new_email = _normalize_email(request.data.get('account_email'))
+        if new_email:
+            try:
+                validate_email(new_email)
+            except DjangoValidationError:
+                return Response({'detail': 'Please enter a valid email address.'}, status=status.HTTP_400_BAD_REQUEST)
         if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=request.user.pk).exists():
             return Response({'detail': 'This email is already linked to another account.'}, status=status.HTTP_400_BAD_REQUEST)
         request.user.email = new_email
         request.user.save(update_fields=['email'])
+
+    for phone_field in ('phone', 'whatsapp_number'):
+        if phone_field in request.data:
+            raw_phone = str(request.data.get(phone_field) or '').strip()
+            if raw_phone:
+                digits = ''.join(ch for ch in raw_phone if ch.isdigit())
+                if len(digits) < 7 or len(digits) > 15:
+                    return Response(
+                        {'detail': f'Please enter a valid {phone_field.replace("_", " ")} (7–15 digits).'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
     shop_fields = _shop_field_names()
     payload = {}
@@ -2276,6 +2340,9 @@ def owner_followup_mark_sent(request, contact_id):
     contact.last_followup_at = timezone.now()
     contact.save(update_fields=['followup_status', 'last_followup_at'])
     return Response({'id': contact.id, 'followup_status': 'sent'})
+
+
+
 
 
 @api_view(['GET', 'POST'])
@@ -3086,7 +3153,8 @@ def admin_toggle_review_lock(request, shop_id):
     shop.review_url_locked = not shop.review_url_locked
     shop.save(update_fields=['review_url_locked'])
     _invalidate_shop_caches(shop=shop)
-    record_audit(request.user, 'review_lock_toggled', 'shop', shop.id, {'locked': shop.review_url_locked})
+    slot_code = shop.card_slot.code if shop.card_slot else ''
+    record_audit(request.user, 'admin_lock', 'shop', shop.id, {'field': 'review_url_locked', 'locked': shop.review_url_locked}, request=request, tenant_slot=slot_code)
     return Response(_serialize_shop_with_user(shop))
 
 
@@ -3097,7 +3165,8 @@ def admin_toggle_shop_active(request, shop_id):
     shop.status = 'suspended' if shop.status == 'active' else 'active'
     shop.save(update_fields=['status'])
     _invalidate_shop_caches(shop=shop)
-    record_audit(request.user, 'shop_status_toggled', 'shop', shop.id, {'status': shop.status})
+    slot_code = shop.card_slot.code if shop.card_slot else ''
+    record_audit(request.user, 'admin_lock', 'shop', shop.id, {'field': 'status', 'status': shop.status}, request=request, tenant_slot=slot_code)
     return Response(_serialize_shop_with_user(shop))
 
 
@@ -3121,7 +3190,7 @@ def admin_delete_shop(request, shop_id):
                 owner.delete()
         if slot:
             _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
-        record_audit(request.user, 'shop_deleted', 'shop', shop_id, {'name': shop_name, 'slot_code': slot_code, 'slot_reset': True})
+        record_audit(request.user, 'tenant_delete', 'shop', shop_id, {'name': shop_name, 'slot_code': slot_code, 'slot_reset': True}, request=request, tenant_slot=slot_code)
     _invalidate_shop_caches(slot_code=slot_code)
     return Response({'detail': f'Shop "{shop_name}" deleted and slot {slot_code} reset to Unclaimed Stand.'}, status=status.HTTP_200_OK)
 
@@ -3231,7 +3300,7 @@ def admin_roles_view(request):
                 'assigned_by': request.user,
             },
         )
-        record_audit(request.user, 'admin_role_assigned', 'admin_role', assignment.id, {'target_user': target_user.username, 'before': before_state, 'after': {'role': assignment.role, 'role_version': next_version}})
+        record_audit(request.user, 'role_change', 'admin_role', assignment.id, {'action': 'assigned', 'target_user': target_user.username, 'before': before_state, 'after': {'role': assignment.role, 'role_version': next_version}}, request=request)
         record_security_event('admin_role_assigned', request=request, user=request.user, details={'target_user': target_user.username, 'role': assignment.role})
     return Response(AdminRoleAssignmentSerializer(assignment).data, status=status.HTTP_201_CREATED)
 
@@ -3248,7 +3317,7 @@ def admin_role_detail_view(request, assignment_id):
                 return Response({'detail': 'Cannot revoke your own owner role.'}, status=status.HTTP_400_BAD_REQUEST)
             target_username = assignment.user.username
             assignment.delete()
-            record_audit(request.user, 'admin_role_revoked', 'admin_role', assignment_id, {'target_user': target_username})
+            record_audit(request.user, 'role_change', 'admin_role', assignment_id, {'action': 'revoked', 'target_user': target_username}, request=request)
             record_security_event('admin_role_revoked', request=request, user=request.user, details={'target_user': target_username})
             return Response({'detail': 'Role revoked.'}, status=status.HTTP_200_OK)
         data = request.data
@@ -3280,10 +3349,11 @@ def admin_role_detail_view(request, assignment_id):
         assignment.save()
         record_audit(
             request.user,
-            'admin_role_updated',
+            'role_change',
             'admin_role',
             assignment.id,
-            {'role': assignment.role, 'is_active': assignment.is_active, 'role_version': assignment.role_version},
+            {'action': 'updated', 'role': assignment.role, 'is_active': assignment.is_active, 'role_version': assignment.role_version},
+            request=request,
         )
         record_security_event(
             'admin_role_updated',
@@ -3344,6 +3414,12 @@ def admin_request_review(request, req_id, decision):
 @permission_classes([IsActiveAdmin])
 def admin_audit_logs(request):
     logs = AuditLog.objects.select_related('actor').order_by('-created_at', '-id')
+    action_filter = (request.query_params.get('action') or '').strip()
+    slot_filter = (request.query_params.get('tenant_slot') or '').strip()
+    if action_filter:
+        logs = logs.filter(action=action_filter)
+    if slot_filter:
+        logs = logs.filter(tenant_slot__iexact=slot_filter)
     return _paginate_queryset(request, logs, AuditLogSerializer, paginator_cls=AuditLogCursorPagination)
 
 
@@ -3897,7 +3973,7 @@ def admin_export_csv_view(request, export_type):
                 scanned_iso = ev.scanned_at.isoformat() if ev.scanned_at else ''
                 yield writer.writerow([_safe_csv_cell(x) for x in (ev.id, ev.slot_code, ev.shop.name if ev.shop else '', ev.qr_kind, ev.is_bot, ev.is_unique_window, scanned_iso)])
 
-    record_audit(request.user, 'csv_exported', 'export', export_type, {'streaming': True, 'start': start_str, 'end': end_str})
+    record_audit(request.user, 'data_export', 'export', export_type, {'streaming': True, 'start': start_str, 'end': end_str}, request=request)
     resp = StreamingHttpResponse(_rows(), content_type='text/csv; charset=utf-8')
     resp['Content-Disposition'] = f'attachment; filename="parms-{export_type}.csv"'
     return resp
@@ -4133,3 +4209,313 @@ def automation_followup_mark_sent_view(request, contact_id):
     contact.last_followup_at = timezone.now()
     contact.save(update_fields=['followup_status', 'last_followup_at'])
     return Response({'id': contact.id, 'followup_status': 'sent'})
+
+
+# =====================================================================
+# PHASE 2 — Privacy Compliance, Nominee, Data Access & Grievance APIs
+# =====================================================================
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def compliance_consent_view(request):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'compliance_consent_ip:{ip}', limit=60, window_seconds=900):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    serializer = ConsentRecordCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    vd = serializer.validated_data
+
+    user = request.user if getattr(request.user, 'is_authenticated', False) else None
+    tenant_slot = (vd.get('tenant_slot') or '').strip().lower()
+    ua = (request.META.get('HTTP_USER_AGENT') or '')[:255]
+
+    record = ConsentRecord.objects.create(
+        user=user,
+        tenant_slot=tenant_slot,
+        ground=vd['ground'],
+        consent_type=vd['consent_type'],
+        consent_version=(vd.get('consent_version') or '1.0').strip(),
+        accepted=vd['accepted'],
+        accepted_at=timezone.now(),
+        source_ip=_safe_ip_or_none(ip),
+        user_agent=ua,
+    )
+
+    if not record.accepted:
+        record_audit(
+            user,
+            'consent_withdrawal',
+            'consent',
+            record.id,
+            {'consent_type': record.consent_type, 'ground': record.ground},
+            request=request,
+            tenant_slot=tenant_slot,
+        )
+
+    return Response(ConsentRecordSerializer(record).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def compliance_grievance_create_view(request):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'compliance_grievance_ip:{ip}', limit=10, window_seconds=3600):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    serializer = GrievanceRequestCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    vd = serializer.validated_data
+
+    ticket_id = f"PST-{secrets.token_hex(4).upper()}"
+    while GrievanceRequest.objects.filter(ticket_id=ticket_id).exists():
+        ticket_id = f"PST-{secrets.token_hex(4).upper()}"
+
+    grievance = GrievanceRequest.objects.create(
+        ticket_id=ticket_id,
+        request_type=vd['request_type'],
+        name=vd['name'].strip(),
+        email=(vd.get('email') or '').strip().lower(),
+        phone=(vd.get('phone') or '').strip(),
+        tenant_slot=(vd.get('tenant_slot') or '').strip().lower(),
+        description=vd['description'].strip(),
+        status=GrievanceRequest.Status.OPEN,
+    )
+
+    actor = request.user if getattr(request.user, 'is_authenticated', False) else None
+    record_audit(
+        actor,
+        'grievance_submitted',
+        'grievance',
+        grievance.id,
+        {'ticket_id': grievance.ticket_id, 'request_type': grievance.request_type},
+        request=request,
+        tenant_slot=grievance.tenant_slot,
+    )
+
+    return Response(
+        {
+            'ticket_id': grievance.ticket_id,
+            'request_type': grievance.request_type,
+            'status': grievance.status,
+            'created_at': grievance.created_at,
+            'sla': {
+                'acknowledgement_hours': 24,
+                'target_resolution_days': 15,
+                'statutory_max_days': 90,
+            },
+        },
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([IsAuthenticated])
+def compliance_nominee_view(request):
+    if request.method == 'GET':
+        nominee = UserNominee.objects.filter(user=request.user).first()
+        if not nominee:
+            return Response(
+                {'nominee_name': '', 'nominee_email': '', 'nominee_phone': '', 'updated_at': None},
+                status=status.HTTP_200_OK,
+            )
+        return Response(UserNomineeSerializer(nominee).data, status=status.HTTP_200_OK)
+
+    serializer = UserNomineeSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    vd = serializer.validated_data
+
+    nominee, _ = UserNominee.objects.update_or_create(
+        user=request.user,
+        defaults={
+            'nominee_name': vd['nominee_name'],
+            'nominee_email': vd['nominee_email'],
+            'nominee_phone': vd['nominee_phone'],
+        },
+    )
+    record_audit(
+        request.user,
+        'nominee_updated',
+        'user_nominee',
+        nominee.id,
+        {'nominee_set': True},
+        request=request,
+    )
+    return Response(UserNomineeSerializer(nominee).data, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def compliance_my_data_view(request):
+    """Section 11 Right to Access — returns user's stored profile, consents, nominee, and processor summary."""
+    user = request.user
+    profile = UserProfile.objects.filter(user=user).first()
+    shops = list(
+        Shop.objects.select_related('card_slot')
+        .filter(owner=user)
+        .values('id', 'name', 'city', 'business_category', 'status', 'plan_tier', 'card_slot__code', 'created_at')
+    )
+    consents = ConsentRecordSerializer(
+        ConsentRecord.objects.filter(user=user).order_by('-accepted_at')[:100],
+        many=True,
+    ).data
+    nominee_obj = UserNominee.objects.filter(user=user).first()
+    nominee_data = UserNomineeSerializer(nominee_obj).data if nominee_obj else None
+
+    grievance_filter = Q()
+    if user.email:
+        grievance_filter |= Q(email__iexact=user.email)
+    if profile and profile.phone:
+        grievance_filter |= Q(phone=profile.phone)
+    grievances = []
+    if grievance_filter:
+        grievances = list(
+            GrievanceRequest.objects.filter(grievance_filter)
+            .order_by('-created_at')[:50]
+            .values('ticket_id', 'request_type', 'status', 'tenant_slot', 'created_at', 'updated_at')
+        )
+
+    record_audit(
+        user,
+        'data_export',
+        'user',
+        user.id,
+        {'endpoint': 'compliance_my_data', 'consent_count': len(consents), 'shop_count': len(shops)},
+        request=request,
+    )
+
+    return Response(
+        {
+            'profile': {
+                'id': user.id,
+                'username': user.username,
+                'email': user.email,
+                'first_name': user.first_name,
+                'last_name': user.last_name,
+                'date_joined': user.date_joined,
+                'role': profile.role if profile else ('admin' if (user.is_staff or user.is_superuser) else 'owner'),
+                'approval_status': profile.approval_status if profile else 'approved',
+                'phone': profile.phone if profile else '',
+                'city': profile.city if profile else '',
+            },
+            'shops': shops,
+            'nominee': nominee_data,
+            'consent_records': consents,
+            'grievance_requests': grievances,
+            'data_categories_and_processors': {
+                'categories': [
+                    'Account identifiers (username, email, phone, city, role)',
+                    'Merchant hub & stand configuration (business name, links, slot code)',
+                    'Consent records & timestamps',
+                    'Order & payment references (no card/bank numbers stored)',
+                    'Security & audit logs (retained for 1-year baseline before erasure)',
+                ],
+                'processors': [
+                    {'name': 'Vercel', 'purpose': 'Frontend hosting and edge delivery'},
+                    {'name': 'Render', 'purpose': 'Backend API runtime and hosting'},
+                    {'name': 'PostgreSQL', 'purpose': 'Managed relational database storage'},
+                ],
+            },
+        },
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(['GET'])
+@permission_classes([IsActiveAdmin])
+def admin_grievance_list_view(request):
+    qs = GrievanceRequest.objects.all().order_by('-created_at', '-id')
+    status_filter = (request.query_params.get('status') or '').strip().lower()
+    type_filter = (request.query_params.get('request_type') or '').strip().lower()
+    if status_filter in GrievanceRequest.Status.values:
+        qs = qs.filter(status=status_filter)
+    if type_filter in GrievanceRequest.RequestType.values:
+        qs = qs.filter(request_type=type_filter)
+    return _paginate_queryset(request, qs, GrievanceRequestSerializer)
+
+
+@api_view(['GET', 'PATCH'])
+@permission_classes([IsActiveAdmin])
+def admin_grievance_detail_view(request, grievance_id):
+    grievance = get_object_or_404(GrievanceRequest, id=grievance_id)
+    if request.method == 'GET':
+        return Response(GrievanceRequestSerializer(grievance).data, status=status.HTTP_200_OK)
+
+    serializer = GrievanceRequestUpdateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    prev_status = grievance.status
+    grievance.status = serializer.validated_data['status']
+    grievance.save(update_fields=['status', 'updated_at'])
+
+    record_audit(
+        request.user,
+        'grievance_status_updated',
+        'grievance',
+        grievance.id,
+        {'ticket_id': grievance.ticket_id, 'from': prev_status, 'to': grievance.status},
+        request=request,
+        tenant_slot=grievance.tenant_slot,
+    )
+    return Response(GrievanceRequestSerializer(grievance).data, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def order_receipt_view(request, order_id):
+    """Digital receipt / invoice view with strict tenant ownership or finance-admin RBAC."""
+    order = get_object_or_404(
+        SalesOrder.objects.select_related('shop', 'shop__card_slot', 'plan').prefetch_related('transactions'),
+        id=order_id,
+    )
+    is_owner = order.shop and order.shop.owner_id == request.user.id
+    is_finance_admin = _is_active_admin(request.user) and _has_admin_perm(request.user, 'can_view_finance')
+    if not is_owner and not is_finance_admin:
+        return Response({'detail': 'You do not have permission to view this receipt.'}, status=status.HTTP_403_FORBIDDEN)
+
+    issued_dt = order.created_at or timezone.now()
+    invoice_id = f'INV-PST-{issued_dt.year}-{order.id:06d}'
+
+    issuer = {
+        'name': getattr(settings, 'PARMS_LEGAL_NAME', 'Parms Group Company'),
+        'location': getattr(settings, 'PARMS_BUSINESS_CITY', 'Pune, Maharashtra, India'),
+    }
+    gstin = (getattr(settings, 'PARMS_GSTIN', '') or '').strip()
+    if gstin:
+        issuer['gstin'] = gstin
+
+    payments = [
+        {
+            'id': p.id,
+            'amount_inr': str(p.amount),
+            'method': p.method,
+            'reference_no': p.reference_no or '',
+            'paid_at': p.paid_at.isoformat() if p.paid_at else '',
+        }
+        for p in order.transactions.all().order_by('paid_at', 'id')
+    ]
+
+    return Response(
+        {
+            'invoice_id': invoice_id,
+            'order_id': order.id,
+            'issued_at': issued_dt.isoformat(),
+            'issuer': issuer,
+            'customer': {
+                'shop_name': order.shop.name if order.shop else '',
+                'city': order.shop.city if order.shop else '',
+                'slot_code': order.slot_code or (order.shop.card_slot.code if order.shop and order.shop.card_slot else ''),
+            },
+            'description': f'{order.plan.name} — {order.order_type}',
+            'currency': 'INR',
+            'gross_amount_inr': str(order.gross_amount),
+            'discount_amount_inr': str(order.discount_amount),
+            'net_amount_inr': str(order.net_amount),
+            'paid_amount_inr': str(order.paid_amount),
+            'refunded_amount_inr': str(order.refunded_amount),
+            'balance_due_inr': str(order.balance_due),
+            'payment_status': order.payment_status,
+            'payments': payments,
+        },
+        status=status.HTTP_200_OK,
+    )

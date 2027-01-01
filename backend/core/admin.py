@@ -3,7 +3,9 @@ from .models import (
     AuditLog,
     CardSlot,
     ChangeRequest,
+    ConsentRecord,
     Expense,
+    GrievanceRequest,
     InventoryItem,
     PaymentTransaction,
     ProductPlan,
@@ -13,6 +15,7 @@ from .models import (
     Shop,
     SlotBatchCost,
     TapEvent,
+    UserNominee,
     UserProfile,
 )
 
@@ -70,8 +73,27 @@ class ChangeRequestAdmin(admin.ModelAdmin):
 
 @admin.register(AuditLog)
 class AuditLogAdmin(admin.ModelAdmin):
-    list_display = ('id', 'actor', 'action', 'target_type', 'target_id', 'created_at')
+    list_display = ('id', 'actor', 'tenant_slot', 'action', 'target_type', 'target_id', 'ip_address', 'created_at')
     list_filter = ('action', 'target_type')
+
+
+@admin.register(ConsentRecord)
+class ConsentRecordAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'tenant_slot', 'ground', 'consent_type', 'consent_version', 'accepted', 'accepted_at')
+    list_filter = ('ground', 'consent_type', 'accepted')
+
+
+@admin.register(GrievanceRequest)
+class GrievanceRequestAdmin(admin.ModelAdmin):
+    list_display = ('id', 'ticket_id', 'request_type', 'name', 'tenant_slot', 'status', 'created_at', 'updated_at')
+    list_filter = ('request_type', 'status')
+    search_fields = ('ticket_id', 'name', 'email', 'phone', 'tenant_slot')
+
+
+@admin.register(UserNominee)
+class UserNomineeAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'nominee_name', 'nominee_email', 'nominee_phone', 'updated_at')
+    search_fields = ('user__username', 'nominee_name', 'nominee_email')
 
 
 @admin.register(ProductPlan)

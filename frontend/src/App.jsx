@@ -12,6 +12,9 @@ const RegisterOwner = lazy(() => import('./pages/RegisterOwner'));
 const RegisterEmployee = lazy(() => import('./pages/RegisterEmployee'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const TermsOfService = lazy(() => import('./pages/TermsOfService'));
+const Grievance = lazy(() => import('./pages/Grievance'));
 const OwnerDashboard = lazy(() => import('./pages/OwnerDashboard'));
 const EmployeeDashboard = lazy(() => import('./pages/EmployeeDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
@@ -221,6 +224,9 @@ export default function App() {
             <Route path="/register/employee" element={<RegisterEmployee />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
+            <Route path="/privacy" element={<PrivacyPolicy />} />
+            <Route path="/terms" element={<TermsOfService />} />
+            <Route path="/grievance" element={<Grievance />} />
             <Route path="/app/*" element={<OwnerDashboard />} />
             <Route
               path="/employee/*"

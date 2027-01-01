@@ -363,3 +363,18 @@ PARMS_DEFAULT_UPI_ID = os.environ.get('PARMS_DEFAULT_UPI_ID', 'parmsgroup@upi').
 PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', '1800'))
 AUTOMATION_API_KEY = os.environ.get('AUTOMATION_API_KEY', '').strip()
 FEEDBACK_ALERT_WEBHOOK_URL = os.environ.get('FEEDBACK_ALERT_WEBHOOK_URL', '').strip()
+
+# Data Retention & Erasure Policy (DPDP Rule 8(3) & Rule 6(1)(e))
+# Enforces a hard minimum of 365 days (also exceeds CERT-In 180-day baseline).
+RETENTION_SECURITY_LOGS_DAYS = max(365, int(os.environ.get('RETENTION_SECURITY_LOGS_DAYS', '365')))
+RETENTION_PROCESSING_LOGS_DAYS = max(365, int(os.environ.get('RETENTION_PROCESSING_LOGS_DAYS', '365')))
+# Billing & tax records retained separately where financial laws require longer retention.
+RETENTION_BILLING_RECORDS_DAYS = max(
+    RETENTION_SECURITY_LOGS_DAYS,
+    int(os.environ.get('RETENTION_BILLING_RECORDS_DAYS', '2920')),
+)
+
+# Digital receipt / invoice identity (GSTIN shown only when configured)
+PARMS_LEGAL_NAME = os.environ.get('PARMS_LEGAL_NAME', 'Parms Group Company').strip()
+PARMS_BUSINESS_CITY = os.environ.get('PARMS_BUSINESS_CITY', 'Pune, Maharashtra, India').strip()
+PARMS_GSTIN = os.environ.get('PARMS_GSTIN', '').strip()

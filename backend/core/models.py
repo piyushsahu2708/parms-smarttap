@@ -406,14 +406,19 @@ class AuditLog(models.Model):
         null=True,
         blank=True,
     )
+    tenant_slot = models.CharField(max_length=40, blank=True, default='', db_index=True)
     action = models.CharField(max_length=64)
     target_type = models.CharField(max_length=40)
     target_id = models.CharField(max_length=64, blank=True, default='')
     details = models.JSONField(default=dict, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['action', '-created_at']),
+        ]
 
     def __str__(self):
         actor_name = self.actor.username if self.actor else 'system'
@@ -690,3 +695,95 @@ class SalesmanPayout(models.Model):
 
     def __str__(self):
         return f"Payout #{self.id} - {self.salesman.username} ({self.status})"
+
+
+class ConsentRecord(models.Model):
+    class Ground(models.TextChoices):
+        CONSENT = 'consent', 'Consent'
+        LEGITIMATE_USE = 'legitimate_use', 'Legitimate Use'
+
+    class ConsentType(models.TextChoices):
+        SIGNUP = 'signup', 'Signup'
+        MARKETING = 'marketing', 'Marketing'
+        WHATSAPP = 'whatsapp', 'WhatsApp'
+        HUB = 'hub', 'Hub'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='consent_records',
+        null=True,
+        blank=True,
+    )
+    tenant_slot = models.CharField(max_length=40, blank=True, default='', db_index=True)
+    ground = models.CharField(max_length=24, choices=Ground.choices, default=Ground.CONSENT)
+    consent_type = models.CharField(max_length=24, choices=ConsentType.choices, db_index=True)
+    consent_version = models.CharField(max_length=32, default='1.0')
+    accepted = models.BooleanField(default=False)
+    accepted_at = models.DateTimeField(default=timezone.now, db_index=True)
+    source_ip = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True, default='')
+
+    class Meta:
+        ordering = ['-accepted_at', '-id']
+        indexes = [
+            models.Index(fields=['tenant_slot', 'consent_type', '-accepted_at']),
+            models.Index(fields=['user', '-accepted_at']),
+        ]
+
+    def __str__(self):
+        who = self.user.username if self.user else (self.tenant_slot or 'anon')
+        return f"Consent({who}, {self.consent_type}, accepted={self.accepted})"
+
+
+class GrievanceRequest(models.Model):
+    class RequestType(models.TextChoices):
+        ACCESS = 'access', 'Access'
+        CORRECTION = 'correction', 'Correction'
+        ERASURE = 'erasure', 'Erasure'
+        GRIEVANCE = 'grievance', 'Grievance'
+        CONTENT_REPORT = 'content_report', 'Content Report'
+        NOMINEE = 'nominee', 'Nominee'
+
+    class Status(models.TextChoices):
+        OPEN = 'open', 'Open'
+        ACKNOWLEDGED = 'acknowledged', 'Acknowledged'
+        RESOLVED = 'resolved', 'Resolved'
+
+    ticket_id = models.CharField(max_length=24, unique=True, db_index=True)
+    request_type = models.CharField(max_length=24, choices=RequestType.choices, db_index=True)
+    name = models.CharField(max_length=120)
+    email = models.EmailField(blank=True, default='')
+    phone = models.CharField(max_length=32, blank=True, default='')
+    tenant_slot = models.CharField(max_length=40, blank=True, default='', db_index=True)
+    description = models.TextField(max_length=4000)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['status', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.ticket_id} ({self.request_type}, {self.status})"
+
+
+class UserNominee(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='nominee',
+    )
+    nominee_name = models.CharField(max_length=120)
+    nominee_email = models.EmailField(blank=True, default='')
+    nominee_phone = models.CharField(max_length=32, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f"Nominee({self.user.username} -> {self.nominee_name})"

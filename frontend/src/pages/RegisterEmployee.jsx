@@ -131,6 +131,14 @@ export default function RegisterEmployee() {
             <button disabled={loading} className="ui-btn-primary w-full">
               {loading ? 'Submitting...' : 'Request Employee Access'}
             </button>
+            <p className="text-center text-[11px] leading-relaxed text-[#9CA3AF]">
+              We use your details solely to verify and manage your staff account.{' '}
+              <Link to="/privacy" className="text-[#34D399] underline underline-offset-2">Privacy</Link>
+              {' · '}
+              <Link to="/terms" className="text-[#34D399] underline underline-offset-2">Terms</Link>
+              {' · '}
+              <Link to="/grievance" className="text-[#34D399] underline underline-offset-2">Grievance</Link>
+            </p>
             <p className="type-caption text-center text-slate-400">
               <Link to="/login" className="text-[#D4A72C] hover:text-[#e5ba40] underline underline-offset-4">
                 Back to Login

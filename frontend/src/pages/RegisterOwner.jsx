@@ -119,6 +119,14 @@ export default function RegisterOwner() {
           <button disabled={loading} className="ui-btn-primary w-full">
             {loading ? 'Creating...' : 'Create Owner Account'}
           </button>
+          <p className="text-center text-[11px] leading-relaxed text-[#9CA3AF]">
+            We use your details only to create your SmartTap account and manage your stand.{' '}
+            <Link to="/privacy" className="text-[#34D399] underline underline-offset-2">Privacy</Link>
+            {' · '}
+            <Link to="/terms" className="text-[#34D399] underline underline-offset-2">Terms</Link>
+            {' · '}
+            <Link to="/grievance" className="text-[#34D399] underline underline-offset-2">Grievance</Link>
+          </p>
           <p className="type-caption text-center text-slate-400">
             Already registered?{' '}
             <Link to="/login" className="text-[#D4A72C] hover:text-[#e5ba40] underline underline-offset-4">
