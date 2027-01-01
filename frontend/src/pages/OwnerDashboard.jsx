@@ -1952,6 +1952,7 @@ export default function OwnerDashboard() {
                 <Link to="/privacy" className="hover:text-[#34D399] transition">Privacy Policy</Link>
                 <Link to="/terms" className="hover:text-[#34D399] transition">Terms of Service</Link>
                 <Link to="/grievance" className="hover:text-[#34D399] transition">Grievance Officer</Link>
+                <Link to="/login?replay=1" className="text-[#E5C76B] hover:text-[#F5DE8C] transition">Replay Intro</Link>
               </div>
             </form>
           </div>

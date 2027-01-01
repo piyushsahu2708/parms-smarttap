@@ -239,6 +239,9 @@ export default function SmartTapSplashLogin({
   onSelectEmployeeSignup,
   passkeySupported = false,
   onPasskeyHint,
+  forceReplay = false,
+  onSplashComplete,
+  exiting = false,
 }) {
   const reduced = useReducedMotion();
 
@@ -247,6 +250,7 @@ export default function SmartTapSplashLogin({
     if (typeof window === 'undefined') return 6;
     try {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 6;
+      if (forceReplay) return 1;
       return sessionStorage.getItem(SPLASH_KEY) === '1' ? 6 : 1;
     } catch {
       return 6;
@@ -260,7 +264,14 @@ export default function SmartTapSplashLogin({
 
   const timersRef = useRef([]);
   const audioCtxRef = useRef(null);
+  const completedRef = useRef(false);
   const activePhase = reduced ? 6 : phase;
+
+  const notifyComplete = useCallback(() => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    onSplashComplete?.();
+  }, [onSplashComplete]);
 
   const stopAmbientAudio = useCallback(() => {
     if (audioCtxRef.current) {
@@ -360,12 +371,24 @@ export default function SmartTapSplashLogin({
       // ignore storage errors
     }
     setPhase(6);
-  }, [clearTimers, stopAmbientAudio]);
+    notifyComplete();
+  }, [clearTimers, stopAmbientAudio, notifyComplete]);
+
+  // If reduced motion or already seen on mount, signal completion immediately
+  useEffect(() => {
+    if (reduced || (!forceReplay && activePhase >= 6)) {
+      const id = window.setTimeout(() => notifyComplete(), 0);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reduced]);
 
   // Schedule exact 10.0s choreography matching the 6 timed phases
   useEffect(() => {
     if (reduced || activePhase >= 6) return undefined;
     clearTimers();
+    completedRef.current = false;
 
     const t2 = window.setTimeout(() => setPhase(2), 1200);
     const t3 = window.setTimeout(() => setPhase(3), 2400);
@@ -379,6 +402,7 @@ export default function SmartTapSplashLogin({
       } catch {
         // ignore storage errors
       }
+      notifyComplete();
     }, 8500);
 
     timersRef.current = [t2, t3, t4, t5, t6];
@@ -434,7 +458,13 @@ export default function SmartTapSplashLogin({
         };
 
   return (
-    <div
+    <motion.div
+      animate={
+        exiting && !reduced
+          ? { opacity: 0, scale: 0.985 }
+          : { opacity: 1, scale: 1 }
+      }
+      transition={{ duration: reduced ? 0.01 : 0.34, ease: EASE_LUXURY }}
       style={{
         paddingTop: 'max(20px, env(safe-area-inset-top, 0px))',
         paddingBottom: 'max(20px, env(safe-area-inset-bottom, 0px))',
@@ -530,7 +560,7 @@ export default function SmartTapSplashLogin({
               onClick={toggleAmbientAudio}
               aria-pressed={audioEnabled}
               aria-label={audioEnabled ? 'Mute ambient audio' : 'Enable ambient audio'}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#D4AF37]/30 bg-[#050C0A]/80 px-3 text-[11px] font-semibold text-[#C8D5D0] backdrop-blur-md transition hover:border-[#D4AF37]/60 hover:text-[#E5C76B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#D4AF37]/30 bg-[#050C0A]/80 px-3.5 text-[11px] font-semibold text-[#C8D5D0] backdrop-blur-md transition hover:border-[#D4AF37]/60 hover:text-[#E5C76B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
             >
               {audioEnabled ? (
                 <Volume2 className="h-3.5 w-3.5 text-[#E5C76B]" />
@@ -543,7 +573,7 @@ export default function SmartTapSplashLogin({
             <button
               type="button"
               onClick={skipToFinal}
-              className="min-h-[36px] rounded-full border border-[#D4AF37]/35 bg-[#050C0A]/80 px-4 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E5C76B] backdrop-blur-md transition hover:border-[#F5DE8C] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
+              className="min-h-[44px] rounded-full border border-[#D4AF37]/35 bg-[#050C0A]/80 px-4 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E5C76B] backdrop-blur-md transition hover:border-[#F5DE8C] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
             >
               Skip Intro
             </button>
@@ -983,6 +1013,6 @@ export default function SmartTapSplashLogin({
           </motion.main>
         )}
       </AnimatePresence>
-    </div>
+    </motion.div>
   );
 }

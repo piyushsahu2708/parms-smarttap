@@ -18,6 +18,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Send,
   Settings,
   ShieldCheck,
@@ -1324,6 +1325,13 @@ export default function AdminDashboard() {
             {me?.username || 'Admin'} · v{me?.role_version ?? 1}
           </span>
         </div>
+        <button
+          type="button"
+          onClick={() => navigate('/login?replay=1')}
+          className="flex min-h-[40px] w-full items-center gap-2 rounded-xl border border-[#D4AF37]/25 bg-[#0A1412] px-3 py-2 font-semibold text-[#E5C76B] transition hover:border-[#D4AF37]/55"
+        >
+          <RotateCcw className="h-4 w-4" /> Replay Intro
+        </button>
         <button
           type="button"
           onClick={handleLogout}

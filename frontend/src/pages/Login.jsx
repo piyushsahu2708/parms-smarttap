@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import api from '../api';
 import SmartTapSplashLogin from '../components/SmartTapSplashLogin';
@@ -17,6 +17,19 @@ function resolveAuthPath(path) {
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [forceReplay] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    const replay = params.get('replay') === '1';
+    if (replay) {
+      try {
+        sessionStorage.removeItem('smarttap_splash_seen');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return replay;
+  });
 
   const [rememberMe, setRememberMe] = useState(() => {
     try {
@@ -43,8 +56,21 @@ export default function Login() {
   const [passkeySupported] = useState(
     () => typeof window !== 'undefined' && typeof window.PublicKeyCredential === 'function'
   );
+  const [pendingRoute, setPendingRoute] = useState('');
+  const [splashDone, setSplashDone] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return true;
+      if (forceReplay) return false;
+      return sessionStorage.getItem('smarttap_splash_seen') === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [exiting, setExiting] = useState(false);
 
   const authHandledRef = useRef(false);
+  const navigatedRef = useRef(false);
 
   const clearSession = useCallback(() => {
     localStorage.removeItem('parms_access_token');
@@ -56,7 +82,7 @@ export default function Login() {
   }, []);
 
   const finishRouting = useCallback(
-    async (accessToken) => {
+    async (accessToken, { immediate = false } = {}) => {
       if (authHandledRef.current) return;
       authHandledRef.current = true;
       const headers = { Authorization: `Bearer ${accessToken}` };
@@ -68,13 +94,12 @@ export default function Login() {
           localStorage.setItem('parms_role_version', String(role_version));
         }
 
+        let target = '/app';
         if (is_staff || is_superuser || role === 'admin') {
           localStorage.setItem('parms_role', 'admin');
           sessionStorage.setItem('parms_admin_verified_token', accessToken);
-          navigate('/admin', { replace: true });
-          return;
-        }
-        if (role === 'employee') {
+          target = '/admin';
+        } else if (role === 'employee') {
           if (approval_status !== 'approved') {
             clearSession();
             setCheckingSession(false);
@@ -82,11 +107,20 @@ export default function Login() {
             return;
           }
           localStorage.setItem('parms_role', 'employee');
-          navigate('/employee', { replace: true });
+          target = '/employee';
+        } else {
+          localStorage.setItem('parms_role', 'owner');
+        }
+
+        if (immediate) {
+          navigatedRef.current = true;
+          setExiting(true);
+          window.setTimeout(() => navigate(target, { replace: true }), 260);
           return;
         }
-        localStorage.setItem('parms_role', 'owner');
-        navigate('/app', { replace: true });
+
+        // Wait cleanly for splash to finish (or Skip Intro) before navigating
+        setPendingRoute(target);
       } catch (err) {
         clearSession();
         setCheckingSession(false);
@@ -100,10 +134,24 @@ export default function Login() {
     const token = localStorage.getItem('parms_access_token');
     if (!token) return undefined;
     const timer = window.setTimeout(() => {
-      finishRouting(token);
+      finishRouting(token, { immediate: false });
     }, 0);
     return () => window.clearTimeout(timer);
   }, [finishRouting]);
+
+  // Smooth handoff once BOTH session route is verified AND intro finishes (or is skipped)
+  useEffect(() => {
+    if (!pendingRoute || !splashDone || navigatedRef.current) return undefined;
+    navigatedRef.current = true;
+    const fadeTimer = window.setTimeout(() => setExiting(true), 0);
+    const navTimer = window.setTimeout(() => {
+      navigate(pendingRoute, { replace: true });
+    }, 300);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(navTimer);
+    };
+  }, [pendingRoute, splashDone, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -144,7 +192,7 @@ export default function Login() {
       if (res?.data?.refresh) localStorage.setItem('parms_refresh_token', res.data.refresh);
       localStorage.removeItem('parms_role_version');
       hapticDetent('success');
-      await finishRouting(accessToken);
+      await finishRouting(accessToken, { immediate: true });
     } catch (err) {
       hapticDetent('warning');
       if (err?.response?.status === 429) {
@@ -174,6 +222,9 @@ export default function Login() {
         loading={loading}
         error={error}
         checkingSession={checkingSession}
+        forceReplay={forceReplay}
+        exiting={exiting}
+        onSplashComplete={() => setSplashDone(true)}
         onSubmit={handleSubmit}
         onForgotPassword={() => setForgotOpen(true)}
         onSelectOwnerSignup={() => navigate('/register/owner')}
