@@ -1,234 +1,77 @@
 /* =====================================================================
-   Parms SmartTap — Obsidian-Emerald & Champagne Gold Auth Theme
-   GPU-composited animations only (transform, opacity).
+   Parms SmartTap — Clean Obsidian Splash & Login Theme
+   Flat dark navy-obsidian canvas, GPU-only transforms & opacity.
+   No particles, no 3D ribbons, no diagonal sheen sweeps.
    ===================================================================== */
 
 :root {
-  --st-bg-obsidian: #060d0b;
-  --st-bg-emerald: #0e241e;
-  --st-card-glass: rgba(12, 26, 22, 0.78);
-  --st-card-border: rgba(212, 175, 55, 0.22);
-  --st-input-bg: #0a1412;
-  --st-input-border: rgba(159, 176, 170, 0.22);
-  --st-gold-light: #e5c76b;
-  --st-gold-mid: #d4af37;
-  --st-gold-deep: #b89228;
+  --st-obsidian: #060d0b;
+  --st-navy-obsidian: #071015;
+  --st-card: #0b1218;
+  --st-card-alt: #0d151c;
+  --st-input: #070d12;
+  --st-badge-cream: #f4f3ee;
+  --st-gold: #d4af37;
+  --st-gold-hover: #e2be4a;
   --st-emerald: #10b981;
-  --st-emerald-deep: #0f3d31;
-  --st-text-primary: #f4f7f6;
-  --st-text-muted: #9fb0aa;
-  --st-danger: #f87171;
-  --st-danger-bg: rgba(248, 113, 113, 0.12);
+  --st-teal-ring: rgba(64, 138, 128, 0.55);
+  --st-gold-ring: rgba(212, 175, 55, 0.55);
 }
 
-/* Deep Obsidian-Emerald Canvas with ambient glows */
 .smarttap-auth-canvas {
-  position: relative;
-  overflow-x: hidden;
-  background:
-    radial-gradient(46rem 34rem at 20% 0%, rgba(15, 61, 49, 0.72), transparent 62%),
-    radial-gradient(38rem 28rem at 82% 8%, rgba(212, 175, 55, 0.12), transparent 62%),
-    radial-gradient(44rem 34rem at 50% 100%, rgba(14, 36, 30, 0.55), transparent 66%),
-    linear-gradient(155deg, #060d0b 0%, #091713 46%, #0b1e19 100%);
-  color: var(--st-text-primary);
+  background: linear-gradient(180deg, #060d0b 0%, #071015 100%);
+  color: #f8fafc;
 }
 
-/* Subtle architectural grid lines (desktop atmosphere) */
-.smarttap-ambient-grid {
-  background-image:
-    linear-gradient(to right, rgba(212, 175, 55, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(16, 185, 129, 0.035) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(circle at 50% 25%, rgba(0, 0, 0, 0.7), transparent 72%);
-  -webkit-mask-image: radial-gradient(circle at 50% 25%, rgba(0, 0, 0, 0.7), transparent 72%);
-}
-
-/* Slow diagonal champagne-gold sheen sweep (GPU transform + opacity only) */
-@keyframes smarttap-sheen-sweep {
-  0% {
-    transform: translate3d(-120%, -18%, 0) rotate(-18deg);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.42;
-  }
-  60% {
-    opacity: 0.24;
-  }
-  100% {
-    transform: translate3d(125%, 18%, 0) rotate(-18deg);
-    opacity: 0;
-  }
-}
-
-.smarttap-sheen {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(229, 199, 107, 0.04) 30%,
-    rgba(229, 199, 107, 0.16) 50%,
-    rgba(229, 199, 107, 0.04) 70%,
-    transparent 100%
-  );
-  animation: smarttap-sheen-sweep 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  will-change: transform, opacity;
-}
-
-/* Soft pulsing NFC wave arcs around the hexagon emblem */
-@keyframes smarttap-nfc-pulse {
-  0%, 100% {
-    opacity: 0.26;
-    transform: scale(0.96);
-  }
-  50% {
-    opacity: 0.85;
-    transform: scale(1.03);
-  }
-}
-
-.smarttap-nfc-arc-inner {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: smarttap-nfc-pulse 2.6s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-.smarttap-nfc-arc-outer {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: smarttap-nfc-pulse 2.6s ease-in-out 0.35s infinite;
-  will-change: transform, opacity;
-}
-
-/* Layered glass card */
 .smarttap-glass-card {
-  background: linear-gradient(
-    180deg,
-    rgba(14, 32, 27, 0.82) 0%,
-    rgba(10, 22, 19, 0.86) 58%,
-    rgba(8, 16, 15, 0.90) 100%
-  );
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--st-card-border);
+  background-color: var(--st-card);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.85);
+}
+
+.smarttap-emblem-badge {
+  background-color: var(--st-badge-cream);
   box-shadow:
-    inset 0 1px 0 rgba(229, 199, 107, 0.16),
-    inset 0 -1px 0 rgba(16, 185, 129, 0.06),
-    0 28px 72px -24px rgba(0, 0, 0, 0.85);
+    0 12px 28px -10px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(212, 175, 55, 0.22);
 }
 
-/* Luxury heading text gradient */
-.smarttap-gold-heading {
-  background: linear-gradient(180deg, #f8e7a8 0%, #e5c76b 54%, #cfa435 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* Input surface with gold focus halo */
 .smarttap-field {
   position: relative;
   display: flex;
   align-items: center;
-  border-radius: 0.9rem;
-  border: 1px solid var(--st-input-border);
-  background-color: var(--st-input-bg);
-  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background-color: var(--st-input);
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .smarttap-field:focus-within {
-  border-color: var(--st-gold-mid);
-  box-shadow:
-    0 0 0 3px rgba(212, 175, 55, 0.14),
-    0 8px 24px -14px rgba(212, 175, 55, 0.45);
-  background-color: #0c1815;
+  border-color: var(--st-gold);
+  background-color: #081016;
 }
 
-.smarttap-field-error {
-  border-color: rgba(248, 113, 113, 0.55);
-  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.10);
-}
-
-/* Primary champagne-gold gradient CTA */
 .smarttap-gold-cta {
-  background: linear-gradient(180deg, #f0d781 0%, #e5c76b 24%, #d4af37 68%, #b89228 100%);
-  color: #08120e;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 250, 224, 0.72),
-    inset 0 -2px 6px rgba(120, 86, 12, 0.35),
-    0 12px 32px -10px rgba(212, 175, 55, 0.55);
-  transition: filter 180ms ease, box-shadow 180ms ease;
+  background-color: var(--st-gold);
+  color: #060d0b;
+  transition: background-color 150ms ease, opacity 150ms ease;
 }
 
 .smarttap-gold-cta:hover:not(:disabled) {
-  filter: brightness(1.05);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 252, 234, 0.85),
-    inset 0 -2px 6px rgba(120, 86, 12, 0.32),
-    0 16px 38px -10px rgba(229, 199, 107, 0.65);
+  background-color: var(--st-gold-hover);
 }
 
 .smarttap-gold-cta:focus-visible {
-  outline: 2px solid var(--st-gold-light);
-  outline-offset: 3px;
-}
-
-.smarttap-gold-cta:disabled {
-  opacity: 0.62;
-  cursor: not-allowed;
-}
-
-/* Account cards */
-.smarttap-owner-card {
-  background: linear-gradient(
-    135deg,
-    rgba(15, 61, 49, 0.82) 0%,
-    rgba(12, 42, 34, 0.78) 65%,
-    rgba(10, 28, 24, 0.82) 100%
-  );
-  border: 1px solid rgba(16, 185, 129, 0.42);
-  box-shadow: inset 0 1px 0 rgba(16, 185, 129, 0.16);
-  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
-}
-
-.smarttap-owner-card:hover {
-  border-color: rgba(16, 185, 129, 0.72);
-  box-shadow:
-    inset 0 1px 0 rgba(16, 185, 129, 0.25),
-    0 12px 28px -16px rgba(16, 185, 129, 0.48);
-}
-
-.smarttap-employee-card {
-  background: linear-gradient(
-    135deg,
-    rgba(24, 30, 34, 0.78) 0%,
-    rgba(16, 22, 26, 0.84) 100%
-  );
-  border: 1px solid rgba(212, 175, 55, 0.30);
-  box-shadow: inset 0 1px 0 rgba(229, 199, 107, 0.10);
-  transition: border-color 180ms ease, box-shadow 180ms ease;
-}
-
-.smarttap-employee-card:hover {
-  border-color: rgba(229, 199, 107, 0.62);
-  box-shadow:
-    inset 0 1px 0 rgba(229, 199, 107, 0.18),
-    0 12px 28px -16px rgba(212, 175, 55, 0.32);
-}
-
-/* Focus visible gold outline for keyboard navigation */
-.smarttap-focus:focus-visible {
-  outline: 2px solid var(--st-gold-mid);
+  outline: 2px solid #f0d781;
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .smarttap-sheen,
-  .smarttap-nfc-arc-inner,
-  .smarttap-nfc-arc-outer {
-    animation: none !important;
-  }
-  .smarttap-sheen {
-    display: none;
-  }
+.smarttap-gold-cta:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.smarttap-focus:focus-visible {
+  outline: 2px solid var(--st-gold);
+  outline-offset: 2px;
 }
