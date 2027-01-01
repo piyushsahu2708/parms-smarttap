@@ -16,8 +16,6 @@ import {
   ScanFace,
   ShieldCheck,
   User,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { hapticDetent } from '../lib/haptics';
 
@@ -259,11 +257,8 @@ export default function SmartTapSplashLogin({
   const [showPassword, setShowPassword] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [ctaSheenKey, setCtaSheenKey] = useState(0);
-  // Muted by default so browser autoplay policies never block rendering
-  const [audioEnabled, setAudioEnabled] = useState(false);
 
   const timersRef = useRef([]);
-  const audioCtxRef = useRef(null);
   const completedRef = useRef(false);
   const activePhase = reduced ? 6 : phase;
 
@@ -273,89 +268,6 @@ export default function SmartTapSplashLogin({
     onSplashComplete?.();
   }, [onSplashComplete]);
 
-  const stopAmbientAudio = useCallback(() => {
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
-    }
-  }, []);
-
-  const startAmbientAudio = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    stopAmbientAudio();
-    try {
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
-      const now = ctx.currentTime;
-
-      const master = ctx.createGain();
-      master.gain.setValueAtTime(0.0001, now);
-      master.gain.exponentialRampToValueAtTime(0.06, now + 1.4);
-      master.gain.exponentialRampToValueAtTime(0.0001, now + 10.2);
-
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(920, now);
-      lp.frequency.exponentialRampToValueAtTime(1600, now + 5.5);
-      lp.frequency.exponentialRampToValueAtTime(760, now + 10.0);
-
-      master.connect(lp);
-      lp.connect(ctx.destination);
-
-      // Soft warm fifth synth pad (C3, G3, D4)
-      [130.81, 196.0, 293.66].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = i === 0 ? 'sine' : 'triangle';
-        osc.frequency.setValueAtTime(freq, now);
-        g.gain.setValueAtTime(i === 0 ? 0.34 : 0.16, now);
-        osc.connect(g);
-        g.connect(master);
-        osc.start(now);
-        osc.stop(now + 10.3);
-      });
-
-      // Gentle bell/chime arpeggio rising across the 10-second arc
-      const chimes = [
-        { t: 1.25, f: 523.25 }, // C5
-        { t: 2.45, f: 659.25 }, // E5
-        { t: 3.35, f: 783.99 }, // G5
-        { t: 4.4, f: 987.77 },  // B5
-        { t: 6.25, f: 1174.66 }, // D6
-        { t: 8.5, f: 1318.51 }, // E6
-      ];
-      chimes.forEach(({ t, f }) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f, now + t);
-        g.gain.setValueAtTime(0.0001, now + t);
-        g.gain.exponentialRampToValueAtTime(0.24, now + t + 0.08);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + t + 1.45);
-        osc.connect(g);
-        g.connect(master);
-        osc.start(now + t);
-        osc.stop(now + t + 1.55);
-      });
-    } catch {
-      stopAmbientAudio();
-    }
-  }, [stopAmbientAudio]);
-
-  const toggleAmbientAudio = () => {
-    if (audioEnabled) {
-      setAudioEnabled(false);
-      stopAmbientAudio();
-    } else {
-      setAudioEnabled(true);
-      startAmbientAudio();
-    }
-  };
-
-  useEffect(() => () => stopAmbientAudio(), [stopAmbientAudio]);
-
   const clearTimers = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
@@ -363,8 +275,6 @@ export default function SmartTapSplashLogin({
 
   const skipToFinal = useCallback(() => {
     clearTimers();
-    stopAmbientAudio();
-    setAudioEnabled(false);
     try {
       sessionStorage.setItem(SPLASH_KEY, '1');
     } catch {
@@ -372,7 +282,7 @@ export default function SmartTapSplashLogin({
     }
     setPhase(6);
     notifyComplete();
-  }, [clearTimers, stopAmbientAudio, notifyComplete]);
+  }, [clearTimers, notifyComplete]);
 
   // If reduced motion or already seen on mount, signal completion immediately
   useEffect(() => {
@@ -428,7 +338,6 @@ export default function SmartTapSplashLogin({
     } catch {
       // ignore
     }
-    if (audioEnabled) startAmbientAudio();
     setPhase(1);
     setRunId((n) => n + 1);
   };
@@ -543,41 +452,22 @@ export default function SmartTapSplashLogin({
         </div>
       )}
 
-      {/* Ambient Audio Toggle (muted by default) & Skip Intro pill during Phases 1–5 */}
+      {/* Skip Intro pill pinned top-right (safe-area aware, >=44px target) during Phases 1–5 */}
       <AnimatePresence>
         {activePhase < 6 && (
-          <motion.div
-            key="splash-controls"
+          <motion.button
+            key="skip-pill"
+            type="button"
+            onClick={skipToFinal}
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.25 }}
             style={{ top: 'max(14px, env(safe-area-inset-top, 0px))' }}
-            className="fixed inset-x-4 z-40 mx-auto flex max-w-[440px] items-center justify-between gap-2"
+            className="fixed right-4 z-40 min-h-[44px] rounded-full border border-[#D4AF37]/35 bg-[#050C0A]/80 px-4 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E5C76B] backdrop-blur-md transition hover:border-[#F5DE8C] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
           >
-            <button
-              type="button"
-              onClick={toggleAmbientAudio}
-              aria-pressed={audioEnabled}
-              aria-label={audioEnabled ? 'Mute ambient audio' : 'Enable ambient audio'}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#D4AF37]/30 bg-[#050C0A]/80 px-3.5 text-[11px] font-semibold text-[#C8D5D0] backdrop-blur-md transition hover:border-[#D4AF37]/60 hover:text-[#E5C76B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
-            >
-              {audioEnabled ? (
-                <Volume2 className="h-3.5 w-3.5 text-[#E5C76B]" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5 text-[#9FB0AA]" />
-              )}
-              <span>{audioEnabled ? 'Sound On' : 'Muted'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={skipToFinal}
-              className="min-h-[44px] rounded-full border border-[#D4AF37]/35 bg-[#050C0A]/80 px-4 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E5C76B] backdrop-blur-md transition hover:border-[#F5DE8C] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
-            >
-              Skip Intro
-            </button>
-          </motion.div>
+            Skip Intro
+          </motion.button>
         )}
       </AnimatePresence>
 
