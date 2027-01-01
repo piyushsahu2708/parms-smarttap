@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parms-smarttap-v2';
+const CACHE_NAME = 'parms-smarttap-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
