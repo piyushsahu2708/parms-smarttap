@@ -45,6 +45,7 @@ import { toast } from 'sonner';
 import AdminBroadcast from '../components/AdminBroadcast';
 import DualQRCard from '../components/DualQRCard';
 import { renderQrToDataUrl } from '@/lib/qrUtils';
+import { downloadSlotsRangePdf } from '@/lib/pdfExport';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -279,6 +280,7 @@ export default function AdminDashboard() {
   const [showPrintGrid, setShowPrintGrid] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [buildingPdf, setBuildingPdf] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [onlyUnclaimedPrint, setOnlyUnclaimedPrint] = useState(true);
   const [pdfRange, setPdfRange] = useState({ start: 1, end: 10 });
   const [errorMsg, setErrorMsg] = useState('');
@@ -1112,9 +1114,27 @@ export default function AdminDashboard() {
       )
       .join('');
     win.document.write(
-      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(pdfPreview.title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #5eead4;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(pdfPreview.title)} (${pdfPreview.cards.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(pdfPreview.title)}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;margin:0;padding:12px;background:#fff;color:#050C0A}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1.5px solid #94a3b8;border-radius:10px;padding:10px;break-inside:avoid;page-break-inside:avoid;background:#fff}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #14b8a6;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #cbd5e1;border-radius:8px;padding:6px;font-size:10px;font-weight:700;background:#fff}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(pdfPreview.title)} (${pdfPreview.cards.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
     );
     win.document.close();
+  };
+
+  const handleDownloadPreviewPdf = async () => {
+    if (!pdfPreview || !pdfPreview.cards?.length || downloadingPdf) return;
+    setDownloadingPdf(true);
+    const toastId = toast.loading('Generating PDF...');
+    try {
+      const fileName = await downloadSlotsRangePdf({
+        title: pdfPreview.title,
+        cards: pdfPreview.cards,
+      });
+      toast.success(`Downloaded ${fileName}`, { id: toastId });
+    } catch {
+      toast.error('PDF generation failed — opening print view.', { id: toastId });
+      handlePrintPreviewPdf();
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handleExportRangePdf = () => {
@@ -2847,14 +2867,14 @@ export default function AdminDashboard() {
           role="dialog"
           aria-modal="true"
           aria-label="Range PDF Preview"
-          className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden bg-[#050C0A]/94 backdrop-blur-sm"
+          className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden bg-[#050C0A]/94 backdrop-blur-sm print:static print:overflow-visible print:bg-white print:backdrop-blur-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) setPdfPreview(null);
           }}
         >
           <div
             style={{ paddingTop: 'max(12px, env(safe-area-inset-top, 0px))' }}
-            className="sticky top-0 z-10 border-b border-[#D4AF37]/20 bg-[#0B1814]/95 px-4 pb-3 backdrop-blur-xl"
+            className="print:hidden sticky top-0 z-10 border-b border-[#D4AF37]/20 bg-[#0B1814]/95 px-4 pb-3 backdrop-blur-xl"
           >
             <div className="mx-auto flex max-w-4xl items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
@@ -2866,28 +2886,41 @@ export default function AdminDashboard() {
                   <ArrowLeft className="h-4 w-4 text-[#E5C76B]" />
                   <span>Close PDF</span>
                 </button>
-                <span className="hidden sm:inline truncate text-sm font-bold text-[#F4F7F6]">
+                <span className="hidden md:inline truncate text-sm font-bold text-[#F4F7F6]">
                   {pdfPreview.title}
                 </span>
               </div>
 
-              <button
-                type="button"
-                disabled={buildingPdf || !pdfPreview.cards?.length}
-                onClick={handlePrintPreviewPdf}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E5C76B] via-[#D4AF37] to-[#9C791B] px-3.5 text-xs font-extrabold text-[#06100D] transition hover:brightness-105 disabled:opacity-60"
-              >
-                <Printer className="h-4 w-4 shrink-0" />
-                <span>Print / PDF</span>
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={buildingPdf || downloadingPdf || !pdfPreview.cards?.length}
+                  onClick={handleDownloadPreviewPdf}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#10B981] px-3 text-xs font-bold text-[#06100D] transition hover:bg-[#34D399] disabled:opacity-60"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>{downloadingPdf ? 'Saving...' : 'Download PDF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={buildingPdf || !pdfPreview.cards?.length}
+                  onClick={handlePrintPreviewPdf}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E5C76B] via-[#D4AF37] to-[#9C791B] px-3 text-xs font-extrabold text-[#06100D] transition hover:brightness-105 disabled:opacity-60"
+                >
+                  <Printer className="h-4 w-4 shrink-0" />
+                  <span className="hidden min-[400px]:inline">Print / PDF</span>
+                  <span className="min-[400px]:hidden">Print</span>
+                </button>
+              </div>
             </div>
           </div>
 
           <div
-            className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6 pb-[calc(96px+env(safe-area-inset-bottom))]"
+            className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6 pb-[calc(96px+env(safe-area-inset-bottom))] print:max-w-none print:p-0 print:pb-0"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sm:hidden text-sm font-bold text-[#F4F7F6] break-words">
+            <div className="md:hidden text-sm font-bold text-[#F4F7F6] break-words print:block print:text-black">
               {pdfPreview.title} ({pdfPreview.cards?.length || 0} slots)
             </div>
             {pdfPreview.loading ? (
@@ -2895,28 +2928,28 @@ export default function AdminDashboard() {
                 Generating ECC-H QR sheet with real Parms logo...
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 print:grid-cols-2">
                 {pdfPreview.cards.map((card) => (
                   <div
                     key={card.code}
-                    className="min-w-0 overflow-hidden rounded-2xl border border-[#D4AF37]/22 bg-[#0B1814]/90 p-3.5 space-y-2.5"
+                    className="pdf-slot-card min-w-0 overflow-hidden rounded-2xl border border-[#D4AF37]/22 bg-[#0B1814]/90 p-3.5 space-y-2.5 print:break-inside-avoid print:rounded-xl print:border-slate-400 print:bg-white print:text-black"
                   >
-                    <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2 text-xs">
-                      <strong className="text-[#F4F7F6] uppercase">{card.code}</strong>
-                      <span className="truncate text-[#9FB0AA]">{card.label}</span>
+                    <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2 text-xs print:border-slate-300">
+                      <strong className="text-[#F4F7F6] uppercase print:text-black">{card.code}</strong>
+                      <span className="truncate text-[#9FB0AA] print:text-slate-700">{card.label}</span>
                     </div>
-                    <div className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-1 text-center font-mono text-[11px] font-semibold text-[#34D399] truncate">
+                    <div className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-1 text-center font-mono text-[11px] font-semibold text-[#34D399] truncate print:border-teal-600 print:bg-teal-50 print:text-teal-800">
                       {card.tokenLabel}
                     </div>
-                    <div className="grid grid-cols-2 gap-2.5 text-center text-[11px] font-semibold text-[#C8D5D0]">
+                    <div className="grid grid-cols-2 gap-2.5 text-center text-[11px] font-semibold text-[#C8D5D0] print:text-black">
                       <div className="space-y-1">
-                        <div className="mx-auto flex aspect-square max-w-[140px] items-center justify-center rounded-xl bg-white p-2">
+                        <div className="mx-auto flex aspect-square max-w-[140px] items-center justify-center rounded-xl bg-white p-2 print:border print:border-slate-300">
                           <img src={card.hubQrImg} alt={`${card.code} Social QR`} className="h-full w-full object-contain" />
                         </div>
                         <div>Social / Hub QR</div>
                       </div>
                       <div className="space-y-1">
-                        <div className="mx-auto flex aspect-square max-w-[140px] items-center justify-center rounded-xl bg-white p-2">
+                        <div className="mx-auto flex aspect-square max-w-[140px] items-center justify-center rounded-xl bg-white p-2 print:border print:border-slate-300">
                           <img src={card.reviewQrImg} alt={`${card.code} Review QR`} className="h-full w-full object-contain" />
                         </div>
                         <div>Google Review QR</div>
