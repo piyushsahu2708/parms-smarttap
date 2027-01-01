@@ -1,0 +1,367 @@
+/* =====================================================================
+   Parms SmartTap — 9.5s Choreographed Splash-to-Login Styles
+   GPU-composited animations ONLY (transform, opacity).
+   All decorative layers use pointer-events: none.
+   ===================================================================== */
+
+/* Full-viewport Midnight Obsidian + Deep Emerald Gradient */
+.st10-canvas {
+  position: relative;
+  overflow-x: hidden;
+  background:
+    radial-gradient(48rem 32rem at 50% 8%, rgba(212, 175, 55, 0.10), transparent 60%),
+    radial-gradient(50rem 34rem at 18% 12%, rgba(12, 34, 28, 0.90), transparent 64%),
+    linear-gradient(160deg, #050c0a 0%, #0c221c 48%, #06100d 100%);
+  color: #f4f7f6;
+}
+
+/* [0.0s - 1.3s -> dissolves by 4.3s] Diagonal flowing champagne-gold silk ribbons */
+@keyframes st10-ribbon-flow-a {
+  0% {
+    transform: translate3d(-45%, -30%, 0) rotate(-26deg) scaleY(1);
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.65;
+  }
+  70% {
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate3d(38%, 28%, 0) rotate(-26deg) scaleY(1.08);
+    opacity: 0.18;
+  }
+}
+
+@keyframes st10-ribbon-flow-b {
+  0% {
+    transform: translate3d(-55%, -10%, 0) rotate(-22deg) scaleY(0.95);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.5;
+  }
+  75% {
+    opacity: 0.34;
+  }
+  100% {
+    transform: translate3d(42%, 34%, 0) rotate(-22deg) scaleY(1.05);
+    opacity: 0.12;
+  }
+}
+
+.st10-ribbon-a {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(212, 175, 55, 0.03) 20%,
+    rgba(229, 199, 107, 0.22) 44%,
+    rgba(255, 236, 168, 0.34) 50%,
+    rgba(212, 175, 55, 0.18) 58%,
+    rgba(16, 185, 129, 0.06) 75%,
+    transparent 100%
+  );
+  animation: st10-ribbon-flow-a 4.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.st10-ribbon-b {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(16, 185, 129, 0.05) 18%,
+    rgba(212, 175, 55, 0.16) 45%,
+    rgba(245, 222, 140, 0.28) 52%,
+    rgba(184, 146, 40, 0.12) 64%,
+    transparent 100%
+  );
+  animation: st10-ribbon-flow-b 4.6s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+  will-change: transform, opacity;
+}
+
+.st10-ribbon-c {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(229, 199, 107, 0.10) 38%,
+    rgba(255, 240, 180, 0.20) 50%,
+    rgba(212, 175, 55, 0.08) 62%,
+    transparent 100%
+  );
+  animation: st10-ribbon-flow-a 4.2s cubic-bezier(0.22, 1, 0.36, 1) 0.28s forwards;
+  will-change: transform, opacity;
+}
+
+/* Fine twinkling gold dust particles sweeping top-left -> bottom-right */
+@keyframes st10-dust-drift {
+  0% {
+    transform: translate3d(-16px, -12px, 0) scale(0.4);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.92;
+    transform: translate3d(18px, 14px, 0) scale(1);
+  }
+  55% {
+    opacity: 0.35;
+    transform: translate3d(42px, 32px, 0) scale(0.75);
+  }
+  80% {
+    opacity: 0.85;
+    transform: translate3d(68px, 52px, 0) scale(1.05);
+  }
+  100% {
+    transform: translate3d(96px, 74px, 0) scale(0.4);
+    opacity: 0;
+  }
+}
+
+.st10-dust {
+  animation-name: st10-dust-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+/* [1.2s - 2.3s] Emblem gold border shimmer sweep */
+@keyframes st10-border-shimmer {
+  0% {
+    transform: translate3d(-140%, -10%, 0) rotate(24deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.88;
+  }
+  100% {
+    transform: translate3d(160%, 10%, 0) rotate(24deg);
+    opacity: 0;
+  }
+}
+
+.st10-emblem-shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 244, 198, 0.08) 32%,
+    rgba(255, 246, 208, 0.65) 50%,
+    rgba(229, 199, 107, 0.10) 68%,
+    transparent 100%
+  );
+  animation: st10-border-shimmer 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* [2.4s - 4.3s] Concentric NFC side-wave arc stagger pulse */
+@keyframes st10-nfc-flash {
+  0% {
+    opacity: 0.14;
+    transform: scale(0.92);
+  }
+  35% {
+    opacity: 0.96;
+    transform: scale(1.04);
+  }
+  75% {
+    opacity: 0.32;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 0.14;
+    transform: scale(0.92);
+  }
+}
+
+.st10-wave-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: st10-nfc-flash 1.45s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.st10-wave-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: st10-nfc-flash 1.45s ease-in-out 0.18s infinite;
+  will-change: transform, opacity;
+}
+
+.st10-wave-3 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: st10-nfc-flash 1.45s ease-in-out 0.36s infinite;
+  will-change: transform, opacity;
+}
+
+/* Faint radar rings behind settled header */
+@keyframes st10-radar-breathe {
+  0%, 100% {
+    opacity: 0.22;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 0.44;
+    transform: scale(1.02);
+  }
+}
+
+.st10-radar-ring {
+  animation: st10-radar-breathe 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Timed horizontal metallic sheen sweep across champagne-gold Sign In button */
+@keyframes st10-cta-sheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.st10-cta-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 250, 224, 0.12) 25%,
+    rgba(255, 252, 236, 0.78) 50%,
+    rgba(255, 250, 224, 0.12) 75%,
+    transparent 100%
+  );
+  animation: st10-cta-sheen 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Glassmorphic login card */
+.st10-card {
+  background-color: rgba(11, 24, 20, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  box-shadow:
+    inset 0 1px 0 rgba(229, 199, 107, 0.16),
+    inset 0 -1px 0 rgba(16, 185, 129, 0.06),
+    0 28px 72px -24px rgba(0, 0, 0, 0.85);
+}
+
+.st10-gold-title {
+  background: linear-gradient(180deg, #f9e8ad 0%, #e5c76b 55%, #cea334 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.st10-field {
+  display: flex;
+  align-items: center;
+  border-radius: 0.9rem;
+  border: 1px solid rgba(159, 176, 170, 0.25);
+  background-color: #0a1412;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.st10-field:focus-within {
+  border-color: #d4af37;
+  box-shadow:
+    0 0 0 3px rgba(212, 175, 55, 0.14),
+    0 8px 24px -14px rgba(212, 175, 55, 0.4);
+  background-color: #0c1916;
+}
+
+.st10-gold-cta {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #e5c76b 0%, #d4af37 52%, #9c791b 100%);
+  color: #06100c;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 224, 0.72),
+    inset 0 -2px 6px rgba(120, 86, 12, 0.35),
+    0 12px 32px -10px rgba(212, 175, 55, 0.55);
+  transition: filter 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
+}
+
+.st10-gold-cta:hover:not(:disabled) {
+  filter: brightness(1.05);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 234, 0.85),
+    inset 0 -2px 6px rgba(120, 86, 12, 0.3),
+    0 16px 38px -10px rgba(229, 199, 107, 0.65);
+}
+
+.st10-gold-cta:focus-visible {
+  outline: 2px solid #f2d987;
+  outline-offset: 3px;
+}
+
+.st10-gold-cta:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.st10-owner-card {
+  background: linear-gradient(
+    135deg,
+    rgba(13, 46, 37, 0.90) 0%,
+    rgba(10, 34, 27, 0.84) 65%,
+    rgba(8, 24, 20, 0.86) 100%
+  );
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  box-shadow: inset 0 1px 0 rgba(16, 185, 129, 0.16);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.st10-owner-card:hover {
+  border-color: rgba(16, 185, 129, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(16, 185, 129, 0.25),
+    0 12px 28px -16px rgba(16, 185, 129, 0.48);
+}
+
+.st10-employee-card {
+  background: linear-gradient(
+    135deg,
+    rgba(24, 30, 34, 0.82) 0%,
+    rgba(15, 20, 24, 0.88) 100%
+  );
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  box-shadow: inset 0 1px 0 rgba(229, 199, 107, 0.1);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.st10-employee-card:hover {
+  border-color: rgba(229, 199, 107, 0.64);
+  box-shadow:
+    inset 0 1px 0 rgba(229, 199, 107, 0.18),
+    0 12px 28px -16px rgba(212, 175, 55, 0.32);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st10-ribbon-a,
+  .st10-ribbon-b,
+  .st10-ribbon-c,
+  .st10-dust,
+  .st10-emblem-shimmer,
+  .st10-wave-1,
+  .st10-wave-2,
+  .st10-wave-3,
+  .st10-radar-ring,
+  .st10-cta-sheen {
+    animation: none !important;
+  }
+  .st10-ribbon-a,
+  .st10-ribbon-b,
+  .st10-ribbon-c,
+  .st10-dust,
+  .st10-emblem-shimmer,
+  .st10-cta-sheen {
+    display: none;
+  }
+}
