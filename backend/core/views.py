@@ -24,7 +24,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
-from django.core.mail import EmailMultiAlternatives, send_mail
+from django.core.mail import EmailMultiAlternatives, get_connection, send_mail
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Count, DecimalField, F, Q, Sum, Value
 from django.db.models.functions import Coalesce, Greatest, TruncDate
@@ -866,7 +866,7 @@ def _send_otp_via_gmail_webhook(to_email: str, username: str, otp: str):
         return False, str(exc)
 
 
-def _send_reset_email_via_resend(to_email, subject, text_body):
+def _send_reset_email_via_resend(to_email, subject, text_body, html_body=None):
     api_key = (getattr(settings, 'RESEND_API_KEY', '') or '').strip()
     if not api_key:
         return False, 'RESEND_API_KEY not configured'
@@ -875,7 +875,10 @@ def _send_reset_email_via_resend(to_email, subject, text_body):
         or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
         or 'onboarding@resend.dev'
     ).strip()
-    payload = json.dumps({'from': from_addr, 'to': [to_email], 'subject': subject, 'text': text_body}).encode('utf-8')
+    body_payload = {'from': from_addr, 'to': [to_email], 'subject': subject, 'text': text_body}
+    if html_body:
+        body_payload['html'] = html_body
+    payload = json.dumps(body_payload).encode('utf-8')
     req = url_request.Request(
         'https://api.resend.com/emails',
         data=payload,
@@ -885,8 +888,17 @@ def _send_reset_email_via_resend(to_email, subject, text_body):
     timeout = int(getattr(settings, 'EXTERNAL_HTTP_TIMEOUT', 10))
 
     def _call():
-        with url_request.urlopen(req, timeout=timeout) as resp:
-            return 200 <= resp.status < 300, ''
+        try:
+            with url_request.urlopen(req, timeout=timeout) as resp:
+                ok = 200 <= resp.status < 300
+                return ok, '' if ok else f'Resend HTTP {resp.status}'
+        except url_error.HTTPError as exc:
+            detail = ''
+            try:
+                detail = exc.read().decode('utf-8', errors='ignore')[:220]
+            except Exception:
+                detail = ''
+            return False, f'Resend HTTP {exc.code}: {detail or exc.reason}'
 
     try:
         return email_breaker.call(_call, fallback=lambda: (False, 'email_circuit_open'))
@@ -894,12 +906,31 @@ def _send_reset_email_via_resend(to_email, subject, text_body):
         return False, str(exc)
 
 
-def _send_broadcast_email(to_email: str, subject: str, body_text: str):
-    from_email = (
-        getattr(settings, 'EMAIL_HOST_USER', '')
-        or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
-        or 'parmsgroup@gmail.com'
-    ).strip()
+BROADCAST_BATCH_SIZE = 25
+
+
+def _get_broadcast_email_provider_status():
+    """Return (provider_name, error_detail) so broadcast never silently fakes delivery."""
+    backend = (getattr(settings, 'EMAIL_BACKEND', '') or '').strip()
+    host = (getattr(settings, 'EMAIL_HOST', '') or '').strip()
+    user = (getattr(settings, 'EMAIL_HOST_USER', '') or '').strip()
+    password = (getattr(settings, 'EMAIL_HOST_PASSWORD', '') or '').strip()
+    resend_key = (getattr(settings, 'RESEND_API_KEY', '') or '').strip()
+
+    if backend == 'django.core.mail.backends.locmem.EmailBackend':
+        return 'locmem', ''
+    if backend == 'django.core.mail.backends.smtp.EmailBackend' and host and user and password:
+        return 'smtp', ''
+    if resend_key:
+        return 'resend', ''
+    return (
+        'none',
+        'No real email provider is configured on the server. Set EMAIL_HOST, EMAIL_PORT, '
+        'EMAIL_HOST_USER, EMAIL_HOST_PASSWORD (or RESEND_API_KEY) on Render.',
+    )
+
+
+def _build_broadcast_html_and_text(body_text: str):
     safe_html_text = html_escape(body_text).replace('\n', '<br/>')
     html_body = (
         '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;">'
@@ -910,15 +941,65 @@ def _send_broadcast_email(to_email: str, subject: str, body_text: str):
         'Reply to this email if you do not want future updates.'
         '</p></div>'
     )
-    msg = EmailMultiAlternatives(
-        subject=subject,
-        body=f'{body_text}\n\n— Parms Group\nReply to this email if you do not want future updates.',
-        from_email=from_email,
-        to=[to_email],
-        reply_to=[from_email],
-    )
-    msg.attach_alternative(html_body, 'text/html')
-    msg.send(fail_silently=False)
+    plain_body = f'{body_text}\n\n— Parms Group\nReply to this email if you do not want future updates.'
+    return plain_body, html_body
+
+
+def _send_broadcast_email(to_email: str, subject: str, body_text: str, connection=None, provider: str = ''):
+    clean_email = (to_email or '').strip()
+    try:
+        validate_email(clean_email)
+    except DjangoValidationError:
+        return False, 'none', 'invalid_email'
+
+    active_provider = provider
+    if not active_provider:
+        active_provider, cfg_err = _get_broadcast_email_provider_status()
+        if active_provider == 'none':
+            return False, 'none', cfg_err
+
+    from_email = (
+        getattr(settings, 'EMAIL_HOST_USER', '')
+        or getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+        or 'noreply@parmsgroup.in'
+    ).strip()
+    plain_body, html_body = _build_broadcast_html_and_text(body_text)
+
+    if active_provider in ('smtp', 'locmem'):
+        try:
+            msg = EmailMultiAlternatives(
+                subject=subject,
+                body=plain_body,
+                from_email=from_email,
+                to=[clean_email],
+                reply_to=[from_email],
+                connection=connection,
+            )
+            msg.attach_alternative(html_body, 'text/html')
+            sent_count = msg.send(fail_silently=False)
+            if sent_count:
+                return True, active_provider, ''
+            return False, active_provider, 'smtp_zero_messages_sent'
+        except Exception as exc:
+            logger.exception('Broadcast SMTP send failed for %s: %s', clean_email, exc)
+            if (getattr(settings, 'RESEND_API_KEY', '') or '').strip():
+                ok_resend, resend_err = _send_reset_email_via_resend(
+                    clean_email, subject, plain_body, html_body=html_body
+                )
+                if ok_resend:
+                    return True, 'resend', ''
+                return False, 'smtp+resend', f'SMTP: {exc} | Resend: {resend_err}'
+            return False, active_provider, str(exc)
+
+    if active_provider == 'resend':
+        ok_resend, resend_err = _send_reset_email_via_resend(
+            clean_email, subject, plain_body, html_body=html_body
+        )
+        if not ok_resend:
+            logger.warning('Broadcast Resend failed for %s: %s', clean_email, resend_err)
+        return ok_resend, 'resend', '' if ok_resend else resend_err
+
+    return False, 'none', 'email_provider_unavailable'
 
 
 def _deliver_otp_email(to_email: str, username: str, otp: str) -> bool:
@@ -4049,7 +4130,8 @@ def admin_broadcast_category_view(request):
     if not _has_admin_perm(request.user, 'can_export_csv'):
         return Response({'detail': 'Broadcast permission required.'}, status=status.HTTP_403_FORBIDDEN)
     bad_fields = _check_allowed_fields(
-        request.data, {'category', 'subject', 'message', 'channel', 'shop_ids', 'force'}
+        request.data,
+        {'category', 'subject', 'message', 'channel', 'shop_ids', 'recipient_emails', 'force'},
     )
     if bad_fields:
         return bad_fields
@@ -4058,10 +4140,34 @@ def admin_broadcast_category_view(request):
     message = (request.data.get('message') or '').strip()
     channel = (request.data.get('channel') or 'email').strip().lower()
     shop_ids = request.data.get('shop_ids')
+    recipient_emails = request.data.get('recipient_emails')
     force = bool(request.data.get('force', False))
 
+    if channel not in ('email', 'whatsapp', 'both'):
+        return Response({'detail': 'Invalid channel. Use email, whatsapp, or both.'}, status=status.HTTP_400_BAD_REQUEST)
+    if not subject:
+        return Response({'detail': 'Subject is required.'}, status=status.HTTP_400_BAD_REQUEST)
     if not message:
         return Response({'detail': 'Message is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    active_provider = 'none'
+    if channel in ('email', 'both'):
+        active_provider, provider_err = _get_broadcast_email_provider_status()
+        if active_provider == 'none':
+            logger.error('Broadcast blocked: %s', provider_err)
+            return Response(
+                {
+                    'detail': provider_err,
+                    'email_provider': 'none',
+                    'sent_count': 0,
+                    'failed_count': 0,
+                    'skipped_count': 0,
+                    'email_sent': [],
+                    'email_skipped': [],
+                    'email_failed': [],
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
     cooldown_cutoff = timezone.now() - timedelta(days=7)
     qs = Shop.objects.select_related('owner', 'card_slot')
@@ -4071,7 +4177,6 @@ def admin_broadcast_category_view(request):
         qs = qs.filter(business_category__iexact=category)
 
     email_sent, email_skipped, email_failed, wa_queue = [], [], [], []
-    # Pre-fetch recently pitched shop IDs in one query (eliminates AuditLog N+1 inside loop).
     recently_sent_ids = set(
         AuditLog.objects.filter(
             action='category_broadcast_email_sent',
@@ -4080,6 +4185,7 @@ def admin_broadcast_category_view(request):
         ).values_list('target_id', flat=True)
     )
 
+    email_tasks = []
     for shop in qs:
         owner = _get_shop_owner(shop)
         if _is_dummy_slot_shop(shop, owner):
@@ -4097,29 +4203,47 @@ def admin_broadcast_category_view(request):
             .replace('{slot_code}', slot_code)
             .replace('{city}', shop.city or '')
         )
+        personalized_subject = subject.replace('{shop_name}', shop.name).replace('{slot_code}', slot_code)
 
-        if channel in ('email', 'both') and email:
-            already_sent = str(shop.id) in recently_sent_ids
-            if already_sent and not force:
-                email_skipped.append({'shop_id': shop.id, 'email': email, 'reason': 'cooldown_7d'})
+        if channel in ('email', 'both'):
+            if not email:
+                email_failed.append({
+                    'shop_id': shop.id,
+                    'shop_name': shop.name,
+                    'email': '',
+                    'status': 'failed',
+                    'reason': 'missing_email',
+                    'error': 'Owner recovery email is empty.',
+                })
             else:
                 try:
-                    _send_broadcast_email(
-                        to_email=email,
-                        subject=subject.replace('{shop_name}', shop.name),
-                        body_text=personalized,
-                    )
-                    record_audit(
-                        request.user,
-                        'category_broadcast_email_sent',
-                        'shop',
-                        shop.id,
-                        {'email': email, 'category': shop.business_category or 'other'},
-                    )
-                    recently_sent_ids.add(str(shop.id))
-                    email_sent.append({'shop_id': shop.id, 'email': email})
-                except Exception as exc:
-                    email_failed.append({'shop_id': shop.id, 'email': email, 'error': str(exc)})
+                    validate_email(email)
+                except DjangoValidationError:
+                    email_failed.append({
+                        'shop_id': shop.id,
+                        'shop_name': shop.name,
+                        'email': email,
+                        'status': 'failed',
+                        'reason': 'invalid_email',
+                        'error': 'Invalid email address format.',
+                    })
+                else:
+                    already_sent = str(shop.id) in recently_sent_ids
+                    if already_sent and not force:
+                        email_skipped.append({
+                            'shop_id': shop.id,
+                            'shop_name': shop.name,
+                            'email': email,
+                            'status': 'skipped',
+                            'reason': 'cooldown_7d',
+                        })
+                    else:
+                        email_tasks.append({
+                            'shop': shop,
+                            'email': email,
+                            'subject': personalized_subject,
+                            'body': personalized,
+                        })
 
         if channel in ('whatsapp', 'both') and phone_digits:
             wa_queue.append({
@@ -4129,14 +4253,125 @@ def admin_broadcast_category_view(request):
                 'wa_link': f'https://wa.me/{phone_digits}?text={url_parse.quote(personalized)}',
             })
 
-    return Response({
+    # Optional direct recipient_emails list (never silently dropped)
+    if channel in ('email', 'both') and isinstance(recipient_emails, list) and recipient_emails:
+        seen_direct = {t['email'].lower() for t in email_tasks}
+        for raw_addr in recipient_emails:
+            addr = str(raw_addr or '').strip()
+            if not addr:
+                email_failed.append({
+                    'shop_id': None,
+                    'shop_name': 'Direct recipient',
+                    'email': '',
+                    'status': 'failed',
+                    'reason': 'missing_email',
+                    'error': 'Empty email entry.',
+                })
+                continue
+            try:
+                validate_email(addr)
+            except DjangoValidationError:
+                email_failed.append({
+                    'shop_id': None,
+                    'shop_name': 'Direct recipient',
+                    'email': addr,
+                    'status': 'failed',
+                    'reason': 'invalid_email',
+                    'error': 'Invalid email address format.',
+                })
+                continue
+            if addr.lower() in seen_direct:
+                continue
+            seen_direct.add(addr.lower())
+            email_tasks.append({
+                'shop': None,
+                'email': addr,
+                'subject': subject,
+                'body': message,
+            })
+
+    if channel in ('email', 'both') and not email_tasks and not email_skipped and not email_failed:
+        return Response(
+            {'detail': 'No eligible recipients matched the selected shops or filters.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    batches_processed = 0
+    for start in range(0, len(email_tasks), BROADCAST_BATCH_SIZE):
+        chunk = email_tasks[start : start + BROADCAST_BATCH_SIZE]
+        batches_processed += 1
+        conn = None
+        if active_provider in ('smtp', 'locmem'):
+            try:
+                conn = get_connection(fail_silently=False)
+                conn.open()
+            except Exception as exc:
+                logger.exception('Broadcast SMTP batch open failed: %s', exc)
+                conn = None
+
+        try:
+            for task in chunk:
+                shop = task['shop']
+                email = task['email']
+                ok, used_provider, reason = _send_broadcast_email(
+                    to_email=email,
+                    subject=task['subject'],
+                    body_text=task['body'],
+                    connection=conn,
+                    provider=active_provider,
+                )
+                if ok:
+                    if shop is not None:
+                        record_audit(
+                            request.user,
+                            'category_broadcast_email_sent',
+                            'shop',
+                            shop.id,
+                            {'email': email, 'category': shop.business_category or 'other', 'provider': used_provider},
+                        )
+                        recently_sent_ids.add(str(shop.id))
+                    email_sent.append({
+                        'shop_id': shop.id if shop else None,
+                        'shop_name': shop.name if shop else 'Direct recipient',
+                        'email': email,
+                        'status': 'sent',
+                        'provider': used_provider,
+                    })
+                else:
+                    email_failed.append({
+                        'shop_id': shop.id if shop else None,
+                        'shop_name': shop.name if shop else 'Direct recipient',
+                        'email': email,
+                        'status': 'failed',
+                        'reason': reason or 'delivery_failed',
+                        'error': reason or 'delivery_failed',
+                    })
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    resp_payload = {
         'category': category or 'all',
         'channel': channel,
+        'email_provider': active_provider,
+        'batches_processed': batches_processed,
+        'total_targeted': len(email_tasks) + len(email_skipped) + len(email_failed),
+        'sent_count': len(email_sent),
+        'skipped_count': len(email_skipped),
+        'failed_count': len(email_failed),
         'email_sent': email_sent,
         'email_skipped': email_skipped,
         'email_failed': email_failed,
         'wa_queue': wa_queue,
-    })
+    }
+    if channel in ('email', 'both') and email_tasks and not email_sent and email_failed:
+        resp_payload['detail'] = f"All {len(email_failed)} email deliveries failed. See email_failed for exact errors."
+        return Response(resp_payload, status=status.HTTP_502_BAD_GATEWAY)
+
+    return Response(resp_payload)
 
 
 def _has_valid_automation_key(request) -> bool:
