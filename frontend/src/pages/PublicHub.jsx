@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import api from '../api';
 import ParmsLogoMark from '../components/ParmsLogoMark';
+import { PublicHubSkeleton } from '../components/PageSkeletons';
+import { buildResponsiveImageProps } from '../lib/imageVariants';
 import SmartTapExtras from '../components/SmartTapExtras';
 
 const SPIN_REWARDS = [
@@ -888,12 +890,7 @@ export default function PublicHub() {
   ]);
 
   if (loading && !shop) {
-    return (
-      <div className="min-h-screen bg-[#04120C] flex flex-col items-center justify-center gap-3 p-6 text-center text-[#F3E6C4]">
-        <ParmsLogoMark className="h-14 w-14" />
-        <p className="text-xs font-medium">Loading {slug} hub...</p>
-      </div>
-    );
+    return <PublicHubSkeleton />;
   }
 
   if (shop?.claimable) {
@@ -984,6 +981,7 @@ export default function PublicHub() {
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
+          decoding="async"
           onError={() => {
             if (!hubBgFailed && hubBgUrl !== '/hub-bg.png') {
               setHubBgFailed(true);
@@ -1022,27 +1020,42 @@ export default function PublicHub() {
             <GoldFiligree className="left-0 top-0 h-16 w-28" />
             <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
 
-            {bannerUrl && (
-              <div className="relative z-10 mx-auto mb-4 w-full overflow-hidden rounded-2xl border border-[#D4A72C]/45 bg-slate-950/80">
-                <img
-                  src={bannerUrl}
-                  alt={`${shopName} banner`}
-                  referrerPolicy="no-referrer"
-                  className="max-h-[210px] w-full object-cover object-[50%_20%]"
-                />
-              </div>
-            )}
+            {bannerUrl && (() => {
+              const bannerProps = buildResponsiveImageProps(bannerUrl, null, '(max-width: 480px) 92vw, 420px');
+              return (
+                <div className="relative z-10 mx-auto mb-4 aspect-[16/9] w-full overflow-hidden rounded-2xl border border-[#D4A72C]/45 bg-slate-950/80">
+                  <img
+                    src={bannerProps.src}
+                    srcSet={bannerProps.srcSet}
+                    sizes={bannerProps.sizes}
+                    alt={`${shopName} banner`}
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    fetchPriority="high"
+                    className="h-full w-full object-cover object-[50%_20%]"
+                  />
+                </div>
+              );
+            })()}
 
             <div className="relative z-20 mx-auto mb-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border-2 border-[#E5C158] bg-white p-2 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-              {logoUrl && !logoFailed ? (
-                <img
-                  src={logoUrl}
-                  alt={`${shopName} logo`}
-                  referrerPolicy="no-referrer"
-                  onError={() => setLogoFailed(true)}
-                  className="h-full w-full object-contain"
-                />
-              ) : (
+              {logoUrl && !logoFailed ? (() => {
+                const logoProps = buildResponsiveImageProps(logoUrl, null, '96px');
+                return (
+                  <img
+                    src={logoProps.src}
+                    srcSet={logoProps.srcSet}
+                    sizes={logoProps.sizes}
+                    alt={`${shopName} logo`}
+                    width={80}
+                    height={80}
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    onError={() => setLogoFailed(true)}
+                    className="h-full w-full object-contain"
+                  />
+                );
+              })() : (
                 <ParmsLogoMark className="h-16 w-16" />
               )}
             </div>
@@ -1156,13 +1169,13 @@ export default function PublicHub() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-6 gap-1.5">
+              <div className="grid grid-cols-6 gap-1 sm:gap-1.5">
                 {[1, 2, 3, 4, 5, 6].map((n) => {
                   const earned = n <= stamps;
                   return (
                     <div
                       key={n}
-                      className={`flex h-11 items-center justify-center rounded-full text-xs font-bold ${
+                      className={`flex h-9 sm:h-11 items-center justify-center rounded-full text-xs font-bold ${
                         earned
                           ? 'border border-[#F2D16B] bg-gradient-to-b from-[#E5C158] to-[#A67C1E] text-[#091A12]'
                           : 'border border-dashed border-[#D4A72C]/50 bg-[#071B13]/80 text-[#9BB0A3]'

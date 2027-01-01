@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { buildResponsiveImageProps } from "@/lib/imageVariants";
 import { Textarea } from "@/components/ui/textarea";
 import { normalizeMediaUrl } from "@/components/owner/BrandingEditor";
 import ParmsLogoMark from "@/components/ParmsLogoMark";
@@ -373,30 +374,45 @@ export default function ReviewHelper() {
         <section className="overflow-hidden rounded-3xl border border-[#D4A72C]/40 bg-[#092318]/85 shadow-lg backdrop-blur-md">
           <div className="relative aspect-[4/3] w-full bg-gradient-to-br from-[#0A3524] via-[#0B291D] to-[#061811] flex items-center justify-center overflow-hidden">
             <BannerCompassOverlay />
-            {bannerSrc && !bannerBroken && (
-              <img
-                src={bannerSrc}
-                alt={`${shop?.name || "Shop"} banner`}
-                referrerPolicy="no-referrer"
-                onError={() => setBannerBroken(true)}
-                className="relative z-10 h-full w-full object-cover object-[50%_18%]"
-              />
-            )}
+            {bannerSrc && !bannerBroken && (() => {
+              const bProps = buildResponsiveImageProps(bannerSrc, null, "(max-width: 480px) 92vw, 420px");
+              return (
+                <img
+                  src={bProps.src}
+                  srcSet={bProps.srcSet}
+                  sizes={bProps.sizes}
+                  alt={`${shop?.name || "Shop"} banner`}
+                  referrerPolicy="no-referrer"
+                  decoding="async"
+                  fetchPriority="high"
+                  onError={() => setBannerBroken(true)}
+                  className="relative z-10 h-full w-full object-cover object-[50%_18%]"
+                />
+              );
+            })()}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-16 bg-gradient-to-t from-[#092318] via-[#092318]/45 to-transparent" />
           </div>
 
           <div className="px-4 pb-4 pt-0">
             <div className="-mt-8 mb-3 flex items-end justify-between gap-2">
               <div className="relative z-20 ml-1 flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#E5C158] bg-white p-1 shadow-[0_12px_28px_rgba(0,0,0,0.45)]">
-                {logoSrc && !logoBroken ? (
-                  <img
-                    src={logoSrc}
-                    alt={`${shop?.name || "Shop"} logo`}
-                    referrerPolicy="no-referrer"
-                    onError={() => setLogoBroken(true)}
-                    className="h-full w-full object-contain"
-                  />
-                ) : (
+                {logoSrc && !logoBroken ? (() => {
+                  const lProps = buildResponsiveImageProps(logoSrc, null, "64px");
+                  return (
+                    <img
+                      src={lProps.src}
+                      srcSet={lProps.srcSet}
+                      sizes={lProps.sizes}
+                      alt={`${shop?.name || "Shop"} logo`}
+                      width={56}
+                      height={56}
+                      referrerPolicy="no-referrer"
+                      decoding="async"
+                      onError={() => setLogoBroken(true)}
+                      className="h-full w-full object-contain"
+                    />
+                  );
+                })() : (
                   <ParmsLogoMark className="h-12 w-12" />
                 )}
               </div>

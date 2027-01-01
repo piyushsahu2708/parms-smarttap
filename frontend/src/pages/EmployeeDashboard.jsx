@@ -3,6 +3,7 @@ import { LogOut, Pencil, PlusCircle, QrCode, RefreshCw, Save, X } from 'lucide-r
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import api from '../api';
+import { EmptyState } from '../components/PageSkeletons';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -83,10 +84,11 @@ export default function EmployeeDashboard() {
         api.get(resolvePath('/employee/shops/'), { headers: getAuthHeaders() }),
         api.get(resolvePath('/employee/payouts/'), { headers: getAuthHeaders() }).catch(() => ({ data: [] })),
       ]);
-      const avail = Array.isArray(slotsRes.data) ? slotsRes.data : [];
+      const unwrapList = (val) => (Array.isArray(val) ? val : (Array.isArray(val?.results) ? val.results : []));
+      const avail = unwrapList(slotsRes.data);
       setSlots(avail);
-      setMyShops(Array.isArray(shopsRes.data) ? shopsRes.data : []);
-      setMyPayouts(Array.isArray(payoutsRes.data) ? payoutsRes.data : []);
+      setMyShops(unwrapList(shopsRes.data));
+      setMyPayouts(unwrapList(payoutsRes.data));
       setForm((prev) => {
         const stillValid = avail.some((s) => s.code === preserveCode || s.code === prev.card_code);
         return {
@@ -524,9 +526,12 @@ export default function EmployeeDashboard() {
         <section className="space-y-2.5">
           <h2 className="text-sm font-bold text-white">My Payout History ({myPayouts.length})</h2>
           {myPayouts.length === 0 ? (
-            <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs text-slate-400">
-              Abhi koi payout entry nahi hai.
-            </div>
+            <EmptyState
+              title="No payout entries yet"
+              description="Commissions from settled shop orders will appear here automatically."
+              actionLabel="Refresh Payouts"
+              onAction={() => loadData()}
+            />
           ) : (
             myPayouts.map((p) => (
               <div key={p.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs flex items-center justify-between gap-2">

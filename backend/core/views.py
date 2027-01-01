@@ -2,9 +2,12 @@ import base64
 import csv
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
+import re
 import secrets
+import socket
 from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from html import escape as html_escape
@@ -16,11 +19,14 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import EmailMultiAlternatives, send_mail
 from django.db import IntegrityError, connection, transaction
-from django.db.models import F, Sum
+from django.db.models import Count, DecimalField, F, Q, Sum, Value
+from django.db.models.functions import Coalesce, Greatest, TruncDate
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
@@ -30,7 +36,7 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.utils.text import slugify
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, BasePermission, IsAdminUser, IsAuthenticated
+from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 
@@ -69,6 +75,7 @@ from .serializers import (
     OwnerRegisterSerializer,
     ProductItemSerializer,
     ProductPlanSerializer,
+    QRScanEventSerializer,
     SalesOrderSerializer,
     SalesmanPayoutSerializer,
     ShopSerializer,
@@ -76,6 +83,18 @@ from .serializers import (
     UserProfileSerializer,
     ensure_admin_role,
     get_or_build_profile,
+)
+from .pagination import (
+    AuditLogCursorPagination,
+    BoundedPageNumberPagination,
+    QRScanCursorPagination,
+)
+from .logging_utils import record_security_event
+from .resilience import (
+    email_breaker,
+    enqueue_background_task,
+    razorpay_breaker,
+    webhook_breaker,
 )
 
 logger = logging.getLogger(__name__)
@@ -86,7 +105,78 @@ OTP_TTL_MINUTES = 10
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
 GENERIC_OTP_MESSAGE = 'If this email is registered, an OTP has been sent.'
+GENERIC_OTP_INVALID_MESSAGE = 'Invalid or expired OTP.'
+GENERIC_RESET_LINK_MESSAGE = 'If an account with that email exists, a password reset link has been sent.'
+GENERIC_RESET_LINK_INVALID_MESSAGE = 'Invalid or expired reset link.'
+GENERIC_TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Please try again later.'
 BOT_TOKENS = ('bot', 'crawler', 'spider', 'headless', 'preview', 'slurp', 'curl', 'python-requests')
+
+HUB_CACHE_TTL = 300
+SUMMARY_CACHE_TTL = 60
+
+
+def _get_cache_version(name: str) -> int:
+    try:
+        ver = cache.get(name)
+        if ver is None:
+            cache.set(name, 1, timeout=None)
+            return 1
+        return int(ver)
+    except Exception:
+        return 1
+
+
+def _bump_cache_version(name: str):
+    try:
+        cache.incr(name)
+    except ValueError:
+        try:
+            cache.set(name, 2, timeout=None)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def _invalidate_shop_caches(shop=None, slot_code: str = ''):
+    codes = set()
+    if slot_code:
+        codes.add(slot_code.strip().lower())
+    if shop is not None:
+        slot = getattr(shop, 'card_slot', None)
+        if slot and getattr(slot, 'code', None):
+            codes.add(slot.code.strip().lower())
+    keys = []
+    for code in codes:
+        keys.append(f'hub_cfg:{code}')
+        keys.append(f'rev_cfg:{code}')
+    try:
+        if keys:
+            cache.delete_many(keys)
+    except Exception:
+        pass
+    _bump_cache_version('dash_ver')
+
+
+def _invalidate_finance_caches():
+    _bump_cache_version('fin_ver')
+    _bump_cache_version('dash_ver')
+
+
+def _paginate_queryset(request, qs, serializer_cls, paginator_cls=BoundedPageNumberPagination):
+    paginator = paginator_cls()
+    page = paginator.paginate_queryset(qs, request)
+    if page is not None:
+        return paginator.get_paginated_response(serializer_cls(page, many=True).data)
+    return Response(serializer_cls(qs, many=True).data)
+
+
+def _paginate_items(request, items, paginator_cls=BoundedPageNumberPagination):
+    paginator = paginator_cls()
+    page = paginator.paginate_queryset(items, request)
+    if page is not None:
+        return paginator.get_paginated_response(page)
+    return Response(items)
 
 
 def _safe_csv_cell(value):
@@ -116,37 +206,52 @@ def _ensure_role_table_if_missing() -> bool:
         return False
 
 
-def _get_active_role_obj(user):
+def _get_role_obj_any(user):
     if not user or not user.is_authenticated:
         return None
     if not _table_exists(AdminRoleAssignment._meta.db_table):
         return None
     try:
-        return AdminRoleAssignment.objects.filter(user=user, is_active=True).first()
+        return AdminRoleAssignment.objects.filter(user=user).first()
     except Exception:
         return None
 
 
-def _is_super_admin(user) -> bool:
-    if not user or not user.is_authenticated:
+def _get_active_role_obj(user):
+    role_obj = _get_role_obj_any(user)
+    if role_obj and role_obj.is_active:
+        return role_obj
+    return None
+
+
+def _is_active_admin(user) -> bool:
+    """Deny-by-default admin check: respects deactivated AdminRoleAssignment rows."""
+    if not user or not user.is_authenticated or not user.is_active:
         return False
-    role_obj = _get_active_role_obj(user)
+    role_obj = _get_role_obj_any(user)
     if role_obj is not None:
-        return role_obj.role == AdminRoleAssignment.Role.SUPER_ADMIN
-    if not _table_exists(AdminRoleAssignment._meta.db_table):
-        return bool(user.is_superuser or user.is_staff)
+        return bool(role_obj.is_active)
+    # Fail closed for plain is_staff without an active role assignment;
+    # only allow implicit access for superusers.
+    return bool(user.is_superuser)
+
+
+def _is_super_admin(user) -> bool:
+    if not user or not user.is_authenticated or not user.is_active:
+        return False
+    role_obj = _get_role_obj_any(user)
+    if role_obj is not None:
+        return bool(role_obj.is_active and role_obj.role == AdminRoleAssignment.Role.SUPER_ADMIN)
     return bool(user.is_superuser)
 
 
 def _has_admin_perm(user, flag_name: str) -> bool:
+    if not _is_active_admin(user):
+        return False
     if _is_super_admin(user):
         return True
-    if not user or not user.is_authenticated:
-        return False
     role_obj = _get_active_role_obj(user)
     if not role_obj:
-        if not _table_exists(AdminRoleAssignment._meta.db_table):
-            return bool(user.is_staff or user.is_superuser)
         return False
     if role_obj.role == AdminRoleAssignment.Role.CO_ADMIN and flag_name in (
         'can_view_finance',
@@ -157,6 +262,11 @@ def _has_admin_perm(user, flag_name: str) -> bool:
     return bool(getattr(role_obj, flag_name, False))
 
 
+class IsActiveAdmin(BasePermission):
+    def has_permission(self, request, view):
+        return _is_active_admin(request.user)
+
+
 class IsSuperAdmin(BasePermission):
     def has_permission(self, request, view):
         return _is_super_admin(request.user)
@@ -165,12 +275,181 @@ class IsSuperAdmin(BasePermission):
 class IsApprovedEmployeeOrAdmin(BasePermission):
     def has_permission(self, request, view):
         user = request.user
-        if not user or not user.is_authenticated:
+        if not user or not user.is_authenticated or not user.is_active:
             return False
-        if user.is_staff or user.is_superuser:
+        if _is_active_admin(user):
             return True
         profile = get_or_build_profile(user)
-        return profile.role in ('employee', 'admin') and profile.approval_status == 'approved'
+        return profile.role == 'employee' and profile.approval_status == 'approved'
+
+
+def _check_allowed_fields(data, allowed_fields):
+    if not isinstance(data, dict):
+        return None
+    unexpected = sorted(set(data.keys()) - set(allowed_fields))
+    if unexpected:
+        return Response(
+            {
+                'detail': 'Unexpected or disallowed fields provided.',
+                'disallowed_fields': unexpected,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return None
+
+
+_BLOCKED_METADATA_HOSTS = frozenset({
+    'localhost',
+    'metadata.google.internal',
+    'metadata.goog',
+})
+
+_DATA_URI_RE = re.compile(
+    r'^data:(image/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$',
+    re.IGNORECASE,
+)
+
+_UPI_ID_RE = re.compile(r'^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9.-]{2,32}$')
+
+
+def _is_ip_disallowed(ip_obj) -> bool:
+    return bool(
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    )
+
+
+def _is_safe_public_http_url(value: str, resolve_dns: bool = False) -> bool:
+    s = (value or '').strip()
+    if not s:
+        return True
+    try:
+        parsed = url_parse.urlparse(s)
+    except Exception:
+        return False
+    if parsed.scheme.lower() not in ('http', 'https') or not parsed.hostname:
+        return False
+    host = parsed.hostname.strip().lower().rstrip('.')
+    if host in _BLOCKED_METADATA_HOSTS or host.endswith('.localhost') or host.endswith('.local'):
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        return not _is_ip_disallowed(ip_obj)
+    except ValueError:
+        pass
+    if resolve_dns:
+        try:
+            infos = socket.getaddrinfo(host, None)
+            for info in infos:
+                addr = info[4][0]
+                if _is_ip_disallowed(ipaddress.ip_address(addr)):
+                    return False
+        except socket.gaierror:
+            return False
+        except Exception:
+            return False
+    return True
+
+
+def _matches_image_magic(mime: str, raw_bytes: bytes) -> bool:
+    m = (mime or '').lower()
+    if m == 'image/png':
+        return raw_bytes.startswith(b'\x89PNG\r\n\x1a\n')
+    if m in ('image/jpeg', 'image/jpg'):
+        return raw_bytes.startswith(b'\xff\xd8\xff')
+    if m == 'image/gif':
+        return raw_bytes.startswith((b'GIF87a', b'GIF89a'))
+    if m == 'image/webp':
+        return len(raw_bytes) >= 12 and raw_bytes[:4] == b'RIFF' and raw_bytes[8:12] == b'WEBP'
+    return False
+
+
+def _validate_media_payload(value: str, max_bytes: int):
+    """Return (ok, error_message) for image URL or base64 raster data URI."""
+    s = (value or '').strip()
+    if not s:
+        return True, ''
+    low = s.lower()
+    if low.startswith('data:'):
+        match = _DATA_URI_RE.match(s)
+        if not match:
+            return False, 'Only PNG, JPEG, WebP, or GIF image uploads are allowed (SVG is blocked).'
+        mime, b64_data = match.group(1), match.group(2)
+        compact = ''.join(b64_data.split())
+        if len(compact) > (max_bytes * 4 // 3) + 16:
+            return False, 'Uploaded image exceeds maximum allowed size.'
+        try:
+            decoded = base64.b64decode(compact, validate=True)
+        except Exception:
+            return False, 'Invalid base64 image data.'
+        if not decoded or len(decoded) > max_bytes:
+            return False, 'Uploaded image exceeds maximum allowed size.'
+        if not _matches_image_magic(mime, decoded):
+            return False, 'Image file content does not match declared MIME type.'
+        return True, ''
+    if not _is_safe_public_http_url(s, resolve_dns=False):
+        return False, 'Image URL must be a valid public http/https URL.'
+    if len(s) > 2048:
+        return False, 'Image URL is too long.'
+    return True, ''
+
+
+def _is_safe_upi_value(value: str) -> bool:
+    s = (value or '').strip()
+    if not s:
+        return True
+    low = s.lower()
+    if low.startswith('upi://'):
+        return True
+    if low.startswith(('http://', 'https://')):
+        return _is_safe_public_http_url(s, resolve_dns=False)
+    return bool(_UPI_ID_RE.match(s))
+
+
+_SHOP_HTTP_URL_FIELDS = (
+    'google_review_url',
+    'website_url',
+    'instagram_url',
+    'linkedin_url',
+    'youtube_url',
+    'facebook_url',
+    'x_url',
+    'maps_url',
+)
+
+
+def _validate_shop_url_fields(mapping: dict):
+    """Validate http/https URL schemes and UPI format; return error Response or None."""
+    for field in _SHOP_HTTP_URL_FIELDS:
+        if field not in mapping:
+            continue
+        val = str(mapping.get(field) or '').strip()
+        if val and (not _is_safe_public_http_url(val, resolve_dns=False) or len(val) > 1000):
+            return Response(
+                {'detail': f'{field} must be a valid public http/https URL (max 1000 chars).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+    if 'upi_link' in mapping:
+        upi_val = str(mapping.get('upi_link') or '').strip()
+        if upi_val and (not _is_safe_upi_value(upi_val) or len(upi_val) > 255):
+            return Response(
+                {'detail': 'upi_link must be a valid UPI ID, upi:// link, or public http/https URL.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+    return None
+
+
+def _is_safe_media_url(value: str) -> bool:
+    ok, _ = _validate_media_payload(value, max_bytes=2_000_000)
+    return ok
+
+
+def _is_safe_external_url(value: str) -> bool:
+    return _is_safe_public_http_url(value, resolve_dns=False)
 
 
 class EmailOrUsernameLoginView(TokenObtainPairView):
@@ -183,23 +462,39 @@ class EmailOrUsernameLoginView(TokenObtainPairView):
         ).strip().lower()
 
         if not _cache_incr_limited(f'login_ip:{ip}', limit=10, window_seconds=900):
+            record_security_event('login_rate_limited_ip', request=request, details={'identifier': identifier})
             return Response(
                 {'detail': 'Bahut zyada login attempts hue hain. 15 minute baad dubara koshish karein.'},
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
         if identifier and not _cache_incr_limited(f'login_user:{identifier}', limit=5, window_seconds=900):
+            record_security_event('login_rate_limited_account', request=request, details={'identifier': identifier})
             return Response(
                 {'detail': 'Is account par bahut zyada failed attempts hue hain. 15 minute baad try karein.'},
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
-        response = super().post(request, *args, **kwargs)
+        try:
+            response = super().post(request, *args, **kwargs)
+        except Exception:
+            record_security_event(
+                'login_failed',
+                request=request,
+                details={'identifier': identifier, 'status_code': 400},
+            )
+            raise
         if response.status_code == status.HTTP_200_OK and identifier:
             try:
                 cache.delete(f'login_user:{identifier}')
             except Exception:
                 pass
+        elif response.status_code >= 400:
+            record_security_event(
+                'login_failed',
+                request=request,
+                details={'identifier': identifier, 'status_code': response.status_code},
+            )
         return response
 
 
@@ -398,18 +693,26 @@ def _resolve_owner_shop(request, code=None):
         shop = _find_user_shop(request.user, shop_id=raw_shop_id)
         if not shop:
             exists_elsewhere = Shop.objects.filter(id=raw_shop_id).exists() if str(raw_shop_id).isdigit() else False
-            if exists_elsewhere and not request.user.is_staff:
+            if exists_elsewhere and not _is_active_admin(request.user):
                 return None, Response({'detail': 'You do not own this shop.'}, status=status.HTTP_403_FORBIDDEN)
             return None, Response({'detail': 'Shop not found for this account.'}, status=status.HTTP_404_NOT_FOUND)
-        if code and shop.card_slot and shop.card_slot.code.lower() != code.strip().lower() and not request.user.is_staff:
+        if code and shop.card_slot and shop.card_slot.code.lower() != code.strip().lower() and not _is_active_admin(request.user):
             return None, Response({'detail': 'Slot mismatch for selected shop.'}, status=status.HTTP_403_FORBIDDEN)
         return shop, None
 
     if code:
+        clean_code = code.strip().lower()
         shops = _find_user_shops(request.user)
-        matched = next((s for s in shops if s.card_slot and s.card_slot.code.lower() == code.strip().lower()), None)
+        matched = next((s for s in shops if s.card_slot and s.card_slot.code.lower() == clean_code), None)
         if matched:
             return matched, None
+        slot = CardSlot.objects.filter(code__iexact=clean_code).first()
+        if slot is None:
+            return None, Response({'detail': 'Shop not found for this slot.'}, status=status.HTTP_404_NOT_FOUND)
+        slot_shop = _get_slot_shop(slot)
+        if _is_active_admin(request.user) and slot_shop is not None:
+            return slot_shop, None
+        return None, Response({'detail': 'You do not own this shop.'}, status=status.HTTP_403_FORBIDDEN)
 
     shop = _find_user_shop(request.user)
     if not shop:
@@ -486,6 +789,9 @@ def _send_otp_via_gmail_webhook(to_email: str, username: str, otp: str):
     webhook_url = (getattr(settings, 'GMAIL_WEBHOOK_URL', '') or '').strip()
     if not webhook_url:
         return False, 'GMAIL_WEBHOOK_URL not configured'
+    if not _is_safe_public_http_url(webhook_url, resolve_dns=True):
+        logger.error('Blocked unsafe GMAIL_WEBHOOK_URL')
+        return False, 'Unsafe webhook URL'
     secret = (getattr(settings, 'GMAIL_WEBHOOK_SECRET', '') or '').strip()
     raw_payload = json.dumps({
         'to': to_email,
@@ -500,9 +806,14 @@ def _send_otp_via_gmail_webhook(to_email: str, username: str, otp: str):
         headers['X-Webhook-Signature'] = sig
         headers['X-Webhook-Secret'] = secret
     req = url_request.Request(webhook_url, data=raw_payload, headers=headers, method='POST')
-    try:
-        with url_request.urlopen(req, timeout=15) as resp:
+    timeout = int(getattr(settings, 'EXTERNAL_HTTP_TIMEOUT', 10))
+
+    def _call():
+        with url_request.urlopen(req, timeout=timeout) as resp:
             return 200 <= resp.status < 300, ''
+
+    try:
+        return webhook_breaker.call(_call, fallback=lambda: (False, 'webhook_circuit_open'))
     except url_error.HTTPError as exc:
         return False, f'HTTP {exc.code}'
     except Exception as exc:
@@ -525,9 +836,14 @@ def _send_reset_email_via_resend(to_email, subject, text_body):
         headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
         method='POST',
     )
-    try:
-        with url_request.urlopen(req, timeout=15) as resp:
+    timeout = int(getattr(settings, 'EXTERNAL_HTTP_TIMEOUT', 10))
+
+    def _call():
+        with url_request.urlopen(req, timeout=timeout) as resp:
             return 200 <= resp.status < 300, ''
+
+    try:
+        return email_breaker.call(_call, fallback=lambda: (False, 'email_circuit_open'))
     except Exception as exc:
         return False, str(exc)
 
@@ -600,7 +916,7 @@ def _send_private_feedback_alert(shop, feedback_obj):
     }
 
     webhook_url = (getattr(settings, 'FEEDBACK_ALERT_WEBHOOK_URL', '') or '').strip()
-    if webhook_url:
+    if webhook_url and _is_safe_public_http_url(webhook_url, resolve_dns=True):
         try:
             raw = json.dumps(payload).encode('utf-8')
             headers = {'Content-Type': 'application/json'}
@@ -608,8 +924,13 @@ def _send_private_feedback_alert(shop, feedback_obj):
             if secret:
                 headers['X-Automation-Key'] = secret
             req = url_request.Request(webhook_url, data=raw, headers=headers, method='POST')
-            with url_request.urlopen(req, timeout=8):
-                pass
+            timeout = int(getattr(settings, 'EXTERNAL_HTTP_TIMEOUT', 10))
+
+            def _call_fb_webhook():
+                with url_request.urlopen(req, timeout=timeout):
+                    return True
+
+            webhook_breaker.call(_call_fb_webhook, fallback=False)
         except Exception:
             logger.exception('Feedback webhook alert failed for feedback_id=%s', feedback_obj.id)
 
@@ -694,10 +1015,18 @@ def _create_razorpay_order(amount_inr: Decimal, receipt: str, notes: dict):
         },
         method='POST',
     )
-    try:
-        with url_request.urlopen(req, timeout=15) as resp:
+    timeout = int(getattr(settings, 'EXTERNAL_HTTP_TIMEOUT', 10))
+
+    def _call_rzp():
+        with url_request.urlopen(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode('utf-8'))
             return {'key_id': key_id, 'order': body}, ''
+
+    try:
+        return razorpay_breaker.call(
+            _call_rzp,
+            fallback=lambda: (None, 'Payment gateway temporarily unavailable (circuit open).'),
+        )
     except Exception as exc:
         logger.exception('Razorpay order creation failed')
         return None, str(exc)
@@ -709,7 +1038,7 @@ def _normalize_gallery_images(raw):
     out = []
     for item in raw:
         val = str(item or '').strip()
-        if not val or len(val) > 1_500_000:
+        if not val or len(val) > 1_500_000 or not _is_safe_media_url(val):
             continue
         out.append(val)
         if len(out) >= 8:
@@ -730,7 +1059,7 @@ def _normalize_featured_videos(raw):
             title = str(item.get('title') or '').strip()[:120]
         else:
             continue
-        if not url or len(url) > 500:
+        if not url or len(url) > 500 or not _is_safe_external_url(url):
             continue
         out.append({'title': title, 'url': url})
         if len(out) >= 3:
@@ -744,9 +1073,39 @@ def health_check(request):
     return Response({'status': 'ok'}, status=status.HTTP_200_OK)
 
 
+@api_view(['GET', 'HEAD'])
+@permission_classes([AllowAny])
+def readiness_check(request):
+    """Deep readiness probe verifying database and cache connectivity for ALB target groups."""
+    db_ok = False
+    cache_ok = False
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1')
+            cursor.fetchone()
+        db_ok = True
+    except Exception:
+        logger.exception('Readiness DB check failed')
+
+    try:
+        cache.set('_ready_probe', '1', timeout=10)
+        cache_ok = cache.get('_ready_probe') == '1'
+    except Exception:
+        logger.exception('Readiness cache check failed')
+
+    healthy = db_ok and cache_ok
+    return Response(
+        {'status': 'ready' if healthy else 'degraded', 'db': db_ok, 'cache': cache_ok},
+        status=status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def register_owner_view(request):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'reg_owner_ip:{ip}', 10, 900):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     serializer = OwnerRegisterSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
@@ -800,6 +1159,9 @@ def register_owner_view(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def register_employee_view(request):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'reg_emp_ip:{ip}', 10, 900):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     serializer = EmployeeRegisterSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
@@ -838,26 +1200,22 @@ def register_employee_view(request):
 @permission_classes([IsAuthenticated])
 def auth_me_view(request):
     profile = get_or_build_profile(request.user)
-    role_obj = None
-    is_super = bool(request.user.is_superuser or request.user.is_staff)
-    try:
-        role_obj = _get_active_role_obj(request.user)
-        if role_obj is not None:
-            is_super = role_obj.role == AdminRoleAssignment.Role.SUPER_ADMIN
-    except Exception:
-        logger.exception('auth_me_view role read fallback')
+    is_active_adm = _is_active_admin(request.user)
+    is_super = _is_super_admin(request.user)
+    role_obj = _get_active_role_obj(request.user) if is_active_adm else None
 
     shops = _find_user_shops(request.user)
     shop = _find_user_shop(request.user)
     role_version = getattr(role_obj, 'role_version', 1) if role_obj else 1
+    admin_role_val = role_obj.role if role_obj else ('SUPER_ADMIN' if is_super else '')
     return Response({
         'id': request.user.id,
         'username': request.user.username,
         'email': request.user.email or '',
-        'is_staff': bool(request.user.is_staff),
-        'is_superuser': bool(request.user.is_superuser),
+        'is_staff': bool(request.user.is_staff and is_active_adm),
+        'is_superuser': bool(request.user.is_superuser and is_super),
         'role': profile.role,
-        'admin_role': role_obj.role if role_obj else ('SUPER_ADMIN' if is_super else 'ADMIN'),
+        'admin_role': admin_role_val,
         'role_version': role_version,
         'is_super_admin': is_super,
         'permissions': {
@@ -902,7 +1260,8 @@ def auth_forgot_password(request):
             ]
         if not _deliver_otp_email(email, target_users[0].username, otp):
             PasswordResetOTP.objects.filter(id__in=[r.id for r in created_records]).delete()
-            return Response({'detail': 'Unable to send OTP right now.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            logger.warning('Password reset OTP email delivery failed')
+            return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
     return Response({'message': GENERIC_OTP_MESSAGE}, status=status.HTTP_200_OK)
 
 
@@ -915,29 +1274,68 @@ def auth_reset_password(request):
     new_password = request.data.get('new_password') or ''
     if not email or not otp or len(new_password) < 8:
         return Response({'detail': 'Email, OTP, and password (min 8 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
+    if 'confirm_password' in request.data and request.data.get('confirm_password') != new_password:
+        return Response({'detail': 'Passwords do not match.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    ip = _get_client_ip(request)
+    if (
+        not _cache_incr_limited(f'otp_verify_ip:{ip}', 20, 900)
+        or not _cache_incr_limited(f'otp_verify_email:{email}', 10, 900)
+    ):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
     target_users = _resolve_target_users(email=email, username=username)
     if not target_users:
-        return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': GENERIC_OTP_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+
     user_ids = [u.id for u in target_users]
     now = timezone.now()
     with transaction.atomic():
-        records = list(PasswordResetOTP.objects.select_for_update().filter(user_id__in=user_ids, is_used=False).order_by('-created_at'))
+        records = list(
+            PasswordResetOTP.objects.select_for_update()
+            .filter(user_id__in=user_ids, is_used=False)
+            .order_by('-created_at')
+        )
         active_records = [r for r in records if not r.is_expired()]
         if not active_records:
-            return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'detail': GENERIC_OTP_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+
         primary = active_records[0]
-        if primary.is_locked() or not check_password(otp, primary.otp_hash):
+        otp_valid = (
+            not primary.is_locked()
+            and otp.isdigit()
+            and len(otp) == 6
+            and check_password(otp, primary.otp_hash)
+        )
+        if not otp_valid:
+            newly_locked = False
             for r in active_records:
                 r.attempts += 1
                 if r.is_locked():
                     r.is_used = True
                     r.consumed_at = now
-                r.save()
-            return Response({'detail': 'Invalid or expired OTP.'}, status=status.HTTP_400_BAD_REQUEST)
+                    newly_locked = True
+                r.save(update_fields=['attempts', 'is_used', 'consumed_at'])
+            if newly_locked:
+                record_audit(None, 'password_reset_otp_locked', 'user', target_users[0].id, {'method': 'otp'})
+                record_security_event('password_reset_otp_locked', request=request, details={'user_id': target_users[0].id})
+            return Response({'detail': GENERIC_OTP_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validate_password(new_password, user=target_users[0])
+        except DjangoValidationError as exc:
+            return Response({'detail': ' '.join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+
         for u in target_users:
             u.set_password(new_password)
             u.save(update_fields=['password'])
         PasswordResetOTP.objects.filter(user_id__in=user_ids, is_used=False).update(is_used=True, consumed_at=now)
+        record_audit(target_users[0], 'password_reset_completed', 'user', target_users[0].id, {'method': 'otp'})
+
+    try:
+        cache.delete(f'otp_verify_email:{email}')
+    except Exception:
+        pass
     return Response({'message': 'Password reset successful.'}, status=status.HTTP_200_OK)
 
 
@@ -945,17 +1343,42 @@ def auth_reset_password(request):
 @permission_classes([AllowAny])
 def password_reset_request(request):
     identifier = (request.data.get('email') or request.data.get('identifier') or '').strip()
-    user = User.objects.filter(email__iexact=identifier).first() or User.objects.filter(username__iexact=identifier).first()
+    if not identifier:
+        return Response({'detail': GENERIC_RESET_LINK_MESSAGE}, status=status.HTTP_200_OK)
+
+    ip = _get_client_ip(request)
+    id_key = identifier.lower()
+    if (
+        not _cache_incr_limited(f'pwreset_req_ip:{ip}', 15, 900)
+        or not _cache_incr_limited(f'pwreset_req_id:{id_key}', 5, 900)
+    ):
+        return Response({'detail': GENERIC_RESET_LINK_MESSAGE}, status=status.HTTP_200_OK)
+
+    user = (
+        User.objects.filter(email__iexact=identifier, is_active=True).order_by('id').first()
+        or User.objects.filter(username__iexact=identifier, is_active=True).first()
+    )
     if user and user.email:
+        cooldown_key = f'pwreset_cooldown:{user.id}'
+        if not _cache_incr_limited(cooldown_key, 1, OTP_RESEND_COOLDOWN_SECONDS):
+            return Response({'detail': GENERIC_RESET_LINK_MESSAGE}, status=status.HTTP_200_OK)
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
         reset_link = f'{_frontend_base_url()}/reset-password/{uid}/{token}'
         body = f'Hi {user.username},\n\nReset link:\n{reset_link}\n\n— Parms Group Company'
         try:
-            send_mail('Parms SmartTap — Reset Your Password', body, getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'), [user.email], fail_silently=False)
+            send_mail(
+                'Parms SmartTap — Reset Your Password',
+                body,
+                getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@parmsgroup.in'),
+                [user.email],
+                fail_silently=False,
+            )
         except Exception:
-            _send_reset_email_via_resend(user.email, 'Parms SmartTap — Reset Your Password', body)
-    return Response({'detail': 'If an account with that email exists, a password reset link has been sent.'}, status=status.HTTP_200_OK)
+            ok_resend, _ = _send_reset_email_via_resend(user.email, 'Parms SmartTap — Reset Your Password', body)
+            if not ok_resend:
+                logger.warning('Password reset link email delivery failed')
+    return Response({'detail': GENERIC_RESET_LINK_MESSAGE}, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
@@ -964,35 +1387,59 @@ def password_reset_confirm(request):
     uid = (request.data.get('uid') or '').strip()
     token = (request.data.get('token') or '').strip()
     new_password = request.data.get('new_password') or ''
-    if not uid or not token or len(new_password) < 6:
-        return Response({'detail': 'Invalid request or password too short.'}, status=status.HTTP_400_BAD_REQUEST)
-    try:
-        user = User.objects.get(pk=force_str(urlsafe_base64_decode(uid)))
-    except Exception:
-        return Response({'detail': 'Invalid reset link.'}, status=status.HTTP_400_BAD_REQUEST)
-    if not default_token_generator.check_token(user, token):
-        return Response({'detail': 'Reset link invalid or expired.'}, status=status.HTTP_400_BAD_REQUEST)
-    user.set_password(new_password)
-    user.save(update_fields=['password'])
+
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'pwreset_confirm_ip:{ip}', 20, 900):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    if len(new_password) < 8:
+        return Response({'detail': 'Password must be at least 8 characters.'}, status=status.HTTP_400_BAD_REQUEST)
+    if not uid or not token:
+        return Response({'detail': GENERIC_RESET_LINK_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        try:
+            pk = force_str(urlsafe_base64_decode(uid))
+            user = User.objects.select_for_update().get(pk=pk, is_active=True)
+        except Exception:
+            return Response({'detail': GENERIC_RESET_LINK_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not default_token_generator.check_token(user, token):
+            return Response({'detail': GENERIC_RESET_LINK_INVALID_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            return Response({'detail': ' '.join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(new_password)
+        user.save(update_fields=['password'])
+        record_audit(user, 'password_reset_completed', 'user', user.id, {'method': 'link'})
+
     return Response({'detail': 'Password updated successfully.'}, status=status.HTTP_200_OK)
-
-
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def shop_request_view(request):
-    return register_owner_view(request)
 
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def public_hub(request, code):
-    slot = get_object_or_404(CardSlot, code__iexact=code)
+    slot = get_object_or_404(
+        CardSlot.objects.select_related('shop', 'shop__owner', 'shop__branding_config'),
+        code__iexact=code,
+    )
     shop = _get_slot_shop(slot)
     owner = _get_shop_owner(shop) if shop else None
     if _is_dummy_slot_shop(shop, owner):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
     TapEvent.objects.create(shop=shop, event_type='hub_view')
     _record_qr_scan(request, slot.code, shop, QRScanEvent.QRKind.SOCIAL)
+
+    cache_key = f'hub_cfg:{slot.code.lower()}'
+    try:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+    except Exception:
+        pass
 
     google_review_url = shop.google_review_url or ''
     website_url = getattr(shop, 'website_url', '') or ''
@@ -1006,7 +1453,7 @@ def public_hub(request, code):
     maps_value = getattr(shop, 'maps_url', '') or ''
     gallery_images = getattr(shop, 'gallery_images', None)
     featured_videos = getattr(shop, 'featured_videos', None)
-    branding_cfg = ShopBrandingConfig.objects.filter(shop=shop).first()
+    branding_cfg = getattr(shop, 'branding_config', None)
     hub_bg_url = getattr(branding_cfg, 'hub_bg_url', '') or ''
 
     hub_links = [
@@ -1022,7 +1469,7 @@ def public_hub(request, code):
         {'key': 'maps', 'label': 'Google Maps', 'url': maps_value, 'priority': 10},
     ]
 
-    return Response({
+    payload = {
         'card_code': slot.code,
         'name': shop.name,
         'phone': getattr(shop, 'phone', '') or '',
@@ -1048,12 +1495,25 @@ def public_hub(request, code):
         'links': [item for item in hub_links if item['url']],
         'status': shop.status,
         'claimable': False,
-    })
+    }
+    try:
+        cache.set(cache_key, payload, timeout=HUB_CACHE_TTL)
+    except Exception:
+        pass
+    return Response(payload)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def public_hub_checkout_view(request, code):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'checkout_ip:{ip}', 15, 900):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    bad_fields = _check_allowed_fields(request.data, {'plan_code', 'amount'})
+    if bad_fields:
+        return bad_fields
+
     slot = get_object_or_404(CardSlot, code__iexact=code)
     shop = _get_slot_shop(slot)
     owner = _get_shop_owner(shop) if shop else None
@@ -1061,14 +1521,13 @@ def public_hub_checkout_view(request, code):
         return Response({'detail': 'Card slot is not active.'}, status=status.HTTP_404_NOT_FOUND)
 
     plan_code = (request.data.get('plan_code') or shop.plan_tier or 'starter').strip().lower()
+    if plan_code not in ('starter', 'growth', 'renewal'):
+        return Response({'detail': 'Invalid plan_code.'}, status=status.HTTP_400_BAD_REQUEST)
     plan = _get_or_create_default_plan(plan_code, shop)
-    try:
-        raw_amt = request.data.get('amount')
-        amount = Decimal(str(raw_amt)) if raw_amt not in (None, '') else plan.price_inr
-    except (InvalidOperation, TypeError):
-        return Response({'detail': 'Invalid amount.'}, status=status.HTTP_400_BAD_REQUEST)
+    # Never trust client-supplied amount for plan settlement; always derive from server plan pricing.
+    amount = plan.price_inr
     if amount <= 0:
-        return Response({'detail': 'Amount must be greater than 0.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': 'Plan pricing unavailable.'}, status=status.HTTP_400_BAD_REQUEST)
 
     with transaction.atomic():
         order = SalesOrder.objects.create(
@@ -1084,6 +1543,7 @@ def public_hub_checkout_view(request, code):
             payment_status=SalesOrder.PaymentStatus.UNPAID,
             payment_hold=False,
         )
+    _invalidate_finance_caches()
 
     rzp_data, rzp_err = _create_razorpay_order(
         amount_inr=amount,
@@ -1154,13 +1614,20 @@ def razorpay_webhook_view(request):
     except (ValueError, InvalidOperation, TypeError):
         return Response({'detail': 'Invalid order_id or amount.'}, status=status.HTTP_400_BAD_REQUEST)
 
+    currency = str(payment_entity.get('currency') or order_entity.get('currency') or 'INR').strip().upper()
+    if currency != 'INR':
+        return Response({'detail': 'Unsupported payment currency.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if amount_inr <= 0:
+        return Response({'detail': 'Invalid payment amount.'}, status=status.HTTP_400_BAD_REQUEST)
+
     try:
         with transaction.atomic():
             order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
             if PaymentTransaction.objects.filter(reference_no=payment_id).exists():
                 return Response({'ok': True, 'duplicate': True}, status=status.HTTP_200_OK)
 
-            paid_delta = amount_inr if amount_inr > 0 else order.balance_due
+            paid_delta = amount_inr
             PaymentTransaction.objects.create(
                 order=order,
                 amount=paid_delta,
@@ -1184,6 +1651,10 @@ def razorpay_webhook_view(request):
                 order.id,
                 {'payment_id': payment_id, 'amount': str(paid_delta)},
             )
+        _invalidate_shop_caches(shop=order.shop, slot_code=order.slot_code)
+        _invalidate_finance_caches()
+    except IntegrityError:
+        return Response({'ok': True, 'duplicate': True}, status=status.HTTP_200_OK)
     except SalesOrder.DoesNotExist:
         return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
     except Exception:
@@ -1196,12 +1667,37 @@ def razorpay_webhook_view(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def claim_slot_view(request, code):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'claim_slot_ip:{ip}', 10, 900):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    bad_fields = _check_allowed_fields(
+        request.data,
+        {
+            'access_token', 'shop_name', 'username', 'email', 'password',
+            'phone', 'city', 'business_category', 'category',
+            'google_review_url', 'whatsapp_number',
+        },
+    )
+    if bad_fields:
+        return bad_fields
+
+    provided_token = (request.data.get('access_token') or '').strip().upper()
+    if not provided_token:
+        return Response(
+            {'detail': 'Access token is required to claim this stand.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     with transaction.atomic():
         slot = get_object_or_404(CardSlot.objects.select_for_update(), code__iexact=code)
         shop = _get_slot_shop(slot)
         owner = _get_shop_owner(shop) if shop else None
         if slot.is_assigned or slot.is_claimed or (shop and not _is_dummy_slot_shop(shop, owner)):
             return Response({'detail': 'This slot is already claimed. Please sign in.'}, status=status.HTTP_409_CONFLICT)
+        expected_token = (slot.access_token or '').strip().upper()
+        if not expected_token or not hmac.compare_digest(provided_token, expected_token):
+            return Response({'detail': 'Invalid access token.'}, status=status.HTTP_403_FORBIDDEN)
 
         data = request.data
         shop_name = (data.get('shop_name') or '').strip()
@@ -1216,6 +1712,9 @@ def claim_slot_view(request, code):
 
         if not shop_name or not username or not email or len(password) < 6:
             return Response({'detail': 'shop_name, username, valid email, and password (min 6 chars) are required.'}, status=status.HTTP_400_BAD_REQUEST)
+        url_err = _validate_shop_url_fields({'google_review_url': google_review_url})
+        if url_err:
+            return url_err
         if User.objects.filter(username__iexact=username).exists():
             return Response({'detail': 'Username already taken.'}, status=status.HTTP_400_BAD_REQUEST)
         if User.objects.filter(email__iexact=email).exists():
@@ -1246,6 +1745,7 @@ def claim_slot_view(request, code):
         slot.claimed_at = timezone.now()
         slot.save(update_fields=['is_assigned', 'is_claimed', 'claimed_at'])
         record_audit(new_owner, 'slot_claimed', 'shop', shop.id, {'card_code': slot.code})
+    _invalidate_shop_caches(shop=shop, slot_code=slot.code)
 
     return Response({'detail': 'Slot claimed successfully.', 'username': new_owner.username, 'card_code': slot.code}, status=status.HTTP_200_OK)
 
@@ -1282,7 +1782,19 @@ def public_review_redirect(request, code):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def public_review_config(request, code):
-    slot = get_object_or_404(CardSlot, code__iexact=code)
+    clean_code = (code or '').strip().lower()
+    cache_key = f'rev_cfg:{clean_code}'
+    try:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+    except Exception:
+        pass
+
+    slot = get_object_or_404(
+        CardSlot.objects.select_related('shop', 'shop__owner', 'shop__branding_config'),
+        code__iexact=code,
+    )
     shop = _get_slot_shop(slot)
     owner = _get_shop_owner(shop) if shop else None
     if _is_dummy_slot_shop(shop, owner):
@@ -1294,14 +1806,14 @@ def public_review_config(request, code):
         {'id': 'recommend', 'label': 'Recommend', 'text': f'Highly recommend {shop.name} for quality and honest pricing.'},
     ]
 
-    branding_cfg = ShopBrandingConfig.objects.filter(shop=shop).first()
+    branding_cfg = getattr(shop, 'branding_config', None)
     templates = (
         branding_cfg.review_templates
         if branding_cfg and isinstance(branding_cfg.review_templates, list) and branding_cfg.review_templates
         else default_templates
     )
 
-    return Response({
+    payload = {
         'code': slot.code,
         'name': shop.name,
         'category': shop.business_category or 'Local Business',
@@ -1315,12 +1827,20 @@ def public_review_config(request, code):
             'review_templates': templates[:4],
             'require_phone_on_review': bool(getattr(branding_cfg, 'require_phone_on_review', False)),
         },
-    })
+    }
+    try:
+        cache.set(f'rev_cfg:{slot.code.lower()}', payload, timeout=HUB_CACHE_TTL)
+    except Exception:
+        pass
+    return Response(payload)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def public_event_ingest(request):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'pub_ev_ip:{ip}', 120, 60):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     code = (request.data.get('code') or '').strip().lower()
     event_type = (request.data.get('event_type') or 'view').strip().lower()
     if not code:
@@ -1353,28 +1873,48 @@ def public_event_ingest(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def public_feedback_create(request):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'pub_fb_ip:{ip}', 15, 900):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    bad_fields = _check_allowed_fields(
+        request.data,
+        {'code', 'rating', 'reason', 'message', 'contact_phone'},
+    )
+    if bad_fields:
+        return bad_fields
+
     code = (request.data.get('code') or '').strip().lower()
     message = (request.data.get('message') or '').strip()
     if not code or not message:
         return Response({'detail': 'code and message are required.'}, status=status.HTTP_400_BAD_REQUEST)
+    if len(message) > 2000:
+        return Response({'detail': 'Message must be 2000 characters or fewer.'}, status=status.HTTP_400_BAD_REQUEST)
 
     slot = get_object_or_404(CardSlot, code__iexact=code)
     shop = _get_slot_shop(slot)
-    if not shop:
+    if not shop or _is_dummy_slot_shop(shop, _get_shop_owner(shop)):
         return Response({'detail': 'Shop not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-    rating = request.data.get('rating')
-    reason = (request.data.get('reason') or 'Other').strip()
-    phone = (request.data.get('contact_phone') or '').strip()
+    raw_rating = request.data.get('rating')
+    try:
+        rating_int = int(raw_rating) if raw_rating is not None else 1
+    except (TypeError, ValueError):
+        return Response({'detail': 'Rating must be an integer between 1 and 5.'}, status=status.HTTP_400_BAD_REQUEST)
+    if rating_int < 1 or rating_int > 5:
+        return Response({'detail': 'Rating must be between 1 and 5.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    reason = (request.data.get('reason') or 'Other').strip()[:100]
+    phone = (request.data.get('contact_phone') or '').strip()[:25]
 
     obj = PrivateFeedback.objects.create(
         shop=shop,
-        rating=int(rating) if rating is not None else 1,
+        rating=rating_int,
         reason=reason,
         message=message,
         contact_phone=phone,
     )
-    _send_private_feedback_alert(shop, obj)
+    enqueue_background_task(_send_private_feedback_alert, shop, obj)
     return Response({'id': obj.id, 'ok': True}, status=status.HTTP_201_CREATED)
 
 
@@ -1396,6 +1936,16 @@ def owner_shop_view(request):
     if request.method == 'GET':
         return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
 
+    allowed_fields = {
+        'name', 'phone', 'city', 'business_category', 'google_review_url',
+        'whatsapp_number', 'website_url', 'instagram_url', 'linkedin_url',
+        'youtube_url', 'facebook_url', 'x_url', 'maps_url', 'upi_link',
+        'offer_banner', 'show_parms_branding',
+    }
+    bad_fields = _check_allowed_fields(request.data, allowed_fields | {'shop_id', 'account_email'})
+    if bad_fields:
+        return bad_fields
+
     if 'account_email' in request.data:
         new_email = _normalize_email(request.data.get('account_email'))
         if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=request.user.pk).exists():
@@ -1404,35 +1954,20 @@ def owner_shop_view(request):
         request.user.save(update_fields=['email'])
 
     shop_fields = _shop_field_names()
-    allowed_fields = {
-        'name', 'phone', 'city', 'business_category', 'google_review_url',
-        'whatsapp_number', 'website_url', 'instagram_url', 'linkedin_url',
-        'youtube_url', 'facebook_url', 'x_url', 'maps_url', 'upi_link',
-        'offer_banner', 'show_parms_branding',
-    }
     payload = {}
     for k, v in request.data.items():
         if k not in allowed_fields or k not in shop_fields:
             continue
-        if k == 'google_review_url':
-            cleaned_url = (v or '').strip()
-            if cleaned_url and not cleaned_url.startswith(('http://', 'https://')):
-                return Response(
-                    {'detail': 'Enter a valid http/https Google Review URL.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if len(cleaned_url) > 1000:
-                return Response(
-                    {'detail': 'Google Review URL 1000 characters se chhota hona chahiye.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            payload[k] = cleaned_url
-        else:
-            payload[k] = v
+        payload[k] = (v or '').strip() if k in _SHOP_HTTP_URL_FIELDS or k == 'upi_link' else v
+
+    url_err = _validate_shop_url_fields(payload)
+    if url_err:
+        return url_err
 
     serializer = ShopSerializer(shop, data=payload, partial=True)
     serializer.is_valid(raise_exception=True)
     serializer.save()
+    _invalidate_shop_caches(shop=shop)
     record_audit(request.user, 'owner_shop_updated', 'shop', shop.id, {'fields': sorted(payload.keys())})
     return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
 
@@ -1440,6 +1975,17 @@ def owner_shop_view(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def owner_claim_slot_by_token_view(request):
+    ip = _get_client_ip(request)
+    if (
+        not _cache_incr_limited(f'owner_claim_ip:{ip}', 10, 900)
+        or not _cache_incr_limited(f'owner_claim_user:{request.user.id}', 10, 900)
+    ):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    bad_fields = _check_allowed_fields(request.data, {'access_token'})
+    if bad_fields:
+        return bad_fields
+
     raw_token = (request.data.get('access_token') or '').strip().upper()
     if not raw_token:
         return Response({'detail': 'Access token is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -1502,6 +2048,7 @@ def owner_claim_slot_by_token_view(request):
             shop.id,
             {'card_code': slot.code},
         )
+    _invalidate_shop_caches(shop=shop, slot_code=slot.code)
 
     frontend_base = _frontend_base_url()
     api_base = _api_base_url(request)
@@ -1518,32 +2065,71 @@ def owner_claim_slot_by_token_view(request):
 @api_view(['PATCH'])
 @permission_classes([IsAuthenticated])
 def owner_shop_branding_view(request, code):
+    ip = _get_client_ip(request)
+    if (
+        not _cache_incr_limited(f'brand_upload_ip:{ip}', 20, 900)
+        or not _cache_incr_limited(f'brand_upload_user:{request.user.id}', 20, 900)
+    ):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
     shop, err_resp = _resolve_owner_shop(request, code=code)
     if err_resp:
         return err_resp
 
     data = request.data or {}
+    bad_fields = _check_allowed_fields(
+        data,
+        {
+            'shop_id', 'name', 'business_category', 'category',
+            'white_label_footer', 'branding', 'gallery_images', 'featured_videos',
+        },
+    )
+    if bad_fields:
+        return bad_fields
+
     branding_data = data.get('branding') if isinstance(data.get('branding'), dict) else {}
+    bad_branding = _check_allowed_fields(
+        branding_data,
+        {
+            'banner_url', 'logo_url', 'hub_bg_url', 'promo_text',
+            'require_phone_on_review', 'review_templates',
+            'gallery_images', 'featured_videos',
+        },
+    )
+    if bad_branding:
+        return bad_branding
 
     banner_url = str(branding_data.get('banner_url') or '').strip() if 'banner_url' in branding_data else None
     logo_url = str(branding_data.get('logo_url') or '').strip() if 'logo_url' in branding_data else None
     hub_bg_url = str(branding_data.get('hub_bg_url') or '').strip() if 'hub_bg_url' in branding_data else None
 
-    if banner_url and len(banner_url) > 2_000_000:
-        return Response(
-            {'detail': 'Banner image bahut badi hai. Chhoti image upload karein ya Drive link use karein.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    if logo_url and len(logo_url) > 1_000_000:
-        return Response(
-            {'detail': 'Logo image bahut badi hai. Chhoti image upload karein ya Drive link use karein.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    if hub_bg_url and len(hub_bg_url) > 2_000_000:
-        return Response(
-            {'detail': 'Background image bahut badi hai. Chhoti image upload karein ya Drive link use karein.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+    for val, max_bytes, label in (
+        (banner_url, 1_500_000, 'banner'),
+        (logo_url, 750_000, 'logo'),
+        (hub_bg_url, 1_500_000, 'background'),
+    ):
+        if val is not None:
+            ok, msg = _validate_media_payload(val, max_bytes=max_bytes)
+            if not ok:
+                return Response({'detail': f'Invalid {label}: {msg}'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if 'gallery_images' in data:
+        raw_gallery = data.get('gallery_images')
+        if not isinstance(raw_gallery, list):
+            return Response({'detail': 'gallery_images must be a list.'}, status=status.HTTP_400_BAD_REQUEST)
+        for item in raw_gallery[:8]:
+            ok, msg = _validate_media_payload(str(item or ''), max_bytes=1_100_000)
+            if not ok:
+                return Response({'detail': f'Invalid gallery image: {msg}'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if 'featured_videos' in data:
+        raw_videos = data.get('featured_videos')
+        if not isinstance(raw_videos, list):
+            return Response({'detail': 'featured_videos must be a list.'}, status=status.HTTP_400_BAD_REQUEST)
+        for item in raw_videos[:3]:
+            v_url = item.strip() if isinstance(item, str) else str((item or {}).get('url') or '').strip()
+            if v_url and not _is_safe_public_http_url(v_url, resolve_dns=False):
+                return Response({'detail': 'Featured video URLs must be valid public http/https URLs.'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
         update_fields = []
@@ -1591,6 +2177,7 @@ def owner_shop_branding_view(request, code):
             cfg.save()
 
         shop = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config').get(id=shop.id)
+        _invalidate_shop_caches(shop=shop, slot_code=code)
         record_audit(request.user, 'owner_branding_updated', 'shop', shop.id, {'code': code})
         return Response(_serialize_shop_with_user(shop, fallback_user=request.user))
     except Exception as exc:
@@ -1605,8 +2192,11 @@ def owner_feedback_list_view(request, code):
     if err_resp:
         return err_resp
 
-    qs = PrivateFeedback.objects.filter(shop=shop).order_by('is_resolved', '-created_at')[:100]
-    return Response([
+    qs = PrivateFeedback.objects.filter(shop=shop).order_by('is_resolved', '-created_at')
+    paginator = BoundedPageNumberPagination()
+    page = paginator.paginate_queryset(qs, request)
+    target = page if page is not None else qs
+    items = [
         {
             'id': fb.id,
             'rating': fb.rating,
@@ -1616,15 +2206,21 @@ def owner_feedback_list_view(request, code):
             'is_resolved': fb.is_resolved,
             'created_at': fb.created_at.isoformat() if fb.created_at else '',
         }
-        for fb in qs
-    ])
+        for fb in target
+    ]
+    if page is not None:
+        return paginator.get_paginated_response(items)
+    return Response(items)
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def owner_feedback_resolve_view(request, feedback_id):
+    bad_fields = _check_allowed_fields(request.data, {'is_resolved'})
+    if bad_fields:
+        return bad_fields
     fb = get_object_or_404(PrivateFeedback.objects.select_related('shop'), id=feedback_id)
-    if fb.shop.owner_id != request.user.id and not request.user.is_staff:
+    if fb.shop.owner_id != request.user.id and not _is_active_admin(request.user):
         return Response({'detail': 'You do not own this shop.'}, status=status.HTTP_403_FORBIDDEN)
 
     fb.is_resolved = bool(request.data.get('is_resolved')) if 'is_resolved' in request.data else not fb.is_resolved
@@ -1645,9 +2241,12 @@ def owner_followups_due_view(request, code):
         shop=shop,
         whatsapp_opt_in=True,
         last_visit_at__lte=cutoff,
-    ).exclude(followup_status='sent').order_by('last_visit_at')[:100]
+    ).exclude(followup_status='sent').order_by('last_visit_at')
+    paginator = BoundedPageNumberPagination()
+    page = paginator.paginate_queryset(qs, request)
+    target = page if page is not None else qs
     now = timezone.now()
-    return Response([
+    items = [
         {
             'id': c.id,
             'name': c.name or '',
@@ -1656,15 +2255,21 @@ def owner_followups_due_view(request, code):
             'days_since': max(30, (now - c.last_visit_at).days) if c.last_visit_at else 30,
             'followup_status': c.followup_status,
         }
-        for c in qs
-    ])
+        for c in target
+    ]
+    if page is not None:
+        return paginator.get_paginated_response(items)
+    return Response(items)
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def owner_followup_mark_sent(request, contact_id):
+    bad_fields = _check_allowed_fields(request.data, set())
+    if bad_fields:
+        return bad_fields
     contact = get_object_or_404(CustomerContact.objects.select_related('shop'), id=contact_id)
-    if contact.shop.owner_id != request.user.id and not request.user.is_staff:
+    if contact.shop.owner_id != request.user.id and not _is_active_admin(request.user):
         return Response({'detail': 'You do not own this shop.'}, status=status.HTTP_403_FORBIDDEN)
 
     contact.followup_status = 'sent'
@@ -1677,11 +2282,18 @@ def owner_followup_mark_sent(request, contact_id):
 @permission_classes([IsAuthenticated])
 def owner_requests_view(request):
     if request.method == 'GET':
-        qs = ChangeRequest.objects.select_related('shop').filter(requested_by=request.user)
+        qs = ChangeRequest.objects.select_related('shop', 'requested_by').filter(requested_by=request.user)
         raw_shop_id = request.query_params.get('shop_id') or request.headers.get('X-Shop-Id')
         if raw_shop_id and str(raw_shop_id).isdigit():
             qs = qs.filter(shop_id=int(raw_shop_id))
-        return Response(ChangeRequestSerializer(qs.order_by('-created_at'), many=True).data)
+        return _paginate_queryset(request, qs.order_by('-created_at'), ChangeRequestSerializer)
+
+    bad_fields = _check_allowed_fields(
+        request.data,
+        {'shop_id', 'requested_value', 'google_review_url', 'reason'},
+    )
+    if bad_fields:
+        return bad_fields
 
     shop, err_resp = _resolve_owner_shop(request)
     if err_resp:
@@ -1738,6 +2350,18 @@ def employee_available_slots(request):
 @permission_classes([IsApprovedEmployeeOrAdmin])
 def employee_onboard_shop(request):
     data = request.data or {}
+    bad_fields = _check_allowed_fields(
+        data,
+        {
+            'card_code', 'shop_name', 'owner_mode', 'owner_username',
+            'owner_email', 'owner_password', 'phone', 'city',
+            'business_category', 'google_review_url', 'whatsapp_number',
+            'website_url', 'instagram_url', 'linkedin_url', 'youtube_url',
+            'facebook_url', 'x_url', 'twitter_url', 'maps_url', 'upi_link',
+        },
+    )
+    if bad_fields:
+        return bad_fields
     card_code = (data.get('card_code') or '').strip().lower()
     shop_name = (data.get('shop_name') or '').strip()
     owner_mode = (data.get('owner_mode') or 'new').strip().lower()
@@ -1761,6 +2385,20 @@ def employee_onboard_shop(request):
     if not card_code or not shop_name:
         return Response({'detail': 'card_code and shop_name are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
+    url_err = _validate_shop_url_fields({
+        'google_review_url': google_review_url,
+        'website_url': website_url,
+        'instagram_url': instagram_url,
+        'linkedin_url': linkedin_url,
+        'youtube_url': youtube_url,
+        'facebook_url': facebook_url,
+        'x_url': x_url,
+        'maps_url': maps_url,
+        'upi_link': upi_link,
+    })
+    if url_err:
+        return url_err
+
     existing_owner = None
     if owner_mode == 'existing':
         if owner_email:
@@ -1769,6 +2407,8 @@ def employee_onboard_shop(request):
             existing_owner = User.objects.filter(username__iexact=owner_username, is_active=True).first()
         if not existing_owner:
             return Response({'detail': 'Existing owner not found for given email/username.'}, status=status.HTTP_404_NOT_FOUND)
+        if (existing_owner.is_staff or existing_owner.is_superuser) and not _is_super_admin(request.user):
+            return Response({'detail': 'Cannot attach a shop slot to an admin account.'}, status=status.HTTP_403_FORBIDDEN)
     else:
         if not owner_username or not owner_email or len(owner_password) < 6:
             return Response({'detail': 'Required fields missing.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -1837,6 +2477,7 @@ def employee_onboard_shop(request):
             shop.id,
             {'card_code': slot.code, 'owner': owner.username, 'owner_mode': owner_mode},
         )
+    _invalidate_shop_caches(shop=shop, slot_code=slot.code)
 
     return Response(_serialize_shop_with_user(shop), status=status.HTTP_201_CREATED)
 
@@ -1844,15 +2485,28 @@ def employee_onboard_shop(request):
 @api_view(['GET'])
 @permission_classes([IsApprovedEmployeeOrAdmin])
 def employee_shops_view(request):
-    qs = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').filter(onboarded_by=request.user).order_by('-created_at')
-    return Response([_serialize_shop_with_user(shop) for shop in qs])
+    qs = (
+        Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config')
+        .filter(onboarded_by=request.user)
+        .order_by('-created_at')
+    )
+    paginator = BoundedPageNumberPagination()
+    page = paginator.paginate_queryset(qs, request)
+    target = page if page is not None else qs
+    items = [_serialize_shop_with_user(shop) for shop in target]
+    if page is not None:
+        return paginator.get_paginated_response(items)
+    return Response(items)
 
 
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsApprovedEmployeeOrAdmin])
 def employee_shop_urls_view(request, shop_id):
-    shop = get_object_or_404(Shop.objects.select_related('card_slot', 'owner', 'onboarded_by'), id=shop_id)
-    is_admin_user = bool(request.user.is_staff or request.user.is_superuser or _is_super_admin(request.user))
+    shop = get_object_or_404(
+        Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config'),
+        id=shop_id,
+    )
+    is_admin_user = _is_active_admin(request.user)
     is_onboarder = shop.onboarded_by_id == request.user.id
     if not is_admin_user and not is_onboarder:
         return Response({'detail': 'You can only manage shops onboarded by you.'}, status=status.HTTP_403_FORBIDDEN)
@@ -1874,6 +2528,13 @@ def employee_shop_urls_view(request, shop_id):
         'x_url',
         'maps_url',
     )
+    bad_fields = _check_allowed_fields(data, set(url_fields))
+    if bad_fields:
+        return bad_fields
+
+    url_err = _validate_shop_url_fields(data)
+    if url_err:
+        return url_err
     updated_fields = []
     for field in url_fields:
         if field in data and field in shop_fields:
@@ -1884,6 +2545,7 @@ def employee_shop_urls_view(request, shop_id):
 
     if updated_fields:
         shop.save(update_fields=updated_fields)
+        _invalidate_shop_caches(shop=shop)
         record_audit(
             request.user,
             'employee_shop_urls_updated',
@@ -1896,16 +2558,22 @@ def employee_shop_urls_view(request, shop_id):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsApprovedEmployeeOrAdmin])
 def employee_payouts_view(request):
     qs = SalesmanPayout.objects.select_related('salesman', 'settled_by').filter(salesman=request.user)
-    return Response(SalesmanPayoutSerializer(qs[:100], many=True).data)
+    return _paginate_queryset(request, qs, SalesmanPayoutSerializer)
 
 
 @api_view(['POST'])
 @permission_classes([IsApprovedEmployeeOrAdmin])
 def employee_request_slots_view(request):
-    quantity = int(request.data.get('quantity') or 25)
+    bad_fields = _check_allowed_fields(request.data, {'quantity', 'city', 'reason'})
+    if bad_fields:
+        return bad_fields
+    try:
+        quantity = int(request.data.get('quantity') or 25)
+    except (TypeError, ValueError):
+        return Response({'detail': 'Quantity must be a valid integer.'}, status=status.HTTP_400_BAD_REQUEST)
     city = (request.data.get('city') or 'Pune').strip()
     reason = (request.data.get('reason') or '').strip()
     if quantity < 5 or quantity > 250:
@@ -1923,10 +2591,19 @@ def employee_request_slots_view(request):
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_dashboard_summary_view(request):
     city = (request.query_params.get('city') or '').strip()
     period_param = (request.query_params.get('period') or '7d').strip().lower()
+    dash_ver = _get_cache_version('dash_ver')
+    cache_key = f'dash_sum:v{dash_ver}:{period_param}:{city.lower() or "all"}'
+    try:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+    except Exception:
+        pass
+
     _, start_d, end_d, _, _ = _ist_period_bounds(period_param)
 
     shops_qs = Shop.objects.select_related('owner', 'card_slot')
@@ -1935,14 +2612,17 @@ def admin_dashboard_summary_view(request):
     shops = list(shops_qs)
     claimed_shops = [s for s in shops if not _is_dummy_slot_shop(s, _get_shop_owner(s))]
 
-    slots_qs = CardSlot.objects.select_related('shop', 'shop__owner')
-    total_slots = slots_qs.count()
+    slot_stats = CardSlot.objects.aggregate(
+        total_slots=Count('id'),
+        reserved_slots=Count('id', filter=Q(is_assigned=True)),
+    )
+    total_slots = slot_stats['total_slots'] or 0
+    reserved_slots = slot_stats['reserved_slots'] or 0
     claimed_codes = {
         s.card_slot.code.lower()
         for s in claimed_shops
         if getattr(s, 'card_slot', None) and getattr(s.card_slot, 'code', None)
     }
-    reserved_slots = slots_qs.filter(is_assigned=True).count()
     unclaimed_slots = max(0, total_slots - len(claimed_codes))
 
     try:
@@ -1951,12 +2631,21 @@ def admin_dashboard_summary_view(request):
         low_stock_items = 0
 
     try:
-        payouts_due = sum(
-            (
-                max(Decimal('0'), (p.earned_commission or Decimal('0')) - (p.paid_amount or Decimal('0')))
-                for p in SalesmanPayout.objects.exclude(status=SalesmanPayout.Status.PAID)
-            ),
-            Decimal('0'),
+        zero_dec = Value(Decimal('0.00'), output_field=DecimalField(max_digits=12, decimal_places=2))
+        payouts_due = (
+            SalesmanPayout.objects.exclude(status=SalesmanPayout.Status.PAID)
+            .aggregate(
+                due=Coalesce(
+                    Sum(
+                        Greatest(
+                            Coalesce(F('earned_commission'), zero_dec) - Coalesce(F('paid_amount'), zero_dec),
+                            zero_dec,
+                        )
+                    ),
+                    zero_dec,
+                )
+            )['due']
+            or Decimal('0')
         )
     except Exception:
         payouts_due = Decimal('0')
@@ -1966,20 +2655,36 @@ def admin_dashboard_summary_view(request):
 
     today_ist = timezone.now().astimezone(IST).date()
     days_window = 1 if period_param == 'today' else (30 if period_param == '30d' else 7)
+    window_start_day = today_ist - timedelta(days=days_window - 1)
+    window_start_dt = timezone.make_aware(datetime.combine(window_start_day, time.min), IST)
+    window_end_dt = timezone.make_aware(datetime.combine(today_ist, time.max), IST)
+
+    # Single grouped aggregation replaces 2*days_window per-day queries (up to 60 -> 1).
+    daily_map = {}
+    try:
+        ev_qs = QRScanEvent.objects.filter(
+            is_bot=False,
+            scanned_at__range=(window_start_dt, window_end_dt),
+        )
+        if city:
+            ev_qs = ev_qs.filter(shop__city__iexact=city)
+        for row in (
+            ev_qs.annotate(day=TruncDate('scanned_at', tzinfo=IST))
+            .values('day')
+            .annotate(
+                total_taps=Count('id'),
+                review_clicks=Count('id', filter=Q(qr_kind=QRScanEvent.QRKind.REVIEW)),
+            )
+        ):
+            if row['day']:
+                daily_map[row['day']] = (row['total_taps'] or 0, row['review_clicks'] or 0)
+    except Exception:
+        daily_map = {}
+
     taps_series = []
     for offset in range(days_window - 1, -1, -1):
         day = today_ist - timedelta(days=offset)
-        day_start = timezone.make_aware(datetime.combine(day, time.min), IST)
-        day_end = timezone.make_aware(datetime.combine(day, time.max), IST)
-        try:
-            ev_qs = QRScanEvent.objects.filter(is_bot=False, scanned_at__range=(day_start, day_end))
-            if city:
-                ev_qs = ev_qs.filter(shop__city__iexact=city)
-            total_taps = ev_qs.count()
-            review_clicks = ev_qs.filter(qr_kind=QRScanEvent.QRKind.REVIEW).count()
-        except Exception:
-            total_taps = 0
-            review_clicks = 0
+        total_taps, review_clicks = daily_map.get(day, (0, 0))
         taps_series.append({
             'date': day.isoformat(),
             'label': day.strftime('%d %b'),
@@ -2000,7 +2705,7 @@ def admin_dashboard_summary_view(request):
     except Exception:
         logger.exception('admin_dashboard_summary_view audit log fallback')
 
-    return Response({
+    payload = {
         'period': period_param,
         'city': city or 'All',
         'start_date': start_d.isoformat() if start_d else None,
@@ -2020,21 +2725,27 @@ def admin_dashboard_summary_view(request):
         },
         'taps_series': taps_series,
         'recent_logs': logs,
-    })
+    }
+    try:
+        cache.set(cache_key, payload, timeout=SUMMARY_CACHE_TTL)
+    except Exception:
+        pass
+    return Response(payload)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_shop_list(request):
-    shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-created_at')
+    shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config').order_by('-created_at')
     visible = [s for s in shops if not _is_dummy_slot_shop(s, _get_shop_owner(s))]
-    return Response([_serialize_shop_with_user(shop) for shop in visible])
+    items = [_serialize_shop_with_user(shop) for shop in visible]
+    return _paginate_items(request, items)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_pending_shops(request):
-    shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by').order_by('-created_at')
+    shops = Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config').order_by('-created_at')
     pending = []
     for shop in shops:
         owner = _get_shop_owner(shop)
@@ -2042,18 +2753,20 @@ def admin_pending_shops(request):
             continue
         if _is_dummy_slot_shop(shop, owner):
             pending.append(_serialize_shop_with_user(shop, fallback_user=owner))
-    return Response(pending)
+    return _paginate_items(request, pending)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_owner_accounts_view(request):
     owner_profiles = UserProfile.objects.select_related('user').filter(role='owner').order_by('-created_at')
     shops_by_owner = {}
+    owners_by_id = {}
     for s in Shop.objects.select_related('card_slot', 'owner').order_by('-created_at'):
         owner = _get_shop_owner(s)
         if not owner or owner.username.startswith('slot_'):
             continue
+        owners_by_id[owner.id] = owner
         shops_by_owner.setdefault(owner.id, []).append({
             'id': s.id,
             'name': s.name,
@@ -2083,7 +2796,7 @@ def admin_owner_accounts_view(request):
     for uid, u_shops in shops_by_owner.items():
         if uid in seen_user_ids:
             continue
-        u = User.objects.filter(id=uid).first()
+        u = owners_by_id.get(uid)
         if not u:
             continue
         rows.append({
@@ -2097,7 +2810,7 @@ def admin_owner_accounts_view(request):
             'shops': u_shops,
         })
 
-    return Response(rows)
+    return _paginate_items(request, rows)
 
 
 @api_view(['DELETE'])
@@ -2142,17 +2855,21 @@ def admin_purge_unclaimed_slots_view(request):
             slot.delete()
             removed_slots += 1
         record_audit(request.user, 'unclaimed_slots_purged', 'card_slot', 'all', {'removed_slots': removed_slots})
+    _invalidate_shop_caches()
     return Response({'detail': f'{removed_slots} unclaimed slots purged.', 'removed_slots': removed_slots})
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_slot_list(request):
     slots = CardSlot.objects.select_related('shop', 'shop__owner').order_by('code')
+    paginator = BoundedPageNumberPagination()
+    page = paginator.paginate_queryset(slots, request)
+    target = page if page is not None else slots
     api_base = _api_base_url(request)
     frontend_base = _frontend_base_url()
     result = []
-    for slot in slots:
+    for slot in target:
         shop = _get_slot_shop(slot)
         owner = _get_shop_owner(shop) if shop else None
         is_claimed = bool(shop) and not _is_dummy_slot_shop(shop, owner)
@@ -2170,11 +2887,13 @@ def admin_slot_list(request):
             'username': owner.username if is_claimed else '',
             'account_email': owner.email if is_claimed else '',
         })
+    if page is not None:
+        return paginator.get_paginated_response(result)
     return Response(result)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_slot_batches_view(request):
     batches = SlotBatch.objects.order_by('prefix', 'start_num', 'id')
     return Response([
@@ -2193,10 +2912,12 @@ def admin_slot_batches_view(request):
 
 
 @api_view(['DELETE'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_delete_slot_batch_view(request, batch_id):
     batch = get_object_or_404(SlotBatch, id=batch_id)
     delete_unclaimed_slots = str(request.query_params.get('delete_slots', 'false')).lower() in ('1', 'true', 'yes')
+    if delete_unclaimed_slots and not _has_admin_perm(request.user, 'can_delete_shops'):
+        return Response({'detail': 'Delete permission required to remove slots.'}, status=status.HTTP_403_FORBIDDEN)
     prefix = _normalize_prefix(batch.prefix)
     removed_slots = 0
 
@@ -2236,7 +2957,7 @@ def admin_delete_slot_batch_view(request, batch_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_create_slots_batch(request):
     prefix = _normalize_prefix(request.data.get('prefix'))
     city = (request.data.get('city') or 'Pune').strip()
@@ -2312,7 +3033,7 @@ def admin_create_slots_batch(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_approve_shop(request, shop_id):
     shop = get_object_or_404(Shop, id=shop_id)
     card_code = (request.data.get('card_code') or request.data.get('slot_code') or '').strip().lower()
@@ -2343,41 +3064,45 @@ def admin_approve_shop(request, shop_id):
         slot.claimed_at = timezone.now()
         slot.save(update_fields=['is_assigned', 'is_claimed', 'claimed_at'])
         record_audit(request.user, 'slot_assigned', 'shop', shop.id, {'card_code': card_code})
+    _invalidate_shop_caches(shop=shop, slot_code=card_code)
     return Response(_serialize_shop_with_user(shop))
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_switch_plan(request, shop_id):
-    shop = get_object_or_404(Shop, id=shop_id)
+    shop = get_object_or_404(Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config'), id=shop_id)
     shop.plan_tier = 'growth' if shop.plan_tier == 'starter' else 'starter'
     shop.save(update_fields=['plan_tier'])
+    _invalidate_shop_caches(shop=shop)
     record_audit(request.user, 'plan_switched', 'shop', shop.id, {'plan_tier': shop.plan_tier})
     return Response(_serialize_shop_with_user(shop))
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_toggle_review_lock(request, shop_id):
-    shop = get_object_or_404(Shop, id=shop_id)
+    shop = get_object_or_404(Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config'), id=shop_id)
     shop.review_url_locked = not shop.review_url_locked
     shop.save(update_fields=['review_url_locked'])
+    _invalidate_shop_caches(shop=shop)
     record_audit(request.user, 'review_lock_toggled', 'shop', shop.id, {'locked': shop.review_url_locked})
     return Response(_serialize_shop_with_user(shop))
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_toggle_shop_active(request, shop_id):
-    shop = get_object_or_404(Shop, id=shop_id)
+    shop = get_object_or_404(Shop.objects.select_related('card_slot', 'owner', 'onboarded_by', 'branding_config'), id=shop_id)
     shop.status = 'suspended' if shop.status == 'active' else 'active'
     shop.save(update_fields=['status'])
+    _invalidate_shop_caches(shop=shop)
     record_audit(request.user, 'shop_status_toggled', 'shop', shop.id, {'status': shop.status})
     return Response(_serialize_shop_with_user(shop))
 
 
 @api_view(['DELETE'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_delete_shop(request, shop_id):
     if not _has_admin_perm(request.user, 'can_delete_shops'):
         return Response({'detail': 'Owner permission required to delete shops.'}, status=status.HTTP_403_FORBIDDEN)
@@ -2397,22 +3122,23 @@ def admin_delete_shop(request, shop_id):
         if slot:
             _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
         record_audit(request.user, 'shop_deleted', 'shop', shop_id, {'name': shop_name, 'slot_code': slot_code, 'slot_reset': True})
+    _invalidate_shop_caches(slot_code=slot_code)
     return Response({'detail': f'Shop "{shop_name}" deleted and slot {slot_code} reset to Unclaimed Stand.'}, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_employee_list(request):
     status_filter = (request.query_params.get('status') or '').strip().lower()
     qs = UserProfile.objects.select_related('user', 'approved_by').filter(role='employee')
     if status_filter in ('pending', 'approved', 'rejected', 'suspended'):
         qs = qs.filter(approval_status=status_filter)
     profiles = qs.order_by('-created_at')
-    return Response(UserProfileSerializer(profiles, many=True).data)
+    return _paginate_queryset(request, profiles, UserProfileSerializer)
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsSuperAdmin])
 def admin_employee_action(request, profile_id, action_name):
     profile = get_object_or_404(UserProfile, id=profile_id, role='employee')
     now = timezone.now()
@@ -2506,6 +3232,7 @@ def admin_roles_view(request):
             },
         )
         record_audit(request.user, 'admin_role_assigned', 'admin_role', assignment.id, {'target_user': target_user.username, 'before': before_state, 'after': {'role': assignment.role, 'role_version': next_version}})
+        record_security_event('admin_role_assigned', request=request, user=request.user, details={'target_user': target_user.username, 'role': assignment.role})
     return Response(AdminRoleAssignmentSerializer(assignment).data, status=status.HTTP_201_CREATED)
 
 
@@ -2522,13 +3249,22 @@ def admin_role_detail_view(request, assignment_id):
             target_username = assignment.user.username
             assignment.delete()
             record_audit(request.user, 'admin_role_revoked', 'admin_role', assignment_id, {'target_user': target_username})
+            record_security_event('admin_role_revoked', request=request, user=request.user, details={'target_user': target_username})
             return Response({'detail': 'Role revoked.'}, status=status.HTTP_200_OK)
         data = request.data
         role = (data.get('role') or assignment.role).strip().upper()
         if role not in AdminRoleAssignment.Role.values:
             return Response({'detail': 'Invalid role.'}, status=status.HTTP_400_BAD_REQUEST)
+        next_is_active = bool(data.get('is_active', assignment.is_active))
+        if assignment.user_id == request.user.id and (
+            not next_is_active or role != AdminRoleAssignment.Role.SUPER_ADMIN
+        ):
+            return Response(
+                {'detail': 'Cannot demote or deactivate your own super admin role.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         assignment.role = role
-        assignment.is_active = bool(data.get('is_active', assignment.is_active))
+        assignment.is_active = next_is_active
         for flag in (
             'can_view_finance',
             'can_settle_payouts',
@@ -2549,18 +3285,24 @@ def admin_role_detail_view(request, assignment_id):
             assignment.id,
             {'role': assignment.role, 'is_active': assignment.is_active, 'role_version': assignment.role_version},
         )
+        record_security_event(
+            'admin_role_updated',
+            request=request,
+            user=request.user,
+            details={'assignment_id': assignment.id, 'role': assignment.role, 'is_active': assignment.is_active},
+        )
     return Response(AdminRoleAssignmentSerializer(assignment).data)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_request_list(request):
     reqs = ChangeRequest.objects.select_related('shop', 'requested_by', 'reviewed_by').order_by('-created_at')
-    return Response(ChangeRequestSerializer(reqs, many=True).data)
+    return _paginate_queryset(request, reqs, ChangeRequestSerializer)
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_request_review(request, req_id, decision):
     change_req = get_object_or_404(ChangeRequest.objects.select_related('shop'), id=req_id)
     if decision not in ('approve', 'reject'):
@@ -2588,6 +3330,7 @@ def admin_request_review(request, req_id, decision):
             if decision == 'approve' and change_req.request_type == 'review_url_change' and change_req.shop:
                 change_req.shop.google_review_url = new_url
                 change_req.shop.save(update_fields=['google_review_url'])
+                _invalidate_shop_caches(shop=change_req.shop)
             change_req.save()
             record_audit(request.user, f'request_{decision}d', 'change_request', change_req.id, {'type': change_req.request_type})
     except Exception as exc:
@@ -2598,14 +3341,14 @@ def admin_request_review(request, req_id, decision):
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_audit_logs(request):
-    logs = AuditLog.objects.select_related('actor').order_by('-created_at')[:150]
-    return Response(AuditLogSerializer(logs, many=True).data)
+    logs = AuditLog.objects.select_related('actor').order_by('-created_at', '-id')
+    return _paginate_queryset(request, logs, AuditLogSerializer, paginator_cls=AuditLogCursorPagination)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_qr_scans_view(request):
     city = (request.query_params.get('city') or '').strip()
     include_bots = str(request.query_params.get('include_bots') or 'false').lower() == 'true'
@@ -2616,22 +3359,28 @@ def admin_qr_scans_view(request):
     week_start = timezone.make_aware(datetime.combine(today_ist - timedelta(days=today_ist.weekday()), time.min), IST)
     month_start = timezone.make_aware(datetime.combine(today_ist.replace(day=1), time.min), IST)
 
-    qs = QRScanEvent.objects.select_related('shop')
+    qs = QRScanEvent.objects.all()
     if not include_bots:
         qs = qs.filter(is_bot=False)
     if city:
         qs = qs.filter(shop__city__iexact=city)
 
-    scanned_codes = set(qs.values_list('slot_code', flat=True))
+    # Single conditional aggregate query replaces 3 separate count() calls.
+    scan_counts = qs.aggregate(
+        scans_today=Count('id', filter=Q(scanned_at__gte=today_start)),
+        scans_week=Count('id', filter=Q(scanned_at__gte=week_start)),
+        scans_month=Count('id', filter=Q(scanned_at__gte=month_start)),
+    )
+    scanned_codes = {c.lower() for c in qs.values_list('slot_code', flat=True).distinct()}
     zero_slots = [
         {'code': s.code, 'shop_name': (_get_slot_shop(s).name if _get_slot_shop(s) else 'Unclaimed Stand')}
         for s in CardSlot.objects.select_related('shop').order_by('code')
-        if s.code.lower() not in {c.lower() for c in scanned_codes}
+        if s.code.lower() not in scanned_codes
     ]
     return Response({
-        'scans_today': qs.filter(scanned_at__gte=today_start).count(),
-        'scans_week': qs.filter(scanned_at__gte=week_start).count(),
-        'scans_month': qs.filter(scanned_at__gte=month_start).count(),
+        'scans_today': scan_counts['scans_today'] or 0,
+        'scans_week': scan_counts['scans_week'] or 0,
+        'scans_month': scan_counts['scans_month'] or 0,
         'active_slots_count': len(scanned_codes),
         'zero_scan_slots_count': len(zero_slots),
         'top_shops': [] if only_zero else [],
@@ -2639,12 +3388,37 @@ def admin_qr_scans_view(request):
     })
 
 
+@api_view(['GET'])
+@permission_classes([IsActiveAdmin])
+def admin_qr_scan_events_view(request):
+    """Cursor-paginated high-volume QR scan event stream."""
+    city = (request.query_params.get('city') or '').strip()
+    qr_kind = (request.query_params.get('qr_kind') or '').strip().upper()
+    include_bots = str(request.query_params.get('include_bots') or 'false').lower() == 'true'
+
+    qs = QRScanEvent.objects.select_related('shop').order_by('-scanned_at', '-id')
+    if not include_bots:
+        qs = qs.filter(is_bot=False)
+    if city:
+        qs = qs.filter(shop__city__iexact=city)
+    if qr_kind in QRScanEvent.QRKind.values:
+        qs = qs.filter(qr_kind=qr_kind)
+    return _paginate_queryset(request, qs, QRScanEventSerializer, paginator_cls=QRScanCursorPagination)
+
+
 @api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_products_view(request):
     if request.method == 'GET':
         return Response(ProductItemSerializer(ProductItem.objects.all(), many=True).data)
+    if not _has_admin_perm(request.user, 'can_manage_expenses'):
+        return Response({'detail': 'Product management permission required.'}, status=status.HTTP_403_FORBIDDEN)
     data = request.data
+    bad_fields = _check_allowed_fields(
+        data, {'sku', 'name', 'kind', 'default_price_inr', 'default_unit_cost_inr'}
+    )
+    if bad_fields:
+        return bad_fields
     item, _ = ProductItem.objects.update_or_create(
         sku=(data.get('sku') or '').strip().upper(),
         defaults={
@@ -2658,11 +3432,18 @@ def admin_products_view(request):
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_plans_view(request):
     if request.method == 'GET':
         return Response(ProductPlanSerializer(ProductPlan.objects.order_by('id'), many=True).data)
+    if not _is_super_admin(request.user):
+        return Response({'detail': 'Super admin permission required to edit pricing plans.'}, status=status.HTTP_403_FORBIDDEN)
     data = request.data
+    bad_fields = _check_allowed_fields(
+        data, {'code', 'name', 'price_inr', 'commission_type', 'commission_value'}
+    )
+    if bad_fields:
+        return bad_fields
     plan, _ = ProductPlan.objects.update_or_create(
         code=(data.get('code') or '').strip().lower(),
         defaults={
@@ -2676,17 +3457,41 @@ def admin_plans_view(request):
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_orders_view(request):
+    if not _has_admin_perm(request.user, 'can_view_finance'):
+        return Response({'detail': 'Finance permission required.'}, status=status.HTTP_403_FORBIDDEN)
     if request.method == 'GET':
-        qs = SalesOrder.objects.select_related('shop', 'salesman', 'plan').prefetch_related('transactions', 'refunds', 'items__product')
-        return Response(SalesOrderSerializer(qs[:200], many=True).data)
+        qs = (
+            SalesOrder.objects.select_related('shop', 'salesman', 'plan')
+            .prefetch_related(
+                'transactions__recorded_by',
+                'refunds__processed_by',
+                'items__product',
+            )
+            .order_by('-created_at')
+        )
+        return _paginate_queryset(request, qs, SalesOrderSerializer)
     data = request.data
+    bad_fields = _check_allowed_fields(
+        data,
+        {
+            'shop_id', 'plan_code', 'gross_amount', 'discount_amount',
+            'initial_paid_amount', 'payment_hold', 'payment_method', 'reference_no',
+        },
+    )
+    if bad_fields:
+        return bad_fields
     shop = get_object_or_404(Shop, id=data.get('shop_id'))
     plan = _get_or_create_default_plan(data.get('plan_code'), shop)
-    gross = Decimal(str(data.get('gross_amount') or plan.price_inr))
-    discount = Decimal(str(data.get('discount_amount') or '0'))
-    paid = Decimal(str(data.get('initial_paid_amount') or '0'))
+    try:
+        gross = Decimal(str(data.get('gross_amount') if data.get('gross_amount') not in (None, '') else plan.price_inr))
+        discount = Decimal(str(data.get('discount_amount') or '0'))
+        paid = Decimal(str(data.get('initial_paid_amount') or '0'))
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid numeric amount.'}, status=status.HTTP_400_BAD_REQUEST)
+    if gross <= 0 or discount < 0 or discount > gross or paid < 0 or paid > (gross - discount):
+        return Response({'detail': 'Invalid gross, discount, or initial paid amount.'}, status=status.HTTP_400_BAD_REQUEST)
     with transaction.atomic():
         order = SalesOrder.objects.create(
             shop=shop,
@@ -2704,13 +3509,22 @@ def admin_orders_view(request):
         if paid > 0:
             PaymentTransaction.objects.create(order=order, amount=paid, method=(data.get('payment_method') or 'UPI').upper(), reference_no=(data.get('reference_no') or '').strip() or None, recorded_by=request.user)
         record_audit(request.user, 'order_created', 'sales_order', order.id, {'shop_id': shop.id, 'gross': str(gross)})
+    _invalidate_finance_caches()
     return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_record_payment_view(request, order_id):
-    amount = Decimal(str(request.data.get('amount') or '0'))
+    if not _has_admin_perm(request.user, 'can_view_finance'):
+        return Response({'detail': 'Finance permission required.'}, status=status.HTTP_403_FORBIDDEN)
+    bad_fields = _check_allowed_fields(request.data, {'amount', 'method', 'reference_no'})
+    if bad_fields:
+        return bad_fields
+    try:
+        amount = Decimal(str(request.data.get('amount') or '0'))
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid payment amount.'}, status=status.HTTP_400_BAD_REQUEST)
     if amount <= 0:
         return Response({'detail': 'Payment amount must be > 0.'}, status=status.HTTP_400_BAD_REQUEST)
     try:
@@ -2723,14 +3537,17 @@ def admin_record_payment_view(request, order_id):
                 order.payment_hold = False
             order.save(update_fields=['paid_amount', 'payment_status', 'payment_hold'])
             record_audit(request.user, 'payment_recorded', 'sales_order', order.id, {'amount': str(amount)})
+        _invalidate_finance_caches()
     except IntegrityError:
         return Response({'detail': 'Duplicate payment reference_no.'}, status=status.HTTP_400_BAD_REQUEST)
     return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_toggle_order_hold_view(request, order_id):
+    if not _has_admin_perm(request.user, 'can_view_finance'):
+        return Response({'detail': 'Finance permission required.'}, status=status.HTTP_403_FORBIDDEN)
     with transaction.atomic():
         order = SalesOrder.objects.select_for_update().select_related('shop').get(id=order_id)
         order.payment_hold = not order.payment_hold
@@ -2739,18 +3556,30 @@ def admin_toggle_order_hold_view(request, order_id):
             order.shop.status = 'suspended' if order.payment_hold else ('active' if order.paid_amount > 0 else order.shop.status)
             order.shop.save(update_fields=['status'])
         record_audit(request.user, 'order_hold_toggled', 'sales_order', order.id, {'payment_hold': order.payment_hold})
+    _invalidate_shop_caches(shop=order.shop, slot_code=order.slot_code)
+    _invalidate_finance_caches()
     return Response(SalesOrderSerializer(order).data)
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_refund_order_view(request, order_id):
     if not _has_admin_perm(request.user, 'can_issue_refunds'):
         return Response({'detail': 'Refund permission required.'}, status=status.HTTP_403_FORBIDDEN)
-    amount = Decimal(str(request.data.get('amount') or '0'))
+    bad_fields = _check_allowed_fields(request.data, {'amount', 'reason'})
+    if bad_fields:
+        return bad_fields
+    try:
+        amount = Decimal(str(request.data.get('amount') or '0'))
+    except (InvalidOperation, TypeError):
+        return Response({'detail': 'Invalid refund amount.'}, status=status.HTTP_400_BAD_REQUEST)
+    if amount <= 0:
+        return Response({'detail': 'Refund amount must be > 0.'}, status=status.HTTP_400_BAD_REQUEST)
     reason = (request.data.get('reason') or 'Refund issued').strip()
     with transaction.atomic():
         order = SalesOrder.objects.select_for_update().get(id=order_id)
+        if amount > (order.paid_amount or Decimal('0')):
+            return Response({'detail': 'Refund amount cannot exceed paid amount.'}, status=status.HTTP_400_BAD_REQUEST)
         net = max(order.gross_amount - order.discount_amount, Decimal('0'))
         clawback = min(order.commission_earned, (order.commission_earned * min(amount / net, Decimal('1'))).quantize(Decimal('0.01'))) if net > 0 else Decimal('0')
         RefundRecord.objects.create(order=order, amount=amount, reason=reason, commission_clawback=clawback, processed_by=request.user)
@@ -2760,28 +3589,41 @@ def admin_refund_order_view(request, order_id):
         _recalc_order_status(order)
         order.save(update_fields=['refunded_amount', 'paid_amount', 'commission_earned', 'payment_status'])
         record_audit(request.user, 'order_refunded', 'sales_order', order.id, {'amount': str(amount)})
+    _invalidate_finance_caches()
     return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_expenses_view(request):
     if request.method == 'GET':
-        return Response(ExpenseSerializer(Expense.objects.select_related('created_by')[:200], many=True).data)
+        if not (_has_admin_perm(request.user, 'can_view_finance') or _has_admin_perm(request.user, 'can_manage_expenses')):
+            return Response({'detail': 'Finance view permission required.'}, status=status.HTTP_403_FORBIDDEN)
+        return _paginate_queryset(request, Expense.objects.select_related('created_by'), ExpenseSerializer)
     if not _has_admin_perm(request.user, 'can_manage_expenses'):
         return Response({'detail': 'Expense permission required.'}, status=status.HTTP_403_FORBIDDEN)
+    bad_fields = _check_allowed_fields(
+        request.data, {'category', 'city', 'amount', 'expense_date', 'vendor', 'reference_no', 'notes'}
+    )
+    if bad_fields:
+        return bad_fields
     serializer = ExpenseSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     expense = serializer.save(created_by=request.user)
+    _invalidate_finance_caches()
     record_audit(request.user, 'expense_created', 'expense', expense.id, {'amount': str(expense.amount)})
     return Response(ExpenseSerializer(expense).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_batch_costs_view(request):
     if request.method == 'GET':
+        if not _has_admin_perm(request.user, 'can_view_finance'):
+            return Response({'detail': 'Finance view permission required.'}, status=status.HTTP_403_FORBIDDEN)
         return Response(SlotBatchCostSerializer(SlotBatchCost.objects.all()[:100], many=True).data)
+    if not _has_admin_perm(request.user, 'can_manage_expenses'):
+        return Response({'detail': 'Expense permission required.'}, status=status.HTTP_403_FORBIDDEN)
     serializer = SlotBatchCostSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     batch_cost = serializer.save()
@@ -2789,10 +3631,10 @@ def admin_batch_costs_view(request):
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_inventory_view(request):
     if request.method == 'GET':
-        return Response(InventoryItemSerializer(InventoryItem.objects.all()[:200], many=True).data)
+        return _paginate_queryset(request, InventoryItem.objects.all(), InventoryItemSerializer)
     data = request.data
     item, _ = InventoryItem.objects.update_or_create(
         sku=(data.get('sku') or '').strip().upper(),
@@ -2808,20 +3650,29 @@ def admin_inventory_view(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_inventory_adjust_view(request, item_id):
-    delta = int(request.data.get('delta') or 0)
+    bad_fields = _check_allowed_fields(request.data, {'delta'})
+    if bad_fields:
+        return bad_fields
+    try:
+        delta = int(request.data.get('delta') or 0)
+    except (TypeError, ValueError):
+        return Response({'detail': 'Invalid delta integer.'}, status=status.HTTP_400_BAD_REQUEST)
     with transaction.atomic():
         item = InventoryItem.objects.select_for_update().get(id=item_id)
         item.qty_on_hand = max(0, item.qty_on_hand + delta)
         item.save(update_fields=['qty_on_hand', 'updated_at'])
         record_audit(request.user, 'inventory_adjusted', 'inventory_item', item.id, {'sku': item.sku, 'delta': delta, 'qty': item.qty_on_hand})
+    _invalidate_finance_caches()
     return Response(InventoryItemSerializer(item).data)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_salesmen_daily_view(request):
+    if not _has_admin_perm(request.user, 'can_view_finance'):
+        return Response({'detail': 'Finance view permission required.'}, status=status.HTTP_403_FORBIDDEN)
     date_str = (request.query_params.get('date') or timezone.now().astimezone(IST).date().isoformat()).strip()
     target_date = parse_date(date_str) or timezone.now().astimezone(IST).date()
     orders = SalesOrder.objects.select_related('salesman').filter(created_at__date=target_date)
@@ -2839,10 +3690,17 @@ def admin_salesmen_daily_view(request):
 
 
 @api_view(['GET', 'POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_payouts_view(request):
     if request.method == 'GET':
-        return Response(SalesmanPayoutSerializer(SalesmanPayout.objects.select_related('salesman', 'settled_by')[:200], many=True).data)
+        if not (_has_admin_perm(request.user, 'can_view_finance') or _has_admin_perm(request.user, 'can_settle_payouts')):
+            return Response({'detail': 'Finance or payout permission required.'}, status=status.HTTP_403_FORBIDDEN)
+        return _paginate_queryset(request, SalesmanPayout.objects.select_related('salesman', 'settled_by'), SalesmanPayoutSerializer)
+    if not _has_admin_perm(request.user, 'can_settle_payouts'):
+        return Response({'detail': 'Payout permission required.'}, status=status.HTTP_403_FORBIDDEN)
+    bad_fields = _check_allowed_fields(request.data, {'salesman_id', 'period_start', 'period_end'})
+    if bad_fields:
+        return bad_fields
     salesman = get_object_or_404(User, id=request.data.get('salesman_id'))
     period_start = parse_date(str(request.data.get('period_start') or '')) or timezone.now().astimezone(IST).date()
     period_end = parse_date(str(request.data.get('period_end') or '')) or period_start
@@ -2860,7 +3718,7 @@ def admin_payouts_view(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_settle_payout_view(request, payout_id):
     if not _has_admin_perm(request.user, 'can_settle_payouts'):
         return Response({'detail': 'Payout settlement permission required.'}, status=status.HTTP_403_FORBIDDEN)
@@ -2891,6 +3749,7 @@ def admin_settle_payout_view(request, payout_id):
             payout.status = SalesmanPayout.Status.PAID if payout.paid_amount >= payout.earned_commission else SalesmanPayout.Status.APPROVED
             payout.save()
             record_audit(request.user, 'payout_settled', 'salesman_payout', payout.id, {'amount': str(amount), 'utr': utr_ref or ''})
+        _invalidate_finance_caches()
     except SalesmanPayout.DoesNotExist:
         return Response({'detail': 'Payout not found.'}, status=status.HTTP_404_NOT_FOUND)
     except IntegrityError:
@@ -2899,16 +3758,28 @@ def admin_settle_payout_view(request, payout_id):
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_finance_summary_view(request):
     if not _has_admin_perm(request.user, 'can_view_finance'):
         return Response({'detail': 'Finance view permission required.'}, status=status.HTTP_403_FORBIDDEN)
     period_param = request.query_params.get('period') or 'month'
-    period, start_d, end_d, start_dt, end_dt = _ist_period_bounds(period_param, request.query_params.get('start', ''), request.query_params.get('end', ''))
+    start_str = request.query_params.get('start', '')
+    end_str = request.query_params.get('end', '')
     city = (request.query_params.get('city') or '').strip()
     basis = (request.query_params.get('basis') or 'cash').strip().lower()
 
-    orders_qs = SalesOrder.objects.select_related('shop', 'plan').prefetch_related('items__product')
+    fin_ver = _get_cache_version('fin_ver')
+    cache_key = f'fin_sum:v{fin_ver}:{period_param}:{city.lower() or "all"}:{basis}:{start_str}:{end_str}'
+    try:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+    except Exception:
+        pass
+
+    period, start_d, end_d, start_dt, end_dt = _ist_period_bounds(period_param, start_str, end_str)
+
+    orders_qs = SalesOrder.objects.all()
     txns_qs = PaymentTransaction.objects.all()
     refunds_qs = RefundRecord.objects.all()
     expenses_qs = Expense.objects.all()
@@ -2926,26 +3797,39 @@ def admin_finance_summary_view(request):
         orders_qs = orders_qs.filter(shop__city__iexact=city)
         expenses_qs = expenses_qs.filter(city__iexact=city)
 
-    gross_revenue = max((orders_qs.aggregate(v=Sum('gross_amount'))['v'] or Decimal('0')) - (orders_qs.aggregate(v=Sum('discount_amount'))['v'] or Decimal('0')), Decimal('0'))
+    order_aggs = orders_qs.aggregate(
+        units_sold=Count('id'),
+        gross_sum=Sum('gross_amount'),
+        discount_sum=Sum('discount_amount'),
+    )
+    gross_revenue = max(
+        (order_aggs['gross_sum'] or Decimal('0')) - (order_aggs['discount_sum'] or Decimal('0')),
+        Decimal('0'),
+    )
     collected_cash = txns_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
     refunded_amount = refunds_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
     total_expenses = expenses_qs.aggregate(v=Sum('amount'))['v'] or Decimal('0')
     revenue_base = gross_revenue if basis == 'billed' else collected_cash
     net_profit = revenue_base - refunded_amount - total_expenses
-    return Response({
+    payload = {
         'period': period,
         'timezone': 'Asia/Kolkata',
-        'units_sold': orders_qs.count(),
+        'units_sold': order_aggs['units_sold'] or 0,
         'gross_revenue': str(gross_revenue),
         'collected_cash': str(collected_cash),
         'refunded_amount': str(refunded_amount),
         'total_expenses': str(total_expenses),
         'net_profit': str(net_profit),
-    })
+    }
+    try:
+        cache.set(cache_key, payload, timeout=SUMMARY_CACHE_TTL)
+    except Exception:
+        pass
+    return Response(payload)
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_export_csv_view(request, export_type):
     if not _has_admin_perm(request.user, 'can_export_csv'):
         return Response({'detail': 'CSV export permission required.'}, status=status.HTTP_403_FORBIDDEN)
@@ -3020,8 +3904,11 @@ def admin_export_csv_view(request, export_type):
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_customers_by_category_view(request):
+    ip = _get_client_ip(request)
+    if not _cache_incr_limited(f'admin_search:{request.user.id}:{ip}', 30, 60):
+        return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     category = (request.query_params.get('category') or 'all').strip().lower()
     q = (request.query_params.get('q') or '').strip().lower()
     cooldown_cutoff = timezone.now() - timedelta(days=7)
@@ -3081,8 +3968,15 @@ def admin_customers_by_category_view(request):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsActiveAdmin])
 def admin_broadcast_category_view(request):
+    if not _has_admin_perm(request.user, 'can_export_csv'):
+        return Response({'detail': 'Broadcast permission required.'}, status=status.HTTP_403_FORBIDDEN)
+    bad_fields = _check_allowed_fields(
+        request.data, {'category', 'subject', 'message', 'channel', 'shop_ids', 'force'}
+    )
+    if bad_fields:
+        return bad_fields
     category = (request.data.get('category') or 'all').strip().lower()
     subject = (request.data.get('subject') or 'Update from Parms Group').strip()
     message = (request.data.get('message') or '').strip()
@@ -3101,6 +3995,14 @@ def admin_broadcast_category_view(request):
         qs = qs.filter(business_category__iexact=category)
 
     email_sent, email_skipped, email_failed, wa_queue = [], [], [], []
+    # Pre-fetch recently pitched shop IDs in one query (eliminates AuditLog N+1 inside loop).
+    recently_sent_ids = set(
+        AuditLog.objects.filter(
+            action='category_broadcast_email_sent',
+            target_type='shop',
+            created_at__gte=cooldown_cutoff,
+        ).values_list('target_id', flat=True)
+    )
 
     for shop in qs:
         owner = _get_shop_owner(shop)
@@ -3121,12 +4023,7 @@ def admin_broadcast_category_view(request):
         )
 
         if channel in ('email', 'both') and email:
-            already_sent = AuditLog.objects.filter(
-                action='category_broadcast_email_sent',
-                target_type='shop',
-                target_id=str(shop.id),
-                created_at__gte=cooldown_cutoff,
-            ).exists()
+            already_sent = str(shop.id) in recently_sent_ids
             if already_sent and not force:
                 email_skipped.append({'shop_id': shop.id, 'email': email, 'reason': 'cooldown_7d'})
             else:
@@ -3143,6 +4040,7 @@ def admin_broadcast_category_view(request):
                         shop.id,
                         {'email': email, 'category': shop.business_category or 'other'},
                     )
+                    recently_sent_ids.add(str(shop.id))
                     email_sent.append({'shop_id': shop.id, 'email': email})
                 except Exception as exc:
                     email_failed.append({'shop_id': shop.id, 'email': email, 'error': str(exc)})

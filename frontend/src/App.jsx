@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Toaster } from '@/components/ui/sonner';
 import api from './api';
 import InstallBanner from './components/InstallBanner';
@@ -11,7 +11,6 @@ const RegisterOwner = lazy(() => import('./pages/RegisterOwner'));
 const RegisterEmployee = lazy(() => import('./pages/RegisterEmployee'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
-const RequestAccount = lazy(() => import('./pages/RequestAccount'));
 const OwnerDashboard = lazy(() => import('./pages/OwnerDashboard'));
 const EmployeeDashboard = lazy(() => import('./pages/EmployeeDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
@@ -189,6 +188,15 @@ class ErrorBoundary extends Component {
   }
 }
 
+function PageTransition({ children }) {
+  const location = useLocation();
+  return (
+    <div key={location.pathname} className="page-enter min-h-screen">
+      {children}
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -201,7 +209,8 @@ export default function App() {
             </div>
           }
         >
-          <Routes>
+          <PageTransition>
+            <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/s/:code" element={<PublicHub />} />
             <Route path="/r/:code" element={<ReviewHelper />} />
@@ -210,7 +219,6 @@ export default function App() {
             <Route path="/register/employee" element={<RegisterEmployee />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
-            <Route path="/request" element={<RequestAccount />} />
             <Route path="/app/*" element={<OwnerDashboard />} />
             <Route
               path="/employee/*"
@@ -229,7 +237,8 @@ export default function App() {
               }
             />
             <Route path="*" element={<Navigate to="/login" replace />} />
-          </Routes>
+            </Routes>
+          </PageTransition>
         </Suspense>
         <InstallBanner />
       </BrowserRouter>

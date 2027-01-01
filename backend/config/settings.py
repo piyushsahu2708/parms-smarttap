@@ -1,8 +1,11 @@
 from datetime import timedelta
 import os
 from pathlib import Path
+import secrets
+import sys
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -24,15 +27,31 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in ('1', 'true', 'yes', 'on')
 
 
-SECRET_KEY = os.environ.get(
-    'SECRET_KEY',
-    os.environ.get(
-        'DJANGO_SECRET_KEY',
-        'django-insecure-change-me-in-production-parms-smarttap',
-    ),
-)
-
 DEBUG = _env_bool('DEBUG', False)
+
+_INSECURE_SECRET_KEYS = {
+    '',
+    'django-insecure-change-me-in-production-parms-smarttap',
+    'change-me',
+    'changeme',
+    'secret',
+}
+_raw_secret_key = (
+    os.environ.get('SECRET_KEY')
+    or os.environ.get('DJANGO_SECRET_KEY')
+    or ''
+).strip()
+_RUNNING_TESTS = len(sys.argv) > 1 and sys.argv[1] == 'test'
+
+if _raw_secret_key in _INSECURE_SECRET_KEYS or _raw_secret_key.startswith('django-insecure-'):
+    if DEBUG or _RUNNING_TESTS:
+        SECRET_KEY = secrets.token_urlsafe(50)
+    else:
+        raise ImproperlyConfigured(
+            'SECRET_KEY must be set to a strong, unique value when DEBUG is False.'
+        )
+else:
+    SECRET_KEY = _raw_secret_key
 
 ALLOWED_HOSTS = _split_env_list(
     'ALLOWED_HOSTS',
@@ -55,15 +74,18 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'core.middleware.RequestContextLoggingMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    'core.middleware.BrotliOrGZipMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'core.middleware.SecurityHeadersMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -89,13 +111,20 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
 
 if DATABASE_URL:
-    DATABASES = {
-        'default': dj_database_url.config(
-            default=DATABASE_URL,
-            conn_max_age=300,
-            ssl_require=_env_bool('DB_SSL_REQUIRE', True),
+    _pg_cfg = dj_database_url.config(
+        default=DATABASE_URL,
+        conn_max_age=300,
+        ssl_require=_env_bool('DB_SSL_REQUIRE', True),
+    )
+    if _pg_cfg.get('ENGINE', '').endswith('postgresql'):
+        _opts = dict(_pg_cfg.get('OPTIONS') or {})
+        _opts.setdefault('connect_timeout', int(os.environ.get('DB_CONNECT_TIMEOUT', '5')))
+        _opts.setdefault(
+            'options',
+            f"-c statement_timeout={int(os.environ.get('DB_STATEMENT_TIMEOUT_MS', '15000'))}",
         )
-    }
+        _pg_cfg['OPTIONS'] = _opts
+    DATABASES = {'default': _pg_cfg}
 elif os.environ.get('DB_NAME'):
     DATABASES = {
         'default': {
@@ -105,6 +134,10 @@ elif os.environ.get('DB_NAME'):
             'PASSWORD': os.environ.get('DB_PASSWORD'),
             'HOST': os.environ.get('DB_HOST', 'localhost'),
             'PORT': os.environ.get('DB_PORT', '5432'),
+            'OPTIONS': {
+                'connect_timeout': int(os.environ.get('DB_CONNECT_TIMEOUT', '5')),
+                'options': f"-c statement_timeout={int(os.environ.get('DB_STATEMENT_TIMEOUT_MS', '15000'))}",
+            },
         }
     }
 else:
@@ -112,8 +145,18 @@ else:
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
+            'OPTIONS': {'timeout': 10},
         }
     }
+
+PASSWORD_HASHERS = [
+    'core.hashers.ParmsArgon2idPasswordHasher',
+    'django.contrib.auth.hashers.PBKDF2PasswordHasher',
+    'django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher',
+    'django.contrib.auth.hashers.Argon2PasswordHasher',
+    'django.contrib.auth.hashers.BCryptSHA256PasswordHasher',
+    'django.contrib.auth.hashers.ScryptPasswordHasher',
+]
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -129,36 +172,128 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-STORAGES = {
-    'default': {
-        'BACKEND': 'django.core.files.storage.FileSystemStorage',
-    },
-    'staticfiles': {
-        'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
-    },
-}
+USE_S3_STORAGE = _env_bool('USE_S3_STORAGE', False)
+if USE_S3_STORAGE:
+    STORAGES = {
+        'default': {
+            'BACKEND': 'storages.backends.s3.S3Boto3Storage',
+            'OPTIONS': {
+                'bucket_name': os.environ.get('AWS_STORAGE_BUCKET_NAME', '').strip(),
+                'region_name': os.environ.get('AWS_S3_REGION_NAME', 'ap-south-1').strip(),
+                'default_acl': 'private',
+                'querystring_auth': True,
+                'object_parameters': {'ServerSideEncryption': 'AES256'},
+            },
+        },
+        'staticfiles': {
+            'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+        },
+    }
+else:
+    STORAGES = {
+        'default': {
+            'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        },
+        'staticfiles': {
+            'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+        },
+    }
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # CORS & CSRF
-CORS_ALLOW_ALL_ORIGINS = _env_bool('CORS_ALLOW_ALL_ORIGINS', False)
-CORS_ALLOWED_ORIGINS = _split_env_list(
-    'CORS_ALLOWED_ORIGINS',
-    'http://localhost:5173,http://127.0.0.1:5173,https://parms-smarttap.vercel.app,https://smarttap.parmsgroup.in',
+_DEFAULT_DEV_ORIGINS = (
+    'http://localhost:5173,http://127.0.0.1:5173,'
+    'https://parms-smarttap.vercel.app,https://smarttap.parmsgroup.in'
 )
+_DEFAULT_PROD_ORIGINS = 'https://parms-smarttap.vercel.app,https://smarttap.parmsgroup.in'
+_DEFAULT_ORIGINS = _DEFAULT_DEV_ORIGINS if DEBUG else _DEFAULT_PROD_ORIGINS
+
+CORS_ALLOW_ALL_ORIGINS = _env_bool('CORS_ALLOW_ALL_ORIGINS', False) if DEBUG else False
+CORS_ALLOWED_ORIGINS = _split_env_list('CORS_ALLOWED_ORIGINS', _DEFAULT_ORIGINS)
 CORS_ALLOW_CREDENTIALS = True
 
-CSRF_TRUSTED_ORIGINS = _split_env_list(
-    'CSRF_TRUSTED_ORIGINS',
-    'http://localhost:5173,http://127.0.0.1:5173,https://parms-smarttap.vercel.app,https://smarttap.parmsgroup.in',
-)
+CSRF_TRUSTED_ORIGINS = _split_env_list('CSRF_TRUSTED_ORIGINS', _DEFAULT_ORIGINS)
 
-# Production HTTPS settings behind Render reverse proxy
+# Production HTTPS & security headers behind reverse proxy
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin'
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_HTTPONLY = False
+CSRF_COOKIE_SAMESITE = 'Lax'
 if not DEBUG:
-    SECURE_SSL_REDIRECT = _env_bool('SECURE_SSL_REDIRECT', False)
+    SECURE_SSL_REDIRECT = _env_bool('SECURE_SSL_REDIRECT', True)
+    SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '31536000'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = _env_bool('SECURE_HSTS_PRELOAD', False)
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+# Cache: Redis when REDIS_URL is configured, local memory fallback for dev/tests
+REDIS_URL = os.environ.get('REDIS_URL', '').strip()
+if REDIS_URL:
+    SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': REDIS_URL,
+            'TIMEOUT': 300,
+        }
+    }
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'parms-smarttap-local',
+            'TIMEOUT': 300,
+        }
+    }
+
+# Uniform outbound HTTP timeout & P95 latency alert threshold
+EXTERNAL_HTTP_TIMEOUT = int(os.environ.get('EXTERNAL_HTTP_TIMEOUT', '10'))
+API_P95_ALERT_MS = int(os.environ.get('API_P95_ALERT_MS', '800'))
+
+# Structured JSON logging with request-ID propagation & secret redaction
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'json': {
+            '()': 'core.logging_utils.StructuredJsonFormatter',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'json',
+        },
+    },
+    'root': {
+        'handlers': ['console'],
+        'level': os.environ.get('LOG_LEVEL', 'INFO'),
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['console'],
+            'level': os.environ.get('DJANGO_LOG_LEVEL', 'WARNING'),
+            'propagate': False,
+        },
+        'core': {
+            'handlers': ['console'],
+            'level': os.environ.get('LOG_LEVEL', 'INFO'),
+            'propagate': False,
+        },
+        'security': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+}
 
 # Django REST Framework + SimpleJWT
 REST_FRAMEWORK = {
@@ -166,13 +301,17 @@ REST_FRAMEWORK = {
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
-        'rest_framework.permissions.IsAuthenticatedOrReadOnly',
+        'rest_framework.permissions.IsAuthenticated',
     ),
+    'DEFAULT_PAGINATION_CLASS': 'core.pagination.BoundedPageNumberPagination',
+    'PAGE_SIZE': 50,
 }
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=int(os.environ.get('JWT_ACCESS_HOURS', '12'))),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=int(os.environ.get('JWT_REFRESH_DAYS', '30'))),
+    'ALGORITHM': 'HS256',
+    'SIGNING_KEY': SECRET_KEY,
     'UPDATE_LAST_LOGIN': True,
 }
 
@@ -221,6 +360,6 @@ RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '').strip()
 RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '').strip()
 PARMS_DEFAULT_UPI_ID = os.environ.get('PARMS_DEFAULT_UPI_ID', 'parmsgroup@upi').strip()
 
-PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', '3600'))
-AUTOMATION_API_KEY = os.environ.get('AUTOMATION_API_KEY', 'change-this-automation-key')
+PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', '1800'))
+AUTOMATION_API_KEY = os.environ.get('AUTOMATION_API_KEY', '').strip()
 FEEDBACK_ALERT_WEBHOOK_URL = os.environ.get('FEEDBACK_ALERT_WEBHOOK_URL', '').strip()

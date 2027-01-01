@@ -29,6 +29,9 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api, { clearAuthStorage } from '../api';
+import useDebouncedValue from '@/hooks/useDebouncedValue';
+import { EmptyState } from '@/components/PageSkeletons';
+import { toast } from 'sonner';
 import AdminBroadcast from '../components/AdminBroadcast';
 import DualQRCard from '../components/DualQRCard';
 import { Badge } from '@/components/ui/badge';
@@ -140,7 +143,8 @@ function escapeHtml(value) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function formatInr(val) {
@@ -201,6 +205,7 @@ export default function AdminDashboard() {
   const [owners, setOwners] = useState([]);
   const [directoryTab, setDirectoryTab] = useState('shops');
   const [shopSearch, setShopSearch] = useState('');
+  const debouncedShopSearch = useDebouncedValue(shopSearch, 300);
   const [groupByOwner, setGroupByOwner] = useState(true);
   const [pendingShops, setPendingShops] = useState([]);
   const [slots, setSlots] = useState([]);
@@ -293,7 +298,7 @@ export default function AdminDashboard() {
   const sortedSlots = useMemo(() => sortSlotsSequential(slots), [slots]);
 
   const filteredShops = useMemo(() => {
-    const q = shopSearch.trim().toLowerCase();
+    const q = debouncedShopSearch.trim().toLowerCase();
     if (!q) return shops;
     return shops.filter(
       (s) =>
@@ -302,10 +307,10 @@ export default function AdminDashboard() {
         String(s.account_email || s.owner_email || '').toLowerCase().includes(q) ||
         String(s.username || s.owner_username || '').toLowerCase().includes(q)
     );
-  }, [shops, shopSearch]);
+  }, [shops, debouncedShopSearch]);
 
   const filteredOwners = useMemo(() => {
-    const q = shopSearch.trim().toLowerCase();
+    const q = debouncedShopSearch.trim().toLowerCase();
     if (!q) return owners;
     return owners.filter(
       (o) =>
@@ -314,7 +319,7 @@ export default function AdminDashboard() {
         String(o.phone || '').toLowerCase().includes(q) ||
         (o.shops || []).some((s) => String(s.name || '').toLowerCase().includes(q))
     );
-  }, [owners, shopSearch]);
+  }, [owners, debouncedShopSearch]);
 
   const groupedShops = useMemo(() => {
     if (!groupByOwner) return null;
@@ -404,7 +409,11 @@ export default function AdminDashboard() {
       const safeGet = async (path, fallback) => {
         try {
           const r = await api.get(resolvePath(path), { headers });
-          return r.data;
+          const data = r.data;
+          if (Array.isArray(fallback) && !Array.isArray(data) && Array.isArray(data?.results)) {
+            return data.results;
+          }
+          return data;
         } catch (e) {
           if (e?.response?.status === 401) throw e;
           return fallback;
@@ -901,13 +910,23 @@ export default function AdminDashboard() {
       setErrorMsg('Is shop ke liye koi order nahi mila.');
       return;
     }
+    const prevOrders = orders;
+    // Optimistic UI update with rollback on error
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, payment_hold: !o.payment_hold } : o))
+    );
     try {
       const res = await api.post(resolvePath(`/admin/orders/${orderId}/toggle-hold/`), {}, { headers: getAuthHeaders() });
       setOrders((prev) => prev.map((o) => (o.id === res.data.id ? res.data : o)));
-      setStatusMsg(res.data.payment_hold ? 'Order & shop put on hold.' : 'Order hold released.');
+      const msg = res.data.payment_hold ? 'Order & shop put on hold.' : 'Order hold released.';
+      setStatusMsg(msg);
+      toast.success(msg);
       await loadAll();
     } catch (err) {
-      setErrorMsg(extractApiError(err, 'Hold toggle failed'));
+      setOrders(prevOrders);
+      const errText = extractApiError(err, 'Hold toggle failed');
+      setErrorMsg(errText);
+      toast.error(errText);
     }
   };
 
@@ -1030,12 +1049,13 @@ export default function AdminDashboard() {
         const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
         const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
         const tokenLabel = slot.access_token ? `Token: ${slot.access_token}` : 'Token: Pending Migration';
-        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="tok">${escapeHtml(tokenLabel)}</div><div class="qrs"><div class="qr"><img src="${hubQrImg}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${reviewQrImg}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
+        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="tok">${escapeHtml(tokenLabel)}</div><div class="qrs"><div class="qr"><img src="${escapeHtml(hubQrImg)}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${escapeHtml(reviewQrImg)}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
       })
       .join('');
 
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return setErrorMsg('Popup block hua hai.');
+    win.opener = null;
     win.document.write(
       `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #5eead4;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${targetSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
     );
@@ -1476,9 +1496,12 @@ export default function AdminDashboard() {
             </div>
 
             {requests.length === 0 ? (
-              <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-slate-400">
-                Abhi koi change request nahi aayi hai.
-              </div>
+              <EmptyState
+                title="No pending change requests"
+                description="Review URL change and slot batch requests will appear here when submitted."
+                actionLabel="Refresh Requests"
+                onAction={() => loadAll(analyticsPeriod)}
+              />
             ) : (
               <div className="space-y-2.5">
                 {requests.map((req) => (
@@ -1683,7 +1706,7 @@ export default function AdminDashboard() {
               <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-[#070D17] p-2.5">
                 <svg
                   viewBox={`0 0 ${dualLineGeometry.width} ${dualLineGeometry.height}`}
-                  className="w-full min-w-[360px] h-40 sm:h-44"
+                  className="w-full min-w-[280px] sm:min-w-[360px] h-40 sm:h-44"
                 >
                   {[0.25, 0.5, 0.75, 1].map((frac) => {
                     const y = dualLineGeometry.height - 18 - frac * (dualLineGeometry.height - 36);
@@ -1926,7 +1949,7 @@ export default function AdminDashboard() {
                 value={shopSearch}
                 onChange={(e) => setShopSearch(e.target.value)}
                 placeholder="Search shop, slot (pt-001), owner email, username..."
-                className="flex-1 min-w-[200px] rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
+                className="flex-1 min-w-0 w-full sm:min-w-[200px] rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-white"
               />
               {directoryTab === 'shops' && (
                 <button
@@ -1946,9 +1969,12 @@ export default function AdminDashboard() {
             {directoryTab === 'owners' ? (
               <div className="space-y-2">
                 {filteredOwners.length === 0 ? (
-                  <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-slate-400">
-                    Koi business owner account nahi mila.
-                  </div>
+                  <EmptyState
+                    title="No matching owner accounts"
+                    description="Adjust or clear your search query to view all registered owners."
+                    actionLabel="Clear search"
+                    onAction={() => setShopSearch('')}
+                  />
                 ) : (
                   filteredOwners.map((own) => (
                     <div
@@ -2063,9 +2089,12 @@ export default function AdminDashboard() {
               </div>
 
               {employees.length === 0 ? (
-                <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-slate-400">
-                  Abhi koi employee profile nahi hai.
-                </div>
+                <EmptyState
+                  title="No employee profiles yet"
+                  description="Sales staff who sign up via /register/employee will appear here for approval."
+                  actionLabel="Reload Employees"
+                  onAction={() => loadAll(analyticsPeriod)}
+                />
               ) : (
                 <div className="space-y-2">
                   {employees.map((emp) => (
@@ -2487,9 +2516,12 @@ export default function AdminDashboard() {
             <div className="space-y-2">
               <h2 className="text-sm font-bold text-white">Generated Batches (Sequence Order)</h2>
               {batchHistory.length === 0 ? (
-                <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-slate-400">
-                  Abhi koi batch history nahi hai. Batch generate karte hi yahan sequence mein aa jayega.
-                </div>
+                <EmptyState
+                  title="No slot batches generated yet"
+                  description="Create your first pre-printed QR/NFC stand batch above to see it here in sequence."
+                  actionLabel="Refresh Slots"
+                  onAction={() => loadAll(analyticsPeriod)}
+                />
               ) : (
                 batchHistory.map((b) => {
                   const pad = Number(b.pad || batchForm.pad) || 3;

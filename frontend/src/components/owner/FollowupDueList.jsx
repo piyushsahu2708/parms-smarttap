@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import api from "@/api";
+import { EmptyState, ListSkeleton } from "@/components/PageSkeletons";
 
 function resolveApiPath(path) {
   const base = (api?.defaults?.baseURL || "").replace(/\/+$/, "");
@@ -42,7 +43,8 @@ export default function FollowupDueList({ shop }) {
       const res = await api.get(
         resolveApiPath(`/owner/shops/${encodeURIComponent(shop?.code || "pt-003")}/followups/due/`)
       );
-      setContacts(Array.isArray(res?.data) ? res.data : []);
+      const data = res?.data;
+      setContacts(Array.isArray(data) ? data : (Array.isArray(data?.results) ? data.results : []));
     } catch {
       setContacts(DEMO_DUE);
     } finally {
@@ -96,11 +98,14 @@ export default function FollowupDueList({ shop }) {
 
       <CardContent className="space-y-3">
         {loading ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">Loading due list...</p>
+          <ListSkeleton rows={3} rowClassName="h-14" />
         ) : contacts.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">
-            No customers due right now. All caught up!
-          </p>
+          <EmptyState
+            title="No 30-day followups due today"
+            description="Check back tomorrow or refresh to pull newly due customer visits."
+            actionLabel="Refresh list"
+            onAction={loadDue}
+          />
         ) : (
           contacts.map((c) => (
             <div

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import useDebouncedValue from '@/hooks/useDebouncedValue';
+import { EmptyState, ListSkeleton } from '@/components/PageSkeletons';
 
 const TEMPLATES = {
   doctor: {
@@ -54,6 +56,8 @@ export default function AdminBroadcast({ apiBase, token }) {
   const [category, setCategory] = useState('all');
   const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const abortRef = useRef(null);
   const [customers, setCustomers] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
   const [subject, setSubject] = useState(TEMPLATES.other.subject);
@@ -70,7 +74,13 @@ export default function AdminBroadcast({ apiBase, token }) {
     return h;
   }, [authToken]);
 
-  const loadCustomers = async (catOverride = category, qOverride = search) => {
+  const loadCustomers = async (catOverride = category, qOverride = debouncedSearch) => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError('');
     try {
@@ -79,6 +89,7 @@ export default function AdminBroadcast({ apiBase, token }) {
       )}&q=${encodeURIComponent(qOverride)}`;
       const res = await fetch(url, {
         headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) {
@@ -92,16 +103,23 @@ export default function AdminBroadcast({ apiBase, token }) {
       if (Array.isArray(data.categories)) setCategories(data.categories);
       setSelectedIds(list.map((c) => c.shop_id));
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setError(err?.message || 'Network error while loading customers.');
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    loadCustomers(category, search);
+    loadCustomers(category, debouncedSearch);
+    return () => {
+      if (abortRef.current) abortRef.current.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category]);
+  }, [category, debouncedSearch]);
 
   const applyTemplate = (cat) => {
     const tpl = TEMPLATES[cat] || TEMPLATES.other;
@@ -335,10 +353,24 @@ export default function AdminBroadcast({ apiBase, token }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80 bg-slate-950/60">
-            {customers.length === 0 ? (
+            {loading ? (
               <tr>
-                <td colSpan={6} className="p-5 text-center text-slate-400">
-                  {loading ? 'Loading customers...' : 'No customers found for this filter.'}
+                <td colSpan={6} className="p-4">
+                  <ListSkeleton rows={4} rowClassName="h-10" />
+                </td>
+              </tr>
+            ) : customers.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="p-4">
+                  <EmptyState
+                    title="No customers match this filter"
+                    description="Try clearing your search or switching back to all categories."
+                    actionLabel="Reset filters"
+                    onAction={() => {
+                      setCategory('all');
+                      setSearch('');
+                    }}
+                  />
                 </td>
               </tr>
             ) : (

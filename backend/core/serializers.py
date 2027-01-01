@@ -2,6 +2,50 @@ from django.contrib.auth import authenticate, get_user_model
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
+
+FORBIDDEN_MASS_ASSIGNMENT_FIELDS = frozenset({
+    'role',
+    'admin_role',
+    'role_version',
+    'approval_status',
+    'is_staff',
+    'is_superuser',
+    'is_active',
+    'owner',
+    'owner_id',
+    'onboarded_by',
+    'onboarded_by_id',
+    'status',
+    'payment_status',
+    'paid_amount',
+    'refunded_amount',
+    'commission_earned',
+    'payment_hold',
+    'review_url_locked',
+    'card_slot',
+    'card_slot_id',
+    'is_assigned',
+    'is_claimed',
+    'assigned_by',
+    'approved_by',
+    'reviewed_by',
+    'settled_by',
+    'recorded_by',
+    'processed_by',
+    'created_by',
+})
+
+
+def reject_unexpected_fields(data, allowed_fields):
+    if not isinstance(data, dict):
+        return
+    allowed = set(allowed_fields)
+    unexpected = sorted(set(data.keys()) - allowed)
+    if unexpected:
+        raise serializers.ValidationError(
+            {field: 'This field is not allowed.' for field in unexpected}
+        )
+
 from .models import (
     AdminRoleAssignment,
     AuditLog,
@@ -113,7 +157,18 @@ class AdminRoleAssignmentSerializer(serializers.ModelSerializer):
 class ProductItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductItem
-        fields = '__all__'
+        fields = [
+            'id',
+            'sku',
+            'name',
+            'kind',
+            'default_price_inr',
+            'default_unit_cost_inr',
+            'commission_type',
+            'commission_value',
+            'is_active',
+        ]
+        read_only_fields = ['id']
 
 
 class OrderLineItemSerializer(serializers.ModelSerializer):
@@ -203,7 +258,51 @@ class ShopSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Shop
-        fields = '__all__'
+        fields = [
+            'id',
+            'owner',
+            'owner_username',
+            'owner_email',
+            'onboarded_by',
+            'onboarded_by_username',
+            'card_slot',
+            'card_code',
+            'slot_is_claimed',
+            'name',
+            'phone',
+            'city',
+            'business_category',
+            'status',
+            'plan_tier',
+            'google_review_url',
+            'review_url_locked',
+            'website_url',
+            'whatsapp_number',
+            'instagram_url',
+            'linkedin_url',
+            'youtube_url',
+            'facebook_url',
+            'x_url',
+            'maps_url',
+            'upi_link',
+            'offer_banner',
+            'gallery_images',
+            'featured_videos',
+            'show_parms_branding',
+            'branding',
+            'white_label_footer',
+            'created_at',
+        ]
+        read_only_fields = [
+            'id',
+            'owner',
+            'onboarded_by',
+            'card_slot',
+            'status',
+            'plan_tier',
+            'review_url_locked',
+            'created_at',
+        ]
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
@@ -273,7 +372,16 @@ class AuditLogSerializer(serializers.ModelSerializer):
 class ProductPlanSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductPlan
-        fields = '__all__'
+        fields = [
+            'id',
+            'code',
+            'name',
+            'price_inr',
+            'commission_type',
+            'commission_value',
+            'is_active',
+        ]
+        read_only_fields = ['id']
 
 
 class InventoryItemSerializer(serializers.ModelSerializer):
@@ -445,6 +553,11 @@ class SalesmanPayoutSerializer(serializers.ModelSerializer):
 
 
 class OwnerRegisterSerializer(serializers.Serializer):
+    ALLOWED_FIELDS = frozenset({
+        'shop_name', 'username', 'email', 'password',
+        'phone', 'city', 'business_category',
+    })
+
     shop_name = serializers.CharField(max_length=160)
     username = serializers.CharField(max_length=150)
     email = serializers.EmailField()
@@ -455,10 +568,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         raw_data = self.initial_data or {}
-        if raw_data.get('card_code') or raw_data.get('slot_code') or raw_data.get('google_review_url'):
-            raise serializers.ValidationError(
-                'Business owners cannot assign QR/NFC slot codes or set Google Review URL during signup.'
-            )
+        reject_unexpected_fields(raw_data, self.ALLOWED_FIELDS)
         username = attrs['username'].strip()
         email = attrs['email'].strip().lower()
         if User.objects.filter(username__iexact=username).exists():
@@ -471,6 +581,11 @@ class OwnerRegisterSerializer(serializers.Serializer):
 
 
 class EmployeeRegisterSerializer(serializers.Serializer):
+    ALLOWED_FIELDS = frozenset({
+        'full_name', 'username', 'email', 'password',
+        'phone', 'city', 'employee_code',
+    })
+
     full_name = serializers.CharField(max_length=160, required=False, allow_blank=True, default='')
     username = serializers.CharField(max_length=150)
     email = serializers.EmailField()
@@ -480,6 +595,8 @@ class EmployeeRegisterSerializer(serializers.Serializer):
     employee_code = serializers.CharField(max_length=40, required=False, allow_blank=True, default='')
 
     def validate(self, attrs):
+        raw_data = self.initial_data or {}
+        reject_unexpected_fields(raw_data, self.ALLOWED_FIELDS)
         username = attrs['username'].strip()
         email = attrs['email'].strip().lower()
         if User.objects.filter(username__iexact=username).exists():

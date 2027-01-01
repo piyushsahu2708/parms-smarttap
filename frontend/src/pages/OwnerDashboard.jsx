@@ -42,6 +42,7 @@ import { toast } from 'sonner';
 import api from '../api';
 import ParmsLogoMark from '../components/ParmsLogoMark';
 import DualQRCard from '../components/DualQRCard';
+import { EmptyState, ListSkeleton, OwnerDashboardSkeleton } from '../components/PageSkeletons';
 import BrandingEditor from '@/components/owner/BrandingEditor';
 import FollowupDueList from '@/components/owner/FollowupDueList';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -197,7 +198,8 @@ export default function OwnerDashboard() {
   const loadOwnerRequests = async (headers, shopId) => {
     try {
       const res = await api.get(resolvePath(withShopQuery('/owner/requests/', shopId)), { headers });
-      setOwnerRequests(Array.isArray(res.data) ? res.data : []);
+      const data = res.data;
+      setOwnerRequests(Array.isArray(data) ? data : (Array.isArray(data?.results) ? data.results : []));
     } catch {
       setOwnerRequests([]);
     }
@@ -213,7 +215,8 @@ export default function OwnerDashboard() {
       const res = await api.get(resolvePath(withShopQuery(`/owner/shops/${code}/feedback/`, shopId)), {
         headers,
       });
-      setFeedbackList(Array.isArray(res.data) ? res.data : []);
+      const data = res.data;
+      setFeedbackList(Array.isArray(data) ? data : (Array.isArray(data?.results) ? data.results : []));
     } catch {
       setFeedbackList([]);
     } finally {
@@ -291,11 +294,16 @@ export default function OwnerDashboard() {
 
   const handleToggleResolveFeedback = async (item) => {
     if (!item?.id) return;
+    const prevResolved = Boolean(item.is_resolved);
+    const nextResolved = !prevResolved;
     setResolvingId(item.id);
+    // Optimistic UI update with rollback on failure
+    setFeedbackList((prev) =>
+      prev.map((fb) => (fb.id === item.id ? { ...fb, is_resolved: nextResolved } : fb))
+    );
     try {
       const token = localStorage.getItem('parms_access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const nextResolved = !item.is_resolved;
       const res = await api.post(
         resolvePath(`/owner/feedback/${item.id}/resolve/`),
         { is_resolved: nextResolved },
@@ -308,7 +316,10 @@ export default function OwnerDashboard() {
       );
       toast.success(updatedState ? 'Feedback resolved.' : 'Feedback reopened.');
     } catch (err) {
-      toast.error(err?.response?.data?.detail || 'Feedback update nahi ho paya.');
+      setFeedbackList((prev) =>
+        prev.map((fb) => (fb.id === item.id ? { ...fb, is_resolved: prevResolved } : fb))
+      );
+      toast.error(err?.response?.data?.detail || 'Feedback update nahi ho paya. Reverted.');
     } finally {
       setResolvingId(null);
     }
@@ -471,7 +482,7 @@ export default function OwnerDashboard() {
     try {
       const token = localStorage.getItem('parms_access_token');
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const { username: _ignoredUser, ...restForm } = form;
+      const { username: _ignoredUser, plan_tier: _ignoredPlan, ...restForm } = form;
       const finalCategory =
         selectedCategory === 'other'
           ? (customCategory || '').trim() || 'other'
@@ -642,11 +653,7 @@ export default function OwnerDashboard() {
   const maxBar = Math.max(...weeklyBars.map((b) => b.taps), 1);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#070D17] flex items-center justify-center text-emerald-300 text-sm tracking-wide">
-        Loading Parms SmartTap Owner Studio...
-      </div>
-    );
+    return <OwnerDashboardSkeleton />;
   }
 
   return (
@@ -1011,11 +1018,17 @@ export default function OwnerDashboard() {
                   </div>
 
                   <div className="flex flex-col items-center rounded-2xl bg-white p-4">
-                    <img
-                      src={hubQrImageUrl}
-                      alt={`Hub QR for ${rawSlotCode}`}
-                      className="h-48 w-48 object-contain"
-                    />
+                    <div className="aspect-square w-48 max-w-full flex items-center justify-center">
+                      <img
+                        src={hubQrImageUrl}
+                        alt={`Hub QR for ${rawSlotCode}`}
+                        width={192}
+                        height={192}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-48 w-48 max-w-full object-contain"
+                      />
+                    </div>
                   </div>
 
                   <div className="rounded-xl border border-slate-800 bg-[#070D17] px-3 py-2 text-xs text-slate-300 break-all">
@@ -1348,13 +1361,15 @@ export default function OwnerDashboard() {
                       Slot assign hone ke baad feedback inbox active hoga.
                     </div>
                   ) : loadingFeedback ? (
-                    <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-center text-xs text-slate-400">
-                      Loading feedback...
-                    </div>
+                    <ListSkeleton rows={3} rowClassName="h-16" />
                   ) : feedbackList.length === 0 ? (
-                    <div className="rounded-xl border border-slate-800 bg-[#070D17] p-4 text-center text-xs text-slate-400">
-                      Abhi tak koi private feedback nahi aaya hai.
-                    </div>
+                    <EmptyState
+                      icon={MessageSquareWarning}
+                      title="No private feedback yet"
+                      description="Low-rating customer messages sent from your Review Helper will appear here."
+                      actionLabel="Preview Review Page"
+                      onAction={() => reviewHelperUrl && window.open(reviewHelperUrl, '_blank', 'noopener,noreferrer')}
+                    />
                   ) : (
                     <div className="space-y-2.5">
                       {feedbackList.map((fb) => (

@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import api from "@/api";
+import { fileToWebpVariants } from "@/lib/imageVariants";
 
 function resolveApiPath(path) {
   const base = (api?.defaults?.baseURL || "").replace(/\/+$/, "");
@@ -27,10 +28,30 @@ function resolveApiPath(path) {
   return clean.startsWith("/api/") ? clean : `/api${clean}`;
 }
 
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+const MAX_UPLOAD_INPUT_BYTES = 10 * 1024 * 1024;
+
 export function normalizeMediaUrl(raw) {
   const val = (raw || "").trim();
   if (!val) return "";
-  if (val.startsWith("data:image/")) return val;
+  const low = val.toLowerCase();
+  if (
+    low.startsWith("data:image/png;base64,") ||
+    low.startsWith("data:image/jpeg;base64,") ||
+    low.startsWith("data:image/jpg;base64,") ||
+    low.startsWith("data:image/webp;base64,") ||
+    low.startsWith("data:image/gif;base64,")
+  ) {
+    return val;
+  }
+
+  if (!/^https?:\/\//i.test(val)) return "";
 
   const fileMatch = val.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
   const queryMatch = val.match(/[?&]id=([a-zA-Z0-9_-]+)/);
@@ -46,29 +67,6 @@ function normalizeVideoUrl(raw) {
   if (!val) return "";
   if (/^https?:\/\//i.test(val)) return val;
   return `https://${val}`;
-}
-
-function fileToCompressedDataUrl(file, maxWidth = 1200, quality = 0.82) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("File read failed"));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Invalid image file"));
-      img.onload = () => {
-        const scale = Math.min(1, maxWidth / (img.width || maxWidth));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return reject(new Error("Canvas unavailable"));
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.src = String(reader.result || "");
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 export default function BrandingEditor({ shop, onSaved }) {
@@ -128,21 +126,30 @@ export default function BrandingEditor({ shop, onSaved }) {
 
   const handleUploadFile = async (field, file) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file (JPG, PNG, WebP).");
+    if (!ALLOWED_IMAGE_MIME_TYPES.has((file.type || "").toLowerCase())) {
+      toast.error("Please select a JPG, PNG, WebP, or GIF image (SVG not allowed).");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_INPUT_BYTES) {
+      toast.error("Image file is too large (max 10 MB).");
       return;
     }
     setUploadingField(field);
     try {
       const isLogo = field === "logo_url";
-      const dataUrl = await fileToCompressedDataUrl(file, isLogo ? 512 : 1280, isLogo ? 0.85 : 0.8);
-      setForm((prev) => ({ ...prev, [field]: dataUrl }));
+      const result = await fileToWebpVariants(
+        file,
+        isLogo ? { sm: 160, md: 320, lg: 512 } : { sm: 400, md: 800, lg: 1280 },
+        isLogo ? 0.85 : 0.8
+      );
+      setForm((prev) => ({ ...prev, [field]: result.primary }));
+      const fmt = result.mime === "image/webp" ? "WebP" : "JPEG";
       toast.success(
         isLogo
-          ? "Logo uploaded & adjusted."
+          ? `Logo optimized as ${fmt} (${result.widths.sm}/${result.widths.md}/${result.widths.lg}px).`
           : field === "hub_bg_url"
-          ? "Card background uploaded & adjusted."
-          : "Banner uploaded & adjusted."
+          ? `Card background optimized as ${fmt}.`
+          : `Banner optimized as ${fmt}.`
       );
     } catch (err) {
       toast.error(err?.message || "Image upload failed.");
@@ -153,18 +160,28 @@ export default function BrandingEditor({ shop, onSaved }) {
 
   const handleGalleryUpload = async (file) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file.");
+    if (!ALLOWED_IMAGE_MIME_TYPES.has((file.type || "").toLowerCase())) {
+      toast.error("Please select a JPG, PNG, WebP, or GIF image (SVG not allowed).");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_INPUT_BYTES) {
+      toast.error("Image file is too large (max 10 MB).");
       return;
     }
     setUploadingField("gallery");
     try {
-      const dataUrl = await fileToCompressedDataUrl(file, 1024, 0.8);
+      const result = await fileToWebpVariants(
+        file,
+        { sm: 320, md: 640, lg: 1024 },
+        0.8
+      );
       setForm((prev) => ({
         ...prev,
-        gallery_images: [...prev.gallery_images, dataUrl].slice(0, 8),
+        gallery_images: [...prev.gallery_images, result.primary].slice(0, 8),
       }));
-      toast.success("Gallery photo added.");
+      toast.success(
+        `Gallery photo added (${result.mime === "image/webp" ? "WebP" : "JPEG"}).`
+      );
     } catch (err) {
       toast.error(err?.message || "Photo upload failed.");
     } finally {

@@ -75,10 +75,14 @@ export default function DualQRCard({
                 {item.badge}
               </span>
 
-              <div className="flex items-center justify-center rounded-xl bg-white p-2.5 overflow-hidden">
+              <div className="flex items-center justify-center rounded-xl bg-white p-2.5 overflow-hidden aspect-square max-w-[164px] mx-auto w-full">
                 <img
                   src={item.src}
                   alt={item.badge}
+                  width={144}
+                  height={144}
+                  loading="lazy"
+                  decoding="async"
                   className="block h-36 w-36 max-w-full object-contain"
                 />
               </div>

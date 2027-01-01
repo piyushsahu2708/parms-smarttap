@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { buildResponsiveImageProps } from "@/lib/imageVariants";
 import {
   BookmarkPlus,
   ExternalLink,
@@ -293,6 +294,7 @@ export default function SmartTapExtras({ shop }) {
             {images.map((rawUrl, idx) => {
               const src = normalizeMediaSrc(rawUrl);
               if (!src || brokenGallery[idx]) return null;
+              const imgProps = buildResponsiveImageProps(src, null, "(max-width: 480px) 48vw, 220px");
               return (
                 <button
                   key={idx}
@@ -301,10 +303,13 @@ export default function SmartTapExtras({ shop }) {
                   className="group relative aspect-[4/3] overflow-hidden rounded-2xl border border-[#D4A72C]/35 bg-[#061811]"
                 >
                   <img
-                    src={src}
+                    src={imgProps.src}
+                    srcSet={imgProps.srcSet}
+                    sizes={imgProps.sizes}
                     alt={`${shop.name} ${idx + 1}`}
                     referrerPolicy="no-referrer"
                     loading="lazy"
+                    decoding="async"
                     onError={() =>
                       setBrokenGallery((prev) => ({ ...prev, [idx]: true }))
                     }
@@ -338,6 +343,7 @@ export default function SmartTapExtras({ shop }) {
               src={lightboxImg.src}
               alt={lightboxImg.alt}
               referrerPolicy="no-referrer"
+              decoding="async"
               className="max-h-[75vh] w-full rounded-2xl object-contain"
             />
           </div>

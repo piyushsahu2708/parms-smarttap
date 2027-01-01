@@ -5,6 +5,7 @@ from . import views
 
 urlpatterns = [
     path('health/', views.health_check, name='health_check'),
+    path('health/ready/', views.readiness_check, name='readiness_check'),
     path('token/', views.EmailOrUsernameLoginView.as_view(), name='token_obtain_pair'),
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('auth/me/', views.auth_me_view, name='auth_me'),
@@ -14,7 +15,6 @@ urlpatterns = [
     path('auth/reset-password/', views.auth_reset_password, name='auth_reset_password'),
     path('password-reset/', views.password_reset_request, name='password_reset_request'),
     path('password-reset/confirm/', views.password_reset_confirm, name='password_reset_confirm'),
-    path('shops/request/', views.shop_request_view, name='shop_request'),
     path('hub/<str:code>/', views.public_hub, name='public_hub'),
     path('hub/<str:code>/checkout/', views.public_hub_checkout_view, name='public_hub_checkout'),
     path('hub/<str:code>/claim/', views.claim_slot_view, name='claim_slot'),
@@ -62,6 +62,7 @@ urlpatterns = [
     path('admin/requests/<int:req_id>/<str:decision>/', views.admin_request_review, name='admin_request_review'),
     path('admin/audit-logs/', views.admin_audit_logs, name='admin_audit_logs'),
     path('admin/qr-scans/', views.admin_qr_scans_view, name='admin_qr_scans'),
+    path('admin/qr-scans/events/', views.admin_qr_scan_events_view, name='admin_qr_scan_events'),
     path('admin/products/', views.admin_products_view, name='admin_products'),
     path('admin/plans/', views.admin_plans_view, name='admin_plans'),
     path('admin/orders/', views.admin_orders_view, name='admin_orders'),
