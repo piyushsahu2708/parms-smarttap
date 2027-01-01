@@ -1187,7 +1187,7 @@ export default function AdminDashboard() {
       <div className="space-y-6">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 font-extrabold text-emerald-300">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] font-extrabold text-emerald-300">
               P
             </div>
             <div className="min-w-0">
@@ -1227,7 +1227,7 @@ export default function AdminDashboard() {
                 {active && (
                   <TabPill
                     layoutId={onSelectNav ? 'admin-mobile-nav-pill' : 'admin-nav-pill'}
-                    className="border border-emerald-500/35 bg-emerald-500/15"
+                    className="border border-[#34D399]/[0.28] bg-[#34D399]/[0.12]"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-2 min-w-0 truncate">
@@ -1327,7 +1327,7 @@ export default function AdminDashboard() {
                   <button
                     type="button"
                     onClick={() => setActiveNav('staff')}
-                    className="type-caption h-10 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 font-semibold text-emerald-200 hover:bg-emerald-500/25 transition"
+                    className="type-caption h-10 rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-4 font-semibold text-emerald-200 hover:bg-[#34D399]/[0.22]/25 transition"
                   >
                     {pendingEmployeesCount} Staff Pending
                   </button>
@@ -1353,7 +1353,7 @@ export default function AdminDashboard() {
                     key={t}
                     type="button"
                     onClick={() => handleDownloadCsv(t)}
-                    className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] px-4 text-emerald-200 hover:border-emerald-400/40 transition"
+                    className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] px-4 text-emerald-200 hover:border-[#34D399]/[0.28] transition"
                   >
                     <Download className="h-4 w-4" /> {t}
                   </button>
@@ -1375,7 +1375,7 @@ export default function AdminDashboard() {
               <button
                 type="button"
                 onClick={handleExportRangePdf}
-                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 font-semibold text-emerald-200 hover:bg-emerald-500/25 transition"
+                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-4 font-semibold text-emerald-200 hover:bg-[#34D399]/[0.22]/25 transition"
               >
                 <FileDown className="h-4 w-4" /> Range PDF ({rangedSlots.length})
               </button>
@@ -1408,7 +1408,7 @@ export default function AdminDashboard() {
           </div>
         )}
         {statusMsg && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2 text-xs text-emerald-200 break-words">
+          <div className="rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-4 py-2 text-xs text-emerald-200 break-words">
             {statusMsg}
           </div>
         )}
@@ -1428,7 +1428,7 @@ export default function AdminDashboard() {
                       'batch_tokens'
                     )
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-200"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-2 py-1 text-emerald-200"
                 >
                   {copiedId === 'batch_tokens' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   {copiedId === 'batch_tokens' ? 'Copied All' : 'Copy All'}
@@ -1550,7 +1550,7 @@ export default function AdminDashboard() {
                             req.status === 'pending'
                               ? 'bg-amber-500/20 text-amber-300'
                               : req.status === 'approved'
-                              ? 'bg-emerald-500/20 text-emerald-300'
+                              ? 'bg-[#34D399]/[0.18] text-emerald-300'
                               : 'bg-rose-500/20 text-rose-300'
                           }`}
                         >
@@ -1816,7 +1816,7 @@ export default function AdminDashboard() {
                           PAYMENT HOLD
                         </span>
                       )}
-                      <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-xs font-semibold text-emerald-300">
+                      <span className="rounded bg-[#34D399]/[0.12] border border-[#34D399]/[0.28] px-2 py-0.5 text-xs font-semibold text-emerald-300">
                         {activeShop.status}
                       </span>
                     </div>
@@ -1997,7 +1997,7 @@ export default function AdminDashboard() {
                   onClick={() => setGroupByOwner((prev) => !prev)}
                   className={`rounded-xl border px-3 py-2 font-semibold ${
                     groupByOwner
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                      ? 'border-[#34D399]/[0.28] bg-[#34D399]/[0.12] text-emerald-200'
                       : 'border-slate-700 bg-[#070D17] text-slate-300'
                   }`}
                 >
@@ -2024,7 +2024,7 @@ export default function AdminDashboard() {
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-white">{own.username}</span>
-                          <Badge variant="outline" className="border-emerald-500/40 text-emerald-300">
+                          <Badge variant="outline" className="border-[#34D399]/[0.28] text-emerald-300">
                             {own.shops_count} {own.shops_count === 1 ? 'Shop' : 'Shops'}
                           </Badge>
                         </div>
@@ -2150,7 +2150,7 @@ export default function AdminDashboard() {
                               emp.approval_status === 'pending'
                                 ? 'bg-amber-500/20 text-amber-300'
                                 : emp.approval_status === 'approved'
-                                ? 'bg-emerald-500/20 text-emerald-300'
+                                ? 'bg-[#34D399]/[0.18] text-emerald-300'
                                 : 'bg-rose-500/20 text-rose-300'
                             }`}
                           >
@@ -2627,7 +2627,7 @@ export default function AdminDashboard() {
 
       {selectedQrShop && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 sm:p-6 space-y-3">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[#34D399]/[0.28] bg-[#0E1726] p-4 sm:p-6 space-y-3">
             <div className="flex justify-between items-center">
               <h3 className="text-sm font-bold text-white truncate">{selectedQrShop.name}</h3>
               <button type="button" onClick={() => setSelectedQrShop(null)}>

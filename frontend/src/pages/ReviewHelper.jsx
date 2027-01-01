@@ -347,7 +347,7 @@ export default function ReviewHelper() {
       <div className="glass-emerald ambient-glow-gold w-full max-w-md space-y-4 rounded-3xl p-4">
         {/* Top verification pill */}
         <div className="flex justify-center">
-          <div className="type-caption inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-[#0C2B1E]/75 px-4 py-1 text-emerald-200 backdrop-blur-md">
+          <div className="type-caption inline-flex items-center gap-1 rounded-full border border-[#34D399]/[0.28] bg-[#121B21]/75 px-4 py-1 text-emerald-200 backdrop-blur-md">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
             <span>Verified Merchant · Parms SmartTap</span>
           </div>
@@ -357,14 +357,14 @@ export default function ReviewHelper() {
         <div className="flex items-center justify-between gap-2">
           <Link
             to={`/s/${encodeURIComponent(slug)}`}
-            className="type-caption inline-flex h-10 items-center gap-1 rounded-full border border-[#D4A72C]/35 bg-[#0B2419]/75 px-4 text-[#EFE3C2] backdrop-blur-md hover:border-[#F2D16B] transition"
+            className="type-caption inline-flex h-10 items-center gap-1 rounded-full border border-[#D4A72C]/35 bg-[#10171C]/75 px-4 text-[#EFE3C2] backdrop-blur-md hover:border-[#F2D16B] transition"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to Card
           </Link>
 
           <div className="flex items-center gap-2">
-            <div className="type-caption inline-flex h-10 items-center gap-1 rounded-full border border-emerald-400/30 bg-[#0B2419]/75 px-4 font-semibold text-emerald-200 backdrop-blur-md">
+            <div className="type-caption inline-flex h-10 items-center gap-1 rounded-full border border-[#34D399]/[0.25] bg-[#10171C]/75 px-4 font-semibold text-emerald-200 backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
               <span>4.9 ★ Google Rating</span>
             </div>
@@ -372,7 +372,7 @@ export default function ReviewHelper() {
               type="button"
               onClick={handleSharePage}
               aria-label="Share review link"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#D4A72C]/35 bg-[#0B2419]/75 text-[#EBD07D] backdrop-blur-md hover:border-[#F2D16B] transition"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#D4A72C]/35 bg-[#10171C]/75 text-[#EBD07D] backdrop-blur-md hover:border-[#F2D16B] transition"
             >
               <Share2 className="h-4 w-4" />
             </button>
@@ -382,7 +382,7 @@ export default function ReviewHelper() {
         {/* Merchant Hero Card (Layered glass + Ambient light) */}
         <VelocityTiltCard maxTilt={4}>
         <section className="glass-emerald overflow-hidden rounded-3xl">
-          <div className="relative aspect-[4/3] w-full bg-gradient-to-br from-[#0A3524] via-[#0B291D] to-[#061811] flex items-center justify-center overflow-hidden">
+          <div className="relative aspect-[4/3] w-full bg-gradient-to-br from-[#10171C] via-[#0E151A] to-[#0B1115] flex items-center justify-center overflow-hidden">
             <BannerCompassOverlay />
             {bannerSrc && !bannerBroken && (() => {
               const bProps = buildResponsiveImageProps(bannerSrc, null, "(max-width: 480px) 92vw, 420px");
@@ -400,7 +400,7 @@ export default function ReviewHelper() {
                 />
               );
             })()}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-16 bg-gradient-to-t from-[#092318] via-[#092318]/45 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-16 bg-gradient-to-t from-[#10171C] via-[#10171C]/45 to-transparent" />
           </div>
 
           <div className="px-4 pb-4 pt-0">
@@ -430,7 +430,7 @@ export default function ReviewHelper() {
                 )}
               </motion.div>
 
-              <span className="type-caption inline-flex items-center gap-1 rounded-full border border-[#D4A72C]/45 bg-[#071B13]/85 px-4 py-1 font-semibold text-[#F2D16B] capitalize">
+              <span className="type-caption inline-flex items-center gap-1 rounded-full border border-[#D4A72C]/45 bg-[#0B1115]/85 px-4 py-1 font-semibold text-[#F2D16B] capitalize">
                 <span className="h-2 w-2 rounded-full border border-[#F2D16B]" />
                 {shop?.category || "Travels"}
               </span>
@@ -454,7 +454,7 @@ export default function ReviewHelper() {
         <section className="glass-emerald rounded-3xl p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="type-heading text-white">Rate your visit</h2>
-            <span className="type-caption rounded-full border border-emerald-400/35 bg-emerald-950/70 px-4 py-1 font-semibold text-emerald-300">
+            <span className="type-caption rounded-full border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-4 py-1 font-semibold text-emerald-300">
               {rating >= 4 ? "Amazing! Thank you!" : rating > 0 ? "We're listening" : "Tap 1–5 stars"}
             </span>
           </div>
@@ -470,8 +470,8 @@ export default function ReviewHelper() {
                   aria-label={`${value} stars`}
                   className={`flex h-16 flex-col items-center justify-center rounded-2xl border transition ${
                     activeStar
-                      ? "border-[#F2D16B] bg-[#163623] text-[#F2D16B] shadow-[0_0_24px_rgba(212,167,44,0.20)]"
-                      : "border-[#D4A72C]/25 bg-[#071B13]/80 text-slate-400 hover:border-[#D4A72C]/60"
+                      ? "border-[#F2D16B] bg-[#162326] text-[#F2D16B] shadow-[0_0_24px_rgba(212,167,44,0.20)]"
+                      : "border-[#D4A72C]/25 bg-[#0B1115]/80 text-slate-400 hover:border-[#D4A72C]/60"
                   }`}
                 >
                   <Star className={`h-5 w-5 ${activeStar ? "fill-[#F2D16B] text-[#F2D16B]" : ""}`} />
@@ -508,7 +508,7 @@ export default function ReviewHelper() {
                       className={`relative rounded-full border px-4 py-2 text-xs font-semibold transition ${
                         selected
                           ? "border-[#F2D16B] text-[#F7DC88] shadow-[0_0_12px_rgba(212,167,44,0.25)]"
-                          : "border-[#D4A72C]/35 bg-[#071B13] text-[#DCE8E0] hover:border-[#F2D16B]/70"
+                          : "border-[#D4A72C]/35 bg-[#0B1115] text-[#DCE8E0] hover:border-[#F2D16B]/70"
                       }`}
                     >
                       {selected && (
@@ -541,7 +541,7 @@ export default function ReviewHelper() {
                     onClick={handleMixTemplates}
                     title="Mix templates"
                     aria-label="Mix templates"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0B261B] text-[#F2D16B] hover:bg-[#133A2A] transition"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#10171C] text-[#F2D16B] hover:bg-[#18232B] transition"
                   >
                     <Shuffle className="h-4 w-4" />
                   </button>
@@ -550,7 +550,7 @@ export default function ReviewHelper() {
                     onClick={handleCopyTextOnly}
                     title="Copy review"
                     aria-label="Copy review"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0B261B] text-white hover:bg-[#133A2A] transition"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#10171C] text-white hover:bg-[#18232B] transition"
                   >
                     {copied ? (
                       <CheckCircle2 className="h-4 w-4 text-emerald-400" />
@@ -564,12 +564,12 @@ export default function ReviewHelper() {
               <div className="text-right text-xs text-[#9BB0A3]">{reviewText.length} / 400 chars</div>
 
               {/* WhatsApp optional box */}
-              <div className="space-y-2 rounded-2xl border border-[#D4A72C]/35 bg-[#071B13]/90 p-3">
+              <div className="space-y-2 rounded-2xl border border-[#D4A72C]/35 bg-[#0B1115]/90 p-3">
                 <label className="flex items-center gap-2 text-xs font-medium text-[#DCE8E0]">
                   <MessageCircle className="h-4 w-4 shrink-0 text-emerald-400" />
                   <span>WhatsApp number for offers / 30-day reminders (optional)</span>
                 </label>
-                <div className="flex items-center overflow-hidden rounded-xl border border-[#D4A72C]/30 bg-[#05140E]">
+                <div className="flex items-center overflow-hidden rounded-xl border border-[#D4A72C]/30 bg-[#0B1115]">
                   <span className="border-r border-[#D4A72C]/25 px-3 py-2 text-xs font-semibold text-[#9BB0A3]">
                     +91
                   </span>
@@ -605,7 +605,7 @@ export default function ReviewHelper() {
                     <span>Copy &amp; Open Google Review</span>
                   </>
                 }
-                className="h-12 w-full rounded-2xl bg-gradient-to-r from-[#E2BE58] via-[#F2D57E] to-[#C89B2B] text-xs font-extrabold text-[#071B13] shadow-[0_0_24px_rgba(212,167,44,0.25)] hover:brightness-105"
+                className="h-12 w-full rounded-2xl bg-gradient-to-r from-[#E2BE58] via-[#F2D57E] to-[#C89B2B] text-xs font-extrabold text-[#0B1115] shadow-[0_0_24px_rgba(212,167,44,0.25)] hover:brightness-105"
               />
 
               {shop?.google_review_url && (
@@ -626,7 +626,7 @@ export default function ReviewHelper() {
           {isLowRating && (
             <form onSubmit={handlePrivateFeedbackSubmit} className="space-y-3 pt-1">
               {feedbackSubmitted ? (
-                <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/70 p-4 text-xs text-emerald-200">
+                <div className="rounded-2xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] p-4 text-xs text-emerald-200">
                   Thank you. Your feedback has been sent privately to {shop?.name || "the owner"}.
                 </div>
               ) : (
@@ -646,7 +646,7 @@ export default function ReviewHelper() {
                           className={`relative rounded-full border px-3 py-1 text-xs font-medium transition ${
                             activeReason
                               ? "border-[#F2D16B] text-[#F7DC88]"
-                              : "border-[#D4A72C]/30 bg-[#071B13] text-[#DCE8E0]"
+                              : "border-[#D4A72C]/30 bg-[#0B1115] text-[#DCE8E0]"
                           }`}
                         >
                           {activeReason && (
@@ -667,7 +667,7 @@ export default function ReviewHelper() {
                     placeholder="What went wrong during your visit?"
                     className="rounded-2xl border-[#D4A72C]/35 bg-white text-xs text-slate-900 placeholder:text-slate-400"
                   />
-                  <div className="flex items-center gap-2 rounded-xl border border-[#D4A72C]/30 bg-[#071B13] px-3">
+                  <div className="flex items-center gap-2 rounded-xl border border-[#D4A72C]/30 bg-[#0B1115] px-3">
                     <Phone className="h-4 w-4 text-[#9BB0A3]" />
                     <Input
                       type="tel"
@@ -683,7 +683,7 @@ export default function ReviewHelper() {
                     loadingLabel="Sending..."
                     successLabel="Feedback Sent"
                     idleContent="Send Private Feedback"
-                    className="h-11 w-full rounded-2xl bg-gradient-to-r from-[#E2BE58] to-[#C89B2B] text-xs font-extrabold text-[#071B13]"
+                    className="h-11 w-full rounded-2xl bg-gradient-to-r from-[#E2BE58] to-[#C89B2B] text-xs font-extrabold text-[#0B1115]"
                   />
                 </>
               )}

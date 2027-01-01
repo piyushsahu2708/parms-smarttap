@@ -140,10 +140,29 @@
 }
 
 /* =========================================================
-   Parms SmartTap Design System — 5 Core Principles
-   1. Visual Hierarchy  2. 8-Point Grid  3. 4-Size Type Scale
-   4. Layered Glass     5. Restrained Ambient Light
+   Parms SmartTap Design System — Neutral Obsidian-Slate,
+   Soft Mint-Emerald (#34D399) & Champagne Gold (#E5C76B/#D4AF37)
    ========================================================= */
+
+:root {
+  --st-canvas-start: #080d11;
+  --st-canvas-end: #0c1418;
+  --st-surface-glass: rgba(16, 23, 28, 0.82);
+  --st-surface-solid: #0f161b;
+  --st-surface-input: #0b1115;
+  --st-border-subtle: rgba(255, 255, 255, 0.08);
+  --st-border-gold: rgba(212, 175, 55, 0.22);
+  --st-mint: #34d399;
+  --st-mint-fill: rgba(52, 211, 153, 0.12);
+  --st-mint-border: rgba(52, 211, 153, 0.28);
+  --st-mint-hover: rgba(52, 211, 153, 0.18);
+  --st-gold-light: #e5c76b;
+  --st-gold: #d4af37;
+  --st-gold-deep: #b89228;
+  --st-text-primary: #f4f7f6;
+  --st-text-secondary: #9ca3af;
+  --st-text-muted: #9fb0aa;
+}
 
 @layer components {
   /* --- Strict 4-size type scale --- */
@@ -172,50 +191,62 @@
     font-weight: 500;
   }
 
-  /* --- Layered Glass surfaces --- */
+  /* --- Layered Glass surfaces (Neutral Slate-Charcoal) --- */
   .glass-canvas {
     position: relative;
-    background-color: #050a12;
+    background-color: var(--st-canvas-start);
     background-image:
-      radial-gradient(64rem 36rem at 12% -10%, rgba(16, 185, 129, 0.10), transparent 62%),
-      radial-gradient(52rem 32rem at 92% 0%, rgba(212, 167, 44, 0.08), transparent 60%);
+      radial-gradient(60rem 36rem at 12% -10%, rgba(52, 211, 153, 0.07), transparent 62%),
+      radial-gradient(50rem 30rem at 92% 0%, rgba(212, 175, 55, 0.07), transparent 60%),
+      linear-gradient(180deg, var(--st-canvas-start) 0%, var(--st-canvas-end) 100%);
     background-attachment: fixed;
   }
 
   .glass-canvas-emerald {
     position: relative;
-    background-color: #04120c;
+    background-color: var(--st-canvas-start);
     background-image:
-      radial-gradient(48rem 28rem at 50% -8%, rgba(212, 167, 44, 0.12), transparent 64%),
-      radial-gradient(40rem 26rem at 10% 35%, rgba(16, 185, 129, 0.10), transparent 60%);
+      radial-gradient(48rem 28rem at 50% -8%, rgba(212, 175, 55, 0.08), transparent 64%),
+      radial-gradient(42rem 26rem at 12% 35%, rgba(52, 211, 153, 0.06), transparent 60%),
+      linear-gradient(180deg, var(--st-canvas-start) 0%, var(--st-canvas-end) 100%);
   }
 
   .glass-surface {
-    background-color: rgba(15, 23, 42, 0.56);
+    background-color: var(--st-surface-glass);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--st-border-subtle);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
   }
 
   .glass-elevated {
-    background-color: rgba(9, 16, 28, 0.78);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background-color: var(--st-surface-glass);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--st-border-subtle);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
-      0 20px 48px -20px rgba(0, 0, 0, 0.65);
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
+      0 20px 48px -20px rgba(0, 0, 0, 0.6);
   }
 
   .glass-emerald {
-    background-color: rgba(8, 34, 23, 0.58);
+    background-color: var(--st-surface-glass);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
-    border: 1px solid rgba(212, 167, 44, 0.30);
+    border: 1px solid var(--st-border-gold);
     box-shadow:
-      inset 0 1px 0 0 rgba(242, 209, 107, 0.10),
-      0 16px 40px -24px rgba(0, 0, 0, 0.65);
+      inset 0 1px 0 0 rgba(229, 199, 107, 0.09),
+      0 16px 40px -24px rgba(0, 0, 0, 0.6);
+  }
+
+  /* --- Soft Mint-Emerald reusable utility classes --- */
+  .mint-pill {
+    color: var(--st-mint);
+    background-color: var(--st-mint-fill);
+    border: 1px solid var(--st-mint-border);
+  }
+  .mint-pill:hover {
+    background-color: var(--st-mint-hover);
   }
 
   /* --- Restrained Ambient Light accents --- */
@@ -228,9 +259,9 @@
     inset: -1px;
     z-index: -1;
     border-radius: inherit;
-    background: radial-gradient(28rem 12rem at 50% 0%, rgba(212, 167, 44, 0.18), transparent 72%);
+    background: radial-gradient(28rem 12rem at 50% 0%, rgba(212, 175, 55, 0.12), transparent 72%);
     filter: blur(24px);
-    opacity: 0.75;
+    opacity: 0.7;
     pointer-events: none;
   }
 
@@ -243,9 +274,9 @@
     inset: -1px;
     z-index: -1;
     border-radius: inherit;
-    background: radial-gradient(28rem 12rem at 50% 0%, rgba(16, 185, 129, 0.16), transparent 72%);
+    background: radial-gradient(28rem 12rem at 50% 0%, rgba(52, 211, 153, 0.08), transparent 72%);
     filter: blur(24px);
-    opacity: 0.75;
+    opacity: 0.7;
     pointer-events: none;
   }
 
@@ -254,21 +285,21 @@
     height: 2.5rem; /* 40px (8pt grid) */
     width: 100%;
     border-radius: 0.75rem; /* 12px */
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    background-color: rgba(5, 10, 18, 0.65);
+    border: 1px solid var(--st-border-subtle);
+    background-color: rgba(11, 17, 21, 0.85);
     padding: 0 1rem; /* 16px */
     font-size: 0.875rem; /* 14px */
-    color: #f8fafc;
+    color: var(--st-text-primary);
     transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
   }
   .ui-input::placeholder {
-    color: rgba(148, 163, 184, 0.75);
+    color: rgba(156, 163, 175, 0.75);
   }
   .ui-input:focus {
     outline: none;
-    border-color: rgba(212, 167, 44, 0.65);
-    box-shadow: 0 0 0 3px rgba(212, 167, 44, 0.12);
-    background-color: rgba(5, 10, 18, 0.85);
+    border-color: rgba(212, 175, 55, 0.65);
+    box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.12);
+    background-color: var(--st-surface-input);
   }
 
   .ui-btn-primary {
@@ -278,16 +309,16 @@
     gap: 0.5rem; /* 8px */
     height: 3rem; /* 48px (8pt grid) */
     border-radius: 0.75rem; /* 12px */
-    background-color: #d4a72c;
-    color: #050a12;
+    background-image: linear-gradient(180deg, #e5c76b 0%, #d4af37 100%);
+    color: #080d11;
     font-size: 0.875rem; /* 14px */
     font-weight: 600;
     padding: 0 1rem; /* 16px */
-    transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
-    box-shadow: 0 8px 24px -12px rgba(212, 167, 44, 0.45);
+    transition: filter 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+    box-shadow: 0 8px 24px -12px rgba(212, 175, 55, 0.45);
   }
   .ui-btn-primary:hover:not(:disabled) {
-    background-color: #e5ba40;
+    filter: brightness(1.06);
   }
   .ui-btn-primary:active:not(:disabled) {
     transform: translateY(1px);

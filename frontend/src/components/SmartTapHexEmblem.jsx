@@ -29,7 +29,7 @@ export default function SmartTapHexEmblem({
           width: size * 1.25,
           height: size * 1.25,
           background:
-            'radial-gradient(circle, rgba(212,175,55,0.26) 0%, rgba(16,185,129,0.10) 42%, transparent 72%)',
+            'radial-gradient(circle, rgba(212,175,55,0.26) 0%, rgba(52,211,153,0.06) 42%, transparent 72%)',
         }}
       />
 
@@ -48,7 +48,7 @@ export default function SmartTapHexEmblem({
             <stop offset="100%" stopColor="#A9821E" />
           </linearGradient>
           <linearGradient id={hexBgId} x1="110" y1="10" x2="110" y2="110" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#123128" />
+            <stop offset="0%" stopColor="#141D24" />
             <stop offset="100%" stopColor="#06120F" />
           </linearGradient>
           <filter id={glowId} x="-25%" y="-25%" width="150%" height="150%">

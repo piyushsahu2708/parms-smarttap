@@ -168,7 +168,7 @@ function ForgotPasswordDialogBody({ initialIdentifier = '', onClose }) {
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className="rounded-xl border border-[#10B981]/35 bg-[#0F3D31]/60 px-3 py-2.5 text-xs text-emerald-200"
+            className="rounded-xl border border-[#10B981]/35 bg-[#142026]/60 px-3 py-2.5 text-xs text-emerald-200"
           >
             {message}
           </motion.p>
@@ -278,7 +278,7 @@ function ForgotPasswordDialogBody({ initialIdentifier = '', onClose }) {
 
       {step === 'success' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-2.5 rounded-2xl border border-[#10B981]/40 bg-[#0F3D31]/55 p-3.5 text-xs text-emerald-200">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-[#10B981]/40 bg-[#142026]/55 p-3.5 text-xs text-emerald-200">
             <CheckCircle2 className="h-5 w-5 shrink-0 text-[#10B981]" />
             <span>{message || 'Your password has been updated.'}</span>
           </div>

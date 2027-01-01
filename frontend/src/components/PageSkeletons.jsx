@@ -12,22 +12,22 @@ export function PublicHubSkeleton() {
     <div
       role="status"
       aria-label="Loading business hub"
-      className="min-h-screen bg-[#04120C] py-4 px-3"
+      className="min-h-screen bg-[#080D11] py-4 px-3"
     >
-      <div className="mx-auto max-w-md overflow-hidden rounded-[30px] border border-[#C9A23F]/30 bg-[#061A12] p-4 space-y-4">
+      <div className="mx-auto max-w-md overflow-hidden rounded-[30px] border border-[#D4AF37]/22 bg-[#10171C]/82 p-4 space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <SkeletonBlock className="h-7 w-44 rounded-full bg-emerald-950/80" />
-          <SkeletonBlock className="h-7 w-20 rounded-full bg-emerald-950/80" />
+          <SkeletonBlock className="h-7 w-44 rounded-full bg-white/[0.06]" />
+          <SkeletonBlock className="h-7 w-20 rounded-full bg-white/[0.06]" />
         </div>
-        <div className="rounded-3xl border border-[#D4A72C]/25 bg-[#082217]/60 p-4 space-y-3">
-          <SkeletonBlock className="aspect-[16/9] w-full rounded-2xl bg-emerald-950/80" />
-          <SkeletonBlock className="mx-auto h-24 w-24 rounded-3xl bg-emerald-950/90" />
-          <SkeletonBlock className="mx-auto h-6 w-48 bg-emerald-950/80" />
-          <SkeletonBlock className="mx-auto h-5 w-32 rounded-full bg-emerald-950/70" />
+        <div className="rounded-3xl border border-[#D4AF37]/20 bg-white/[0.03] p-4 space-y-3">
+          <SkeletonBlock className="aspect-[16/9] w-full rounded-2xl bg-white/[0.06]" />
+          <SkeletonBlock className="mx-auto h-24 w-24 rounded-3xl bg-white/[0.06]" />
+          <SkeletonBlock className="mx-auto h-6 w-48 bg-white/[0.06]" />
+          <SkeletonBlock className="mx-auto h-5 w-32 rounded-full bg-[#34D399]/[0.12]" />
         </div>
         <div className="space-y-2.5">
           {[1, 2, 3, 4].map((n) => (
-            <SkeletonBlock key={n} className="h-14 w-full rounded-2xl bg-emerald-950/70" />
+            <SkeletonBlock key={n} className="h-14 w-full rounded-2xl bg-white/[0.04]" />
           ))}
         </div>
       </div>
@@ -117,7 +117,7 @@ export function EmptyState({
         <button
           type="button"
           onClick={onAction}
-          className="type-caption mt-4 inline-flex h-10 items-center justify-center rounded-xl bg-emerald-600 px-4 font-semibold text-white transition hover:bg-emerald-500"
+          className="type-caption mt-4 inline-flex h-10 items-center justify-center rounded-xl bg-[#34D399]/[0.16] px-4 font-semibold text-white transition hover:bg-[#34D399]/[0.22]"
         >
           {actionLabel}
         </button>

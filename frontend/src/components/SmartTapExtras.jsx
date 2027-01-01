@@ -129,7 +129,7 @@ export default function SmartTapExtras({ shop }) {
         <ElasticReaction
           active={Boolean(savedToast)}
           onClick={handleSaveContact}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-4 py-3.5 text-sm font-extrabold text-[#071B13] shadow-lg transition hover:brightness-105"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-4 py-3.5 text-sm font-extrabold text-[#0B1115] shadow-lg transition hover:brightness-105"
         >
           <UserPlus className="h-4 w-4 shrink-0" />
           <span>Save Contact (Number + Card Links)</span>
@@ -138,20 +138,20 @@ export default function SmartTapExtras({ shop }) {
         <button
           type="button"
           onClick={handleInstallCard}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#D4A72C]/45 bg-[#0A2519]/82 px-4 py-3 text-xs font-semibold text-[#EFE3C2] backdrop-blur-md transition hover:border-[#F2D16B]"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#D4A72C]/45 bg-[#10171C]/82 px-4 py-3 text-xs font-semibold text-[#EFE3C2] backdrop-blur-md transition hover:border-[#F2D16B]"
         >
           <Smartphone className="h-4 w-4 shrink-0 text-[#E5C158]" />
           <span>Save Card to Home Screen</span>
         </button>
 
         {savedToast && (
-          <p className="rounded-xl border border-emerald-400/35 bg-emerald-950/70 px-3 py-2 text-center text-xs text-emerald-200">
+          <p className="rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-3 py-2 text-center text-xs text-emerald-200">
             {savedToast}
           </p>
         )}
 
         {showIosTip && (
-          <p className="flex items-center justify-center gap-1 rounded-xl border border-[#D4A72C]/35 bg-[#071B13]/90 p-2 text-center text-xs text-[#EBD07D]">
+          <p className="flex items-center justify-center gap-1 rounded-xl border border-[#D4A72C]/35 bg-[#0B1115]/90 p-2 text-center text-xs text-[#EBD07D]">
             <BookmarkPlus className="h-3.5 w-3.5 shrink-0" />
             <span>Tap Share → Add to Home Screen to save this card as an app.</span>
           </p>
@@ -160,7 +160,7 @@ export default function SmartTapExtras({ shop }) {
 
       {/* Featured Reels & Videos (Max 3) */}
       {videos.length > 0 && (
-        <section className="space-y-2 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/82 p-4 backdrop-blur-md">
+        <section className="space-y-2 rounded-3xl border border-[#D4A72C]/40 bg-[#10171C]/82 p-4 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[#E5C158]">
               <Film className="h-3.5 w-3.5" />
@@ -185,7 +185,7 @@ export default function SmartTapExtras({ shop }) {
               return (
                 <div
                   key={idx}
-                  className="space-y-2 overflow-hidden rounded-2xl border border-[#D4A72C]/35 bg-[#061811]/85 p-3"
+                  className="space-y-2 overflow-hidden rounded-2xl border border-[#D4A72C]/35 bg-[#0B1115]/85 p-3"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate text-xs font-bold text-white">
@@ -196,7 +196,7 @@ export default function SmartTapExtras({ shop }) {
                         href={url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#D4A72C]/45 bg-[#0C2B1E] px-2 py-1 text-xs font-semibold text-[#F2D16B] hover:border-[#F2D16B]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#D4A72C]/45 bg-[#121B21] px-2 py-1 text-xs font-semibold text-[#F2D16B] hover:border-[#F2D16B]"
                       >
                         <span>
                           {igEmbed
@@ -238,7 +238,7 @@ export default function SmartTapExtras({ shop }) {
                         onClick={() =>
                           setActiveEmbedIdx((prev) => ({ ...prev, [idx]: false }))
                         }
-                        className="w-full rounded-xl border border-[#D4A72C]/30 bg-[#0A2519] py-2 text-xs text-[#C7D6CC] hover:text-white"
+                        className="w-full rounded-xl border border-[#D4A72C]/30 bg-[#10171C] py-2 text-xs text-[#C7D6CC] hover:text-white"
                       >
                         Hide player
                       </button>
@@ -249,7 +249,7 @@ export default function SmartTapExtras({ shop }) {
                       onClick={() =>
                         setActiveEmbedIdx((prev) => ({ ...prev, [idx]: true }))
                       }
-                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#D4A72C]/30 bg-gradient-to-r from-[#0C2B1E] via-[#092117] to-[#1A2614] px-4 py-3 text-left transition hover:border-[#F2D16B]/70"
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#D4A72C]/30 bg-gradient-to-r from-[#121B21] via-[#10171C] to-[#1A2614] px-4 py-3 text-left transition hover:border-[#F2D16B]/70"
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-white">
@@ -263,7 +263,7 @@ export default function SmartTapExtras({ shop }) {
                           Tap to play here or use Open above
                         </div>
                       </div>
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E5C158] text-[#071B13]">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E5C158] text-[#0B1115]">
                         <Play className="h-4 w-4 fill-current ml-0.5" />
                       </span>
                     </button>
@@ -272,7 +272,7 @@ export default function SmartTapExtras({ shop }) {
                       href={url}
                       target="_blank"
                       rel="noreferrer"
-                      className="block rounded-xl border border-[#D4A72C]/30 bg-[#0A2519] py-2 text-center text-xs font-semibold text-[#F2D16B] underline"
+                      className="block rounded-xl border border-[#D4A72C]/30 bg-[#10171C] py-2 text-center text-xs font-semibold text-[#F2D16B] underline"
                     >
                       Open Video / Reel
                     </a>
@@ -286,7 +286,7 @@ export default function SmartTapExtras({ shop }) {
 
       {/* Photo Gallery */}
       {images.length > 0 && (
-        <section className="space-y-2 rounded-3xl border border-[#D4A72C]/40 bg-[#0A2519]/82 p-4 backdrop-blur-md">
+        <section className="space-y-2 rounded-3xl border border-[#D4A72C]/40 bg-[#10171C]/82 p-4 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[#E5C158]">
               <Images className="h-3.5 w-3.5" />
@@ -306,7 +306,7 @@ export default function SmartTapExtras({ shop }) {
                   layoutId={`gallery-item-${idx}`}
                   type="button"
                   onClick={() => setLightboxImg({ src, alt: `${shop.name} ${idx + 1}`, idx })}
-                  className="group relative aspect-[4/3] overflow-hidden rounded-2xl border border-[#D4A72C]/35 bg-[#061811]"
+                  className="group relative aspect-[4/3] overflow-hidden rounded-2xl border border-[#D4A72C]/35 bg-[#0B1115]"
                 >
                   <img
                     src={imgProps.src}
@@ -347,7 +347,7 @@ export default function SmartTapExtras({ shop }) {
                   ? `gallery-item-${lightboxImg.idx}`
                   : undefined
               }
-              className="relative max-w-md w-full overflow-hidden rounded-3xl border border-[#D4A72C]/50 bg-[#061811] p-2"
+              className="relative max-w-md w-full overflow-hidden rounded-3xl border border-[#D4A72C]/50 bg-[#0B1115] p-2"
               onClick={(e) => e.stopPropagation()}
             >
               <button

@@ -182,7 +182,7 @@ export default function AdminBroadcast({ apiBase, token }) {
           <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-1 text-slate-300">
             Matched: {customers.length}
           </span>
-          <span className="rounded-full border border-emerald-800/70 bg-emerald-950/60 px-2 py-1 text-emerald-300">
+          <span className="rounded-full border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-2 py-1 text-[#34D399]">
             Ready (7d): {readyCount}
           </span>
         </div>
@@ -293,7 +293,7 @@ export default function AdminBroadcast({ apiBase, token }) {
             onConfirm={handleSend}
             disabled={loading || selectedIds.length === 0 || !message.trim()}
             holdingLabel="Hold to send..."
-            className="ml-auto rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="ml-auto rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-5 py-2 text-sm font-semibold text-[#34D399] hover:bg-[#34D399]/[0.18] disabled:opacity-50"
           >
             {loading ? 'Sending...' : `Hold to Send (${selectedIds.length})`}
           </HoldToConfirmButton>
@@ -304,7 +304,7 @@ export default function AdminBroadcast({ apiBase, token }) {
       {result && (
         <div className="space-y-2 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-sm">
           <div className="flex flex-wrap gap-3 text-xs">
-            <span className="rounded-md bg-emerald-950 px-2 py-1 text-emerald-300">
+            <span className="rounded-md bg-[#34D399]/[0.12] px-2 py-1 text-emerald-300">
               Email Sent: <b>{result.email_sent?.length || 0}</b>
             </span>
             <span className="rounded-md bg-amber-950 px-2 py-1 text-amber-300">
@@ -327,7 +327,7 @@ export default function AdminBroadcast({ apiBase, token }) {
                     href={item.wa_link}
                     target="_blank"
                     rel="noreferrer"
-                    className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-600"
+                    className="rounded-lg border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-3 py-2 text-xs font-medium text-[#34D399] hover:bg-[#34D399]/[0.18]"
                   >
                     WhatsApp {item.shop_name}
                   </a>
@@ -396,7 +396,7 @@ export default function AdminBroadcast({ apiBase, token }) {
                         Pitched {c.last_pitched_at}
                       </span>
                     ) : (
-                      <span className="rounded-md bg-emerald-950/80 px-2 py-0.5 text-xs text-emerald-300">
+                      <span className="rounded-md border border-[#34D399]/[0.24] bg-[#34D399]/[0.12] px-2 py-0.5 text-xs text-[#34D399]">
                         Ready
                       </span>
                     )}

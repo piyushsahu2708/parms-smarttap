@@ -1,38 +1,41 @@
 /* =====================================================================
-   Parms SmartTap — Clean Obsidian Splash & Login Theme
-   Flat dark navy-obsidian canvas, GPU-only transforms & opacity.
-   No particles, no 3D ribbons, no diagonal sheen sweeps.
+   Parms SmartTap — Shared Neutral Obsidian-Slate & Soft Mint-Emerald Tokens
    ===================================================================== */
 
 :root {
-  --st-obsidian: #060d0b;
-  --st-navy-obsidian: #071015;
-  --st-card: #0b1218;
-  --st-card-alt: #0d151c;
-  --st-input: #070d12;
+  --st-obsidian: #080d11;
+  --st-navy-obsidian: #0c1418;
+  --st-card: rgba(16, 23, 28, 0.82);
+  --st-card-alt: #10171c;
+  --st-input: #0b1115;
   --st-badge-cream: #f4f3ee;
   --st-gold: #d4af37;
-  --st-gold-hover: #e2be4a;
-  --st-emerald: #10b981;
-  --st-teal-ring: rgba(64, 138, 128, 0.55);
-  --st-gold-ring: rgba(212, 175, 55, 0.55);
+  --st-gold-hover: #e5c76b;
+  --st-emerald: #34d399;
+  --st-mint-fill: rgba(52, 211, 153, 0.12);
+  --st-mint-border: rgba(52, 211, 153, 0.28);
+  --st-mint-hover: rgba(52, 211, 153, 0.18);
+  --st-teal-ring: rgba(52, 211, 153, 0.28);
+  --st-gold-ring: rgba(212, 175, 55, 0.42);
 }
 
 .smarttap-auth-canvas {
-  background: linear-gradient(180deg, #060d0b 0%, #071015 100%);
-  color: #f8fafc;
+  background: linear-gradient(180deg, #080d11 0%, #0c1418 100%);
+  color: #f4f7f6;
 }
 
 .smarttap-glass-card {
-  background-color: var(--st-card);
+  background-color: rgba(16, 23, 28, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.78);
 }
 
 .smarttap-emblem-badge {
   background-color: var(--st-badge-cream);
   box-shadow:
-    0 12px 28px -10px rgba(0, 0, 0, 0.65),
+    0 12px 28px -10px rgba(0, 0, 0, 0.6),
     0 0 0 1px rgba(212, 175, 55, 0.22);
 }
 
@@ -41,28 +44,28 @@
   display: flex;
   align-items: center;
   border-radius: 0.75rem;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   background-color: var(--st-input);
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .smarttap-field:focus-within {
   border-color: var(--st-gold);
-  background-color: #081016;
+  background-color: #0e151a;
 }
 
 .smarttap-gold-cta {
-  background-color: var(--st-gold);
-  color: #060d0b;
-  transition: background-color 150ms ease, opacity 150ms ease;
+  background-image: linear-gradient(180deg, #e5c76b 0%, #d4af37 100%);
+  color: #080d11;
+  transition: filter 150ms ease, opacity 150ms ease;
 }
 
 .smarttap-gold-cta:hover:not(:disabled) {
-  background-color: var(--st-gold-hover);
+  filter: brightness(1.06);
 }
 
 .smarttap-gold-cta:focus-visible {
-  outline: 2px solid #f0d781;
+  outline: 2px solid #e5c76b;
   outline-offset: 2px;
 }
 

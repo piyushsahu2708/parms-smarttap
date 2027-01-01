@@ -257,7 +257,7 @@ export default function EmployeeDashboard() {
         </header>
 
         {errMsg && <div className="type-caption rounded-xl border border-rose-500/35 bg-rose-950/50 p-4 text-rose-200">{errMsg}</div>}
-        {msg && <div className="type-caption rounded-xl border border-emerald-500/35 bg-emerald-950/50 p-4 text-emerald-200">{msg}</div>}
+        {msg && <div className="type-caption rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] p-4 text-emerald-200">{msg}</div>}
 
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="glass-surface rounded-2xl p-4">
@@ -305,7 +305,7 @@ export default function EmployeeDashboard() {
           </div>
 
           {isExistingOwner && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">
+            <div className="rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-3 py-2 text-xs text-[#34D399]">
               Same owner ke multiple businesses (Hospital, Cloth Store, Restaurant) ke liye existing email/username daalein — naya slot aur dual QR bind hoga.
             </div>
           )}
@@ -527,7 +527,7 @@ export default function EmployeeDashboard() {
             <button
               type="submit"
               disabled={busy}
-              className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-xs font-semibold text-emerald-200"
+              className="rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] text-xs font-semibold text-emerald-200"
             >
               Request Slots
             </button>
@@ -555,7 +555,7 @@ export default function EmployeeDashboard() {
                     {p.utr_ref ? ` · UTR: ${p.utr_ref}` : ''}
                   </p>
                 </div>
-                <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
+                <Badge variant="outline" className="border-[#34D399]/[0.28] bg-[#34D399]/[0.12] text-emerald-300">
                   {p.status}
                 </Badge>
               </div>

@@ -111,7 +111,7 @@ const TAB_TRIGGER_CLASS =
   'rounded-lg px-3 py-2 text-xs font-semibold text-slate-300 transition ' +
   'data-[state=inactive]:text-slate-300 data-[state=inactive]:hover:text-white ' +
   'data-[state=active]:bg-emerald-500/18 data-[state=active]:text-emerald-300 ' +
-  'data-[state=active]:border data-[state=active]:border-emerald-400/40 data-[state=active]:shadow-none';
+  'data-[state=active]:border data-[state=active]:border-[#34D399]/[0.28] data-[state=active]:shadow-none';
 
 export default function OwnerDashboard() {
   const navigate = useNavigate();
@@ -676,10 +676,10 @@ export default function OwnerDashboard() {
 
   return (
     <>
-    {/* Persistent Fixed Top Header — solid #060F0D (no backdrop-blur) with GPU layer so text/icons stay razor-sharp */}
+    {/* Persistent Fixed Top Header — solid #080D11 (no backdrop-blur) with GPU layer so text/icons stay razor-sharp */}
     <header
       style={{
-        backgroundColor: '#060F0D',
+        backgroundColor: '#080D11',
         borderBottom: '1px solid rgba(212, 175, 55, 0.14)',
         paddingTop: 'calc(env(safe-area-inset-top, 0px) + 10px)',
         paddingBottom: '10px',
@@ -689,7 +689,7 @@ export default function OwnerDashboard() {
     >
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4">
         <div className="flex shrink-0 items-center gap-2.5">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/30 bg-[#0B1C16]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/30 bg-[#0C1418]">
             <SmartTapHexEmblem size={30} showWaves={false} />
           </div>
           <div className="min-w-0">
@@ -697,7 +697,7 @@ export default function OwnerDashboard() {
               <span className="font-serif text-sm font-bold tracking-[0.18em] text-[#E5C76B] leading-none">
                 PARMS
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-emerald-300 leading-none">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-emerald-300 leading-none">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 LIVE
               </span>
@@ -713,7 +713,7 @@ export default function OwnerDashboard() {
               value={shop?.id || activeShopId || ''}
               onChange={(e) => selectShopById(e.target.value)}
               aria-label="Switch business"
-              className="type-caption h-11 max-w-[104px] sm:max-w-none truncate rounded-xl border border-emerald-400/35 bg-[#0B1814] px-2 sm:px-3 text-emerald-200 focus:outline-none"
+              className="type-caption h-11 max-w-[104px] sm:max-w-none truncate rounded-xl border border-[#34D399]/[0.28] bg-[#10171C] px-2 sm:px-3 text-emerald-200 focus:outline-none"
             >
               {ownedShops.map((s) => (
                 <option key={s.id} value={s.id} className="bg-slate-950 text-white">
@@ -724,7 +724,7 @@ export default function OwnerDashboard() {
           )}
           <Badge
             variant="outline"
-            className="hidden sm:inline-flex border-emerald-400/35 bg-emerald-500/10 text-emerald-300"
+            className="hidden sm:inline-flex border-[#34D399]/[0.28] bg-[#34D399]/[0.12] text-emerald-300"
           >
             Slot: {slotCode}
           </Badge>
@@ -736,13 +736,13 @@ export default function OwnerDashboard() {
           >
             <Bell className="h-[18px] w-[18px]" />
             {openFeedbackCount > 0 && (
-              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-[#060F0D]" />
+              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-[#080D11]" />
             )}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('settings')}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#D4AF37]/60 bg-gradient-to-br from-[#0F3D31] via-[#0B1C16] to-[#241E0E] text-sm font-bold text-[#F5DE8C] shadow-[inset_0_1px_0_rgba(229,199,107,0.3)] transition hover:border-[#E5C76B]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#D4AF37]/60 bg-gradient-to-br from-[#142026] via-[#0C1418] to-[#241E0E] text-sm font-bold text-[#F5DE8C] shadow-[inset_0_1px_0_rgba(229,199,107,0.3)] transition hover:border-[#E5C76B]"
             title="Account Settings"
             aria-label="Account Settings"
           >
@@ -753,7 +753,7 @@ export default function OwnerDashboard() {
       {/* Subtle bottom edge fade strictly below header border */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[#060F0D]/80 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[#080D11]/80 to-transparent"
       />
     </header>
 
@@ -772,7 +772,7 @@ export default function OwnerDashboard() {
       style={{
         paddingTop: 'calc(env(safe-area-inset-top, 0px) + 84px)',
         background:
-          'radial-gradient(40rem 26rem at 15% 0%, rgba(16,185,129,0.12), transparent 60%), radial-gradient(36rem 24rem at 92% 4%, rgba(212,175,55,0.10), transparent 60%), linear-gradient(180deg, #060C14 0%, #091713 55%, #0B1C16 100%)',
+          'radial-gradient(40rem 26rem at 15% 0%, rgba(52,211,153,0.07), transparent 60%), radial-gradient(36rem 24rem at 92% 4%, rgba(212,175,55,0.07), transparent 60%), linear-gradient(180deg, #080D11 0%, #0A1115 55%, #0C1418 100%)',
       }}
       className="min-h-screen scroll-pt-24 text-[#F4F7F6] pb-[calc(96px+env(safe-area-inset-bottom))]"
     >
@@ -803,7 +803,7 @@ export default function OwnerDashboard() {
                 disabled={claimingToken || !accessTokenInput.trim()}
                 holdingLabel="Hold to claim..."
                 onConfirm={() => handleClaimStandByToken()}
-                className="rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
+                className="rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#0B1115] disabled:opacity-60"
               >
                 {claimingToken ? 'Activating...' : 'Hold to Claim'}
               </HoldToConfirmButton>
@@ -834,13 +834,13 @@ export default function OwnerDashboard() {
           </div>
         )}
         {statusMsg && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2 text-xs text-emerald-200">
+          <div className="rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-4 py-2 text-xs text-emerald-200">
             {statusMsg}
           </div>
         )}
 
         {claimResult && (
-          <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/40 px-4 py-2 text-xs text-emerald-100 space-y-1">
+          <div className="rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-4 py-2 text-xs text-emerald-100 space-y-1">
             <div className="font-bold">Activated Slot: {claimResult.slot_code}</div>
             <div className="break-all">Hub QR URL: {claimResult.hub_url}</div>
             <div className="break-all">Review QR URL: {claimResult.review_qr_url}</div>
@@ -852,8 +852,8 @@ export default function OwnerDashboard() {
             {/* B. Merchant Welcome & Account Card */}
             <section
               style={{
-                backgroundColor: 'rgba(11, 24, 20, 0.84)',
-                borderColor: 'rgba(212, 175, 55, 0.24)',
+                backgroundColor: 'rgba(16, 23, 28, 0.82)',
+                borderColor: 'rgba(212, 175, 55, 0.22)',
               }}
               className="relative overflow-hidden rounded-[26px] border p-4 sm:p-5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(229,199,107,0.22),0_20px_50px_-24px_rgba(0,0,0,0.85)] space-y-4"
             >
@@ -863,7 +863,7 @@ export default function OwnerDashboard() {
                 className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full opacity-45"
                 style={{
                   background:
-                    'radial-gradient(circle, rgba(212,175,55,0.28) 0%, rgba(16,185,129,0.10) 48%, transparent 72%)',
+                    'radial-gradient(circle, rgba(212,175,55,0.28) 0%, rgba(52,211,153,0.06) 48%, transparent 72%)',
                 }}
               />
 
@@ -907,7 +907,7 @@ export default function OwnerDashboard() {
                       href={publicHubUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/14 px-3 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400/70 hover:bg-emerald-500/22"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-3 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400/70 hover:bg-[#34D399]/[0.22]/22"
                     >
                       <span>Live Hub</span>
                       <ExternalLink className="h-3.5 w-3.5 shrink-0" />
@@ -940,7 +940,7 @@ export default function OwnerDashboard() {
                         }}
                         className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition ${
                           isSelected
-                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                            ? 'border-emerald-400/60 bg-[#34D399]/[0.18] text-emerald-200'
                             : 'border-white/12 bg-[#07120F] text-[#9FB0AA] hover:text-white'
                         }`}
                       >
@@ -964,7 +964,7 @@ export default function OwnerDashboard() {
 
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/14 px-2.5 py-1 text-xs font-semibold capitalize text-emerald-300">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-2.5 py-1 text-xs font-semibold capitalize text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                     {shop?.status || 'pending'}
                   </span>
@@ -979,7 +979,7 @@ export default function OwnerDashboard() {
                   style={{
                     background: 'linear-gradient(180deg, #E5C76B 0%, #D4AF37 55%, #9C791B 100%)',
                   }}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-xs font-extrabold text-[#06100C] shadow-[0_8px_22px_-8px_rgba(212,175,55,0.65)] transition hover:brightness-105 active:scale-[0.98]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-xs font-extrabold text-[#080D11] shadow-[0_8px_22px_-8px_rgba(212,175,55,0.65)] transition hover:brightness-105 active:scale-[0.98]"
                 >
                   <Zap className="h-3.5 w-3.5 shrink-0" />
                   <span>Upgrade to Growth</span>
@@ -990,8 +990,8 @@ export default function OwnerDashboard() {
             {/* C. Live Activity & Stand Status Section */}
             <section
               style={{
-                backgroundColor: 'rgba(11, 24, 20, 0.84)',
-                borderColor: 'rgba(212, 175, 55, 0.24)',
+                backgroundColor: 'rgba(16, 23, 28, 0.82)',
+                borderColor: 'rgba(212, 175, 55, 0.22)',
               }}
               className="rounded-[26px] border p-4 sm:p-5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(229,199,107,0.14),0_20px_50px_-24px_rgba(0,0,0,0.85)] space-y-3.5"
             >
@@ -1002,7 +1002,7 @@ export default function OwnerDashboard() {
                     {allShopsSummary ? 'Combined Activity (All Shops)' : 'Live Activity & Stand Status'}
                   </span>
                 </h2>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1 text-xs font-semibold text-emerald-300 tabular-nums">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-2.5 py-1 text-xs font-semibold text-emerald-300 tabular-nums">
                   <TrendingUp className="h-3 w-3" />
                   <NumberRoll value={conversionRate} suffix="% CTR" />
                 </span>
@@ -1011,7 +1011,7 @@ export default function OwnerDashboard() {
               {/* 2-Column KPI Grid */}
               <div className="grid grid-cols-2 gap-3">
                 {/* Hub Taps KPI */}
-                <div className="relative overflow-hidden rounded-2xl border border-emerald-500/20 bg-[#071410]/90 p-3.5">
+                <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0B1115]/90 p-3.5">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-medium text-[#9FB0AA]">Hub Taps</span>
                     <Nfc className="h-4 w-4 shrink-0 text-emerald-400/90" />
@@ -1041,7 +1041,7 @@ export default function OwnerDashboard() {
                 </div>
 
                 {/* Google Reviews KPI */}
-                <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#0A1410]/90 p-3.5">
+                <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#10171C]/90 p-3.5">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-medium text-[#9FB0AA]">Google Reviews</span>
                     <span
@@ -1061,9 +1061,9 @@ export default function OwnerDashboard() {
               </div>
 
               {/* Hardware Status Strip */}
-              <div className="relative flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-r from-[#0C261D] via-[#081A14] to-[#0A1C16] px-3.5 py-3">
+              <div className="relative flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-[#34D399]/[0.22] bg-gradient-to-r from-[#10171C] via-[#0F161B] to-[#10171C] px-3.5 py-3">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] text-emerald-300">
                     <Radio className="h-4 w-4" />
                   </span>
                   <div className="min-w-0">
@@ -1091,7 +1091,7 @@ export default function OwnerDashboard() {
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide ${
                       hasAssignedSlot
-                        ? 'border-emerald-400/45 bg-emerald-500/16 text-emerald-300'
+                        ? 'border-[#34D399]/[0.32] bg-[#34D399]/[0.12] text-emerald-300'
                         : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
                     }`}
                   >
@@ -1120,12 +1120,12 @@ export default function OwnerDashboard() {
                   type="button"
                   onClick={() => setActiveTab('links')}
                   style={{
-                    backgroundColor: 'rgba(11, 24, 20, 0.84)',
-                    borderColor: 'rgba(212, 175, 55, 0.18)',
+                    backgroundColor: 'rgba(16, 23, 28, 0.82)',
+                    borderColor: 'rgba(255, 255, 255, 0.08)',
                   }}
                   className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/12 text-emerald-300">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-[#34D399]/[0.12] text-emerald-300">
                     <Link2 className="h-4 w-4" />
                   </span>
                   <span className="leading-snug">Edit Links &amp; Brand</span>
@@ -1135,8 +1135,8 @@ export default function OwnerDashboard() {
                   type="button"
                   onClick={() => setActiveTab('qr')}
                   style={{
-                    backgroundColor: 'rgba(11, 24, 20, 0.84)',
-                    borderColor: 'rgba(212, 175, 55, 0.18)',
+                    backgroundColor: 'rgba(16, 23, 28, 0.82)',
+                    borderColor: 'rgba(255, 255, 255, 0.08)',
                   }}
                   className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
                 >
@@ -1152,12 +1152,12 @@ export default function OwnerDashboard() {
                     target="_blank"
                     rel="noreferrer"
                     style={{
-                      backgroundColor: 'rgba(11, 24, 20, 0.84)',
-                      borderColor: 'rgba(212, 175, 55, 0.18)',
+                      backgroundColor: 'rgba(16, 23, 28, 0.82)',
+                      borderColor: 'rgba(255, 255, 255, 0.08)',
                     }}
                     className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/12 text-emerald-300">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-[#34D399]/[0.12] text-emerald-300">
                       <ExternalLink className="h-4 w-4" />
                     </span>
                     <span className="leading-snug">Test Review Page</span>
@@ -1167,8 +1167,8 @@ export default function OwnerDashboard() {
                     type="button"
                     onClick={() => setShowReviewModal(true)}
                     style={{
-                      backgroundColor: 'rgba(11, 24, 20, 0.84)',
-                      borderColor: 'rgba(212, 175, 55, 0.24)',
+                      backgroundColor: 'rgba(16, 23, 28, 0.82)',
+                      borderColor: 'rgba(212, 175, 55, 0.22)',
                     }}
                     className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F5DE8C] backdrop-blur-md transition hover:border-[#D4AF37]/60 active:scale-[0.98]"
                   >
@@ -1183,8 +1183,8 @@ export default function OwnerDashboard() {
                   type="button"
                   onClick={() => setActiveTab('analytics')}
                   style={{
-                    backgroundColor: 'rgba(11, 24, 20, 0.84)',
-                    borderColor: 'rgba(212, 175, 55, 0.18)',
+                    backgroundColor: 'rgba(16, 23, 28, 0.82)',
+                    borderColor: 'rgba(255, 255, 255, 0.08)',
                   }}
                   className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-[#D4AF37]/50 active:scale-[0.98]"
                 >
@@ -1215,7 +1215,7 @@ export default function OwnerDashboard() {
                     <button
                       type="button"
                       onClick={() => handleCopy(publicHubUrl, 'hub')}
-                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-3 py-2 text-xs font-semibold text-emerald-300"
                     >
                       {copiedKey === 'hub' ? (
                         <Check className="h-3.5 w-3.5" />
@@ -1625,7 +1625,7 @@ export default function OwnerDashboard() {
                             <span
                               className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                                 fb.is_resolved
-                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  ? 'bg-[#34D399]/[0.12] text-emerald-300'
                                   : 'bg-rose-500/15 text-rose-300'
                               }`}
                             >
@@ -1699,7 +1699,7 @@ export default function OwnerDashboard() {
                   disabled={claimingToken || !accessTokenInput.trim()}
                   holdingLabel="Hold..."
                   onConfirm={() => handleClaimStandByToken()}
-                  className="rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
+                  className="rounded-xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#0B1115] disabled:opacity-60"
                 >
                   {claimingToken ? 'Linking...' : 'Hold to Link'}
                 </HoldToConfirmButton>
@@ -1908,7 +1908,7 @@ export default function OwnerDashboard() {
         so no ancestor applies transform/filter/overflow-hidden that breaks position: fixed */}
     <nav
       aria-label="Owner dashboard navigation"
-      className="fixed bottom-0 left-0 right-0 z-50 border-t border-[#D4A72C]/20 bg-[#071410]/92 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 left-0 right-0 z-50 border-t border-[#D4A72C]/20 bg-[#0B1115]/92 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]"
     >
       <div className="mx-auto grid max-w-md grid-cols-5 gap-1 px-2 py-2">
         {[
@@ -1935,7 +1935,7 @@ export default function OwnerDashboard() {
               {active && (
                 <TabPill
                   layoutId="owner-nav-pill"
-                  className="border border-emerald-400/25 bg-emerald-500/15"
+                  className="border border-[#34D399]/[0.25] bg-[#34D399]/[0.12]"
                 />
               )}
               <Icon className="relative z-10 h-4 w-4 mb-0.5" />

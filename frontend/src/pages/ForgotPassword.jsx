@@ -145,7 +145,7 @@ export default function ForgotPassword() {
         )}
 
         {message && step !== 'success' && (
-          <p className="type-caption rounded-xl border border-emerald-500/35 bg-emerald-950/50 p-4 text-emerald-200 text-center">
+          <p className="type-caption rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] p-4 text-emerald-200 text-center">
             {message}
           </p>
         )}
@@ -234,7 +234,7 @@ export default function ForgotPassword() {
 
         {step === 'success' && (
           <div className="space-y-4 text-center">
-            <p className="type-caption rounded-xl border border-emerald-500/35 bg-emerald-950/50 p-4 text-emerald-200">
+            <p className="type-caption rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] p-4 text-emerald-200">
               {message || 'Password reset successful.'}
             </p>
             <button type="button" onClick={() => navigate('/login')} className="ui-btn-primary w-full">

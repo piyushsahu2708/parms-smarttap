@@ -67,7 +67,7 @@ export default function ResetPassword() {
           </p>
         )}
         {message && (
-          <p className="type-caption rounded-xl border border-emerald-500/35 bg-emerald-950/50 p-4 text-emerald-200 text-center">
+          <p className="type-caption rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] p-4 text-emerald-200 text-center">
             {message}
           </p>
         )}

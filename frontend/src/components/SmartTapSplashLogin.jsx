@@ -105,8 +105,8 @@ function HexNfcEmblem({ size = 108, waveIntensity = 'idle', shimmer = false }) {
             <stop offset="100%" stopColor="#A8821D" />
           </linearGradient>
           <linearGradient id={bgId} x1="130" y1="10" x2="130" y2="110" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#123228" />
-            <stop offset="100%" stopColor="#05110E" />
+            <stop offset="0%" stopColor="#141D24" />
+            <stop offset="100%" stopColor="#0C1418" />
           </linearGradient>
           <clipPath id={clipId}>
             <path d="M124 9 Q130 5.5 136 9 L172 30 Q178 33.5 178 40.5 L178 79.5 Q178 86.5 172 90 L136 111 Q130 114.5 124 111 L88 90 Q82 86.5 82 79.5 L82 40.5 Q82 33.5 88 30 Z" />
@@ -416,7 +416,7 @@ export default function SmartTapSplashLogin({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.25 }}
-            className="fixed right-4 top-4 z-40 rounded-full border border-[#D4AF37]/35 bg-[#0A1412]/75 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E5C76B] backdrop-blur-md transition hover:border-[#F5DE8C] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
+            className="fixed right-4 top-4 z-40 rounded-full border border-[#D4AF37]/35 bg-[#0B1115]/75 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E5C76B] backdrop-blur-md transition hover:border-[#F5DE8C] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
           >
             Skip Intro
           </motion.button>
@@ -459,7 +459,7 @@ export default function SmartTapSplashLogin({
                     className="pointer-events-none absolute h-64 w-64 rounded-full"
                     style={{
                       background:
-                        'radial-gradient(circle, rgba(245,222,140,0.48) 0%, rgba(212,175,55,0.18) 38%, rgba(16,185,129,0.08) 62%, transparent 74%)',
+                        'radial-gradient(circle, rgba(245,222,140,0.48) 0%, rgba(212,175,55,0.18) 38%, rgba(52,211,153,0.06) 62%, transparent 74%)',
                     }}
                   />
 
@@ -670,8 +670,8 @@ export default function SmartTapSplashLogin({
                       <span
                         className={`flex h-[18px] w-[18px] items-center justify-center rounded-md border transition peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#D4AF37] ${
                           rememberMe
-                            ? 'border-[#D4AF37] bg-[#10B981] text-[#05140E]'
-                            : 'border-[#9FB0AA]/35 bg-[#0A1412]'
+                            ? 'border-[#D4AF37] bg-[#10B981] text-[#0B1115]'
+                            : 'border-[#9FB0AA]/35 bg-[#0B1115]'
                         }`}
                       >
                         {rememberMe && <Check className="h-3 w-3 stroke-[3]" />}
@@ -757,7 +757,7 @@ export default function SmartTapSplashLogin({
                       className="st10-owner-card group flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#10B981]"
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#10B981]/35 bg-[#0F3D31] text-[#34D399]">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#10B981]/35 bg-[#142026] text-[#34D399]">
                           <Building2 className="h-5 w-5" />
                         </span>
                         <div className="min-w-0">
