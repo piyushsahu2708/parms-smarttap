@@ -1,0 +1,53 @@
+name: Daily PostgreSQL Backup
+
+on:
+  schedule:
+    - cron: '0 22 * * *' # 03:30 IST daily
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check backup configuration
+        id: cfg
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "DATABASE_URL secret not set; skipping backup."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install PostgreSQL client
+        if: steps.cfg.outputs.configured == 'true'
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client gnupg
+
+      - name: Run pg_dump (compressed)
+        if: steps.cfg.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          OUT="parms-smarttap-${STAMP}.sql.gz"
+          pg_dump --no-owner --no-privileges --clean --if-exists "$DATABASE_URL" | gzip -9 > "$OUT"
+          if [ -n "$BACKUP_PASSPHRASE" ]; then
+            gpg --batch --yes --passphrase "$BACKUP_PASSPHRASE" --symmetric --cipher-algo AES256 "$OUT"
+            rm -f "$OUT"
+            OUT="${OUT}.gpg"
+          fi
+          sha256sum "$OUT" > "${OUT}.sha256"
+          echo "BACKUP_FILE=$OUT" >> "$GITHUB_ENV"
+
+      - name: Upload encrypted backup artifact (14-day retention)
+        if: steps.cfg.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: |
+            ${{ env.BACKUP_FILE }}
+            ${{ env.BACKUP_FILE }}.sha256
+          retention-days: 14
