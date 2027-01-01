@@ -1,6 +1,7 @@
 from datetime import timedelta
 import os
 from pathlib import Path
+import re
 import secrets
 import sys
 
@@ -97,7 +98,7 @@ TEMPLATES = [
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
-                'django.template.backends.django.context_processors.request',
+                'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
@@ -107,39 +108,70 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-# Priority: Neon/Render DATABASE_URL -> manual DB_* env vars -> local SQLite fallback
-DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
+# Priority: Neon/Render DATABASE_URL (with optional DIRECT_DATABASE_URL for migrations)
+# -> manual DB_* env vars -> local SQLite fallback
+import sys as _sys
 
-if DATABASE_URL:
-    _pg_cfg = dj_database_url.config(
-        default=DATABASE_URL,
-        conn_max_age=300,
+
+def _is_pooled_pg_host(host: str, raw_url: str = '') -> bool:
+    if _env_bool('DB_USE_POOLER', False):
+        return True
+    combined = f'{host or ""} {raw_url or ""}'.lower()
+    return '-pooler' in combined or 'pgbouncer' in combined or 'pooler.' in combined
+
+
+def _configure_pg_options(cfg: dict, raw_url: str = '') -> dict:
+    if not (cfg.get('ENGINE') or '').endswith('postgresql'):
+        return cfg
+    opts = dict(cfg.get('OPTIONS') or {})
+    opts.setdefault('connect_timeout', int(os.environ.get('DB_CONNECT_TIMEOUT', '5')))
+    if _env_bool('DB_SSL_REQUIRE', True):
+        opts.setdefault('sslmode', 'require')
+
+    # Never send `statement_timeout` in PostgreSQL startup `options`
+    # (rejected by Neon PgBouncer poolers and causes migrate failures).
+    existing_opt = str(opts.get('options') or '').strip()
+    if existing_opt:
+        cleaned_opt = re.sub(r'-c\s*statement_timeout=\S+', '', existing_opt, flags=re.IGNORECASE)
+        cleaned_opt = re.sub(r'\bstatement_timeout=\S+', '', cleaned_opt, flags=re.IGNORECASE)
+        cleaned_opt = re.sub(r'\s+', ' ', cleaned_opt).strip()
+        if cleaned_opt:
+            opts['options'] = cleaned_opt
+        else:
+            opts.pop('options', None)
+
+    if _is_pooled_pg_host(cfg.get('HOST', ''), raw_url):
+        cfg['DISABLE_SERVER_SIDE_CURSORS'] = True
+
+    cfg['OPTIONS'] = opts
+    return cfg
+
+
+_RUNNING_MIGRATION = any(
+    cmd in _sys.argv for cmd in ('migrate', 'makemigrations', 'sqlmigrate', 'showmigrations')
+)
+DIRECT_DATABASE_URL = os.environ.get('DIRECT_DATABASE_URL', '').strip()
+DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
+_ACTIVE_DB_URL = DIRECT_DATABASE_URL if (_RUNNING_MIGRATION and DIRECT_DATABASE_URL) else DATABASE_URL
+
+if _ACTIVE_DB_URL:
+    _pg_cfg = dj_database_url.parse(
+        _ACTIVE_DB_URL,
+        conn_max_age=0 if (_RUNNING_MIGRATION and DIRECT_DATABASE_URL) else 300,
         ssl_require=_env_bool('DB_SSL_REQUIRE', True),
     )
-    if _pg_cfg.get('ENGINE', '').endswith('postgresql'):
-        _opts = dict(_pg_cfg.get('OPTIONS') or {})
-        _opts.setdefault('connect_timeout', int(os.environ.get('DB_CONNECT_TIMEOUT', '5')))
-        _opts.setdefault(
-            'options',
-            f"-c statement_timeout={int(os.environ.get('DB_STATEMENT_TIMEOUT_MS', '15000'))}",
-        )
-        _pg_cfg['OPTIONS'] = _opts
-    DATABASES = {'default': _pg_cfg}
+    DATABASES = {'default': _configure_pg_options(_pg_cfg, _ACTIVE_DB_URL)}
 elif os.environ.get('DB_NAME'):
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': os.environ.get('DB_NAME'),
-            'USER': os.environ.get('DB_USER'),
-            'PASSWORD': os.environ.get('DB_PASSWORD'),
-            'HOST': os.environ.get('DB_HOST', 'localhost'),
-            'PORT': os.environ.get('DB_PORT', '5432'),
-            'OPTIONS': {
-                'connect_timeout': int(os.environ.get('DB_CONNECT_TIMEOUT', '5')),
-                'options': f"-c statement_timeout={int(os.environ.get('DB_STATEMENT_TIMEOUT_MS', '15000'))}",
-            },
-        }
+    _manual_cfg = {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': os.environ.get('DB_NAME'),
+        'USER': os.environ.get('DB_USER'),
+        'PASSWORD': os.environ.get('DB_PASSWORD'),
+        'HOST': os.environ.get('DB_HOST', 'localhost'),
+        'PORT': os.environ.get('DB_PORT', '5432'),
+        'OPTIONS': {},
     }
+    DATABASES = {'default': _configure_pg_options(_manual_cfg)}
 else:
     DATABASES = {
         'default': {
