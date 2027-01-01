@@ -65,7 +65,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
                 : 'text-[#9FB0AA] hover:text-[#F4F7F6] border border-transparent'
             }`}
           >
-            Compact
+            Real
           </button>
           <button
             type="button"

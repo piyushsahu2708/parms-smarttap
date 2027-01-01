@@ -97,7 +97,7 @@ export default function DualQRCard({
           </div>
         </div>
 
-        {/* Logo: Compact | Off toggle */}
+        {/* Logo: Real | Off toggle */}
         <div
           role="group"
           aria-label="QR center logo mode"
@@ -114,7 +114,7 @@ export default function DualQRCard({
                 : 'text-[#9FB0AA] hover:text-[#F4F7F6] border border-transparent'
             }`}
           >
-            Compact
+            Real
           </button>
           <button
             type="button"
@@ -149,7 +149,7 @@ export default function DualQRCard({
                 </span>
               </div>
 
-              {/* Bounded 220x220 / 240x240 pure white plate, >=16px quiet zone, compact logo <=14% */}
+              {/* Bounded 220x220 / 240x240 pure white plate, >=16px quiet zone, real Parms logo <=14% */}
               <ScannableQrCanvas
                 value={item.url}
                 label={`${item.badge} for ${displayShopName}`}

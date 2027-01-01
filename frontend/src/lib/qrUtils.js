@@ -1,5 +1,63 @@
 import QRCode from 'qrcode';
 
+const BRAND_LOGO_SOURCES = ['/icon-512.png?v=4', '/icon-192.png?v=4'];
+
+let cachedLogoPromise = null;
+
+/**
+ * Load and decode the real Parms SmartTap brand logo asset once per session.
+ * Uses same-origin assets so canvas.toDataURL() / PNG export never taints.
+ * Returns null only if every candidate asset fails to load (never renders a fake glyph).
+ */
+export function loadBrandLogoImage() {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve(null);
+  }
+  if (cachedLogoPromise) return cachedLogoPromise;
+
+  const tryLoad = (src) =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.decoding = 'async';
+
+      const finish = async (ok) => {
+        if (!ok) {
+          resolve(null);
+          return;
+        }
+        try {
+          if (typeof img.decode === 'function') {
+            await img.decode();
+          }
+        } catch {
+          // Image already loaded via onload; safe to proceed if decode() throws on old WebKit
+        }
+        resolve(img.naturalWidth > 0 ? img : null);
+      };
+
+      img.onload = () => finish(true);
+      img.onerror = () => finish(false);
+      img.src = src;
+
+      if (img.complete && img.naturalWidth > 0) {
+        finish(true);
+      }
+    });
+
+  cachedLogoPromise = (async () => {
+    for (const src of BRAND_LOGO_SOURCES) {
+      const loaded = await tryLoad(src);
+      if (loaded) return loaded;
+    }
+    // Reset so future retries can succeed if network recovers
+    cachedLogoPromise = null;
+    return null;
+  })();
+
+  return cachedLogoPromise;
+}
+
 /**
  * Normalize a QR target URL: trims whitespace, collapses accidental double slashes
  * outside the protocol scheme, and prevents undefined/null path segments.
@@ -31,74 +89,53 @@ export function normalizeQrUrl(raw, fallback = '') {
 }
 
 /**
- * Draw a compact rounded-hexagon Parms SmartTap emblem inside a pure white
- * rounded-square backing plate centered on a QR canvas.
- * Total backing plate width is capped strictly at 14% of QR width (<= 15% cap)
- * so ECC-H (30% error recovery) decodes instantaneously on all phone cameras.
+ * Draw the REAL Parms SmartTap logo centered inside a clean rounded-square
+ * white backing plate capped strictly at 14% of QR width (<= 15% cap).
+ * If the real logo asset isn't available, leaves the QR clean (no fallback placeholder glyph).
  */
-function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = true) {
-  if (!showCenterLogo) return;
+function drawRealBrandLogo(ctx, canvasSize, logoImg) {
+  if (!logoImg) return;
 
   const outerPlateSize = Math.round(canvasSize * 0.14);
-  const platePad = Math.max(3, Math.round(outerPlateSize * 0.11));
-  const badgeSize = outerPlateSize - platePad * 2;
+  const platePad = Math.max(3, Math.round(outerPlateSize * 0.1));
+  const innerSize = outerPlateSize - platePad * 2;
   const cx = canvasSize / 2;
   const cy = canvasSize / 2;
   const halfPlate = outerPlateSize / 2;
+  const halfInner = innerSize / 2;
+  const plateRadius = Math.round(outerPlateSize * 0.24);
+  const imgRadius = Math.round(innerSize * 0.2);
 
-  const traceHex = (radius) => {
+  const traceRoundedRect = (x, y, w, h, r) => {
     ctx.beginPath();
-    for (let i = 0; i < 6; i += 1) {
-      const angle = (Math.PI / 3) * i - Math.PI / 2;
-      const x = cx + radius * Math.cos(angle);
-      const y = cy + radius * Math.sin(angle);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    if (ctx.roundRect) {
+      ctx.roundRect(x, y, w, h, r);
+    } else {
+      ctx.rect(x, y, w, h);
     }
-    ctx.closePath();
   };
 
   ctx.save();
-  // Pure #FFFFFF rounded-square backing plate (prevents module collision)
+  // Pure white backing plate with subtle dark hairline rim so modules never collide
+  traceRoundedRect(cx - halfPlate, cy - halfPlate, outerPlateSize, outerPlateSize, plateRadius);
   ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  const cornerRadius = Math.round(outerPlateSize * 0.24);
-  if (ctx.roundRect) {
-    ctx.roundRect(cx - halfPlate, cy - halfPlate, outerPlateSize, outerPlateSize, cornerRadius);
-  } else {
-    ctx.rect(cx - halfPlate, cy - halfPlate, outerPlateSize, outerPlateSize);
-  }
   ctx.fill();
-
-  // Deep obsidian-emerald rounded hexagon body
-  const r = badgeSize / 2;
-  const hexGrad = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
-  hexGrad.addColorStop(0, '#0E241E');
-  hexGrad.addColorStop(1, '#050C0A');
-  traceHex(r);
-  ctx.fillStyle = hexGrad;
-  ctx.fill();
-
-  // Champagne-gold rim stroke
-  const goldGrad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-  goldGrad.addColorStop(0, '#F5DE8C');
-  goldGrad.addColorStop(0.5, '#D4AF37');
-  goldGrad.addColorStop(1, '#A9821E');
-  ctx.lineWidth = Math.max(1.8, badgeSize * 0.085);
-  ctx.strokeStyle = goldGrad;
+  ctx.lineWidth = Math.max(1, Math.round(canvasSize * 0.0025));
+  ctx.strokeStyle = 'rgba(5, 12, 10, 0.14)';
   ctx.stroke();
 
-  // Crisp gold geometric "P" mark centered inside hexagon
-  ctx.fillStyle = '#E5C76B';
-  ctx.font = `700 ${Math.round(badgeSize * 0.56)}px Georgia, serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('P', cx, cy + badgeSize * 0.04);
+  // Clip and draw the real high-resolution Parms SmartTap icon squircle
+  traceRoundedRect(cx - halfInner, cy - halfInner, innerSize, innerSize, imgRadius);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(logoImg, cx - halfInner, cy - halfInner, innerSize, innerSize);
   ctx.restore();
 }
 
 /**
- * Render a high-contrast ECC-H QR code directly onto a canvas element.
+ * Render a high-contrast ECC-H QR code directly onto a canvas element,
+ * awaiting the real Parms SmartTap logo image before compositing when enabled.
  */
 export async function renderQrToCanvas(
   canvas,
@@ -109,25 +146,30 @@ export async function renderQrToCanvas(
   const normalized = normalizeQrUrl(url);
   if (!normalized) return false;
 
-  await QRCode.toCanvas(canvas, normalized, {
-    width: size,
-    margin,
-    errorCorrectionLevel: 'H',
-    color: {
-      dark: '#050C0A',
-      light: '#FFFFFF',
-    },
-  });
+  const [, logoImg] = await Promise.all([
+    QRCode.toCanvas(canvas, normalized, {
+      width: size,
+      margin,
+      errorCorrectionLevel: 'H',
+      color: {
+        dark: '#050C0A',
+        light: '#FFFFFF',
+      },
+    }),
+    showCenterLogo ? loadBrandLogoImage() : Promise.resolve(null),
+  ]);
 
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    drawCenterHexEmblem(ctx, size, showCenterLogo);
+  if (showCenterLogo && logoImg) {
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      drawRealBrandLogo(ctx, size, logoImg);
+    }
   }
   return true;
 }
 
 /**
- * Render a high-res pure-white-padded PNG data URL (single source of truth
+ * Render a high-res pure-white-padded PNG canvas (single source of truth
  * for both Download PNG and printable Admin QR sheets).
  */
 export async function renderQrToPngCanvas(
@@ -176,7 +218,7 @@ export async function renderQrToDataUrl(
 
 /**
  * Export a guaranteed-scannable 1024x1024 pure-white-padded PNG directly from canvas
- * matching the on-screen QR matrix and compact center logo state.
+ * containing the exact same encoded URL and real Parms logo plate as the live card.
  */
 export async function downloadScannableQrPng(
   url,
