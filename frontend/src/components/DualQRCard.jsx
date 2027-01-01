@@ -1,4 +1,4 @@
-import { Check, Copy, Download } from 'lucide-react';
+import { Check, Copy, Download, Link2 } from 'lucide-react';
 import { useState } from 'react';
 import SmartTapHexEmblem from './SmartTapHexEmblem';
 
@@ -43,12 +43,16 @@ export default function DualQRCard({
     {
       key: 'hub',
       badge: 'QR 2 · Social & Info Hub',
-      badgeClass: 'bg-[#D4AF37]/14 text-[#E5C76B] border-[#D4AF37]/35',
+      badgeClass: 'bg-sky-500/14 text-sky-300 border-sky-400/35',
       url: safeHubUrl,
       src: hubQrSrc,
       fileName: `parms-${code}-hub-qr.png`,
     },
   ];
+
+  const displayShopName = String(shopName || 'Parms Merchant')
+    .trim()
+    .replace(/\b([a-z])/g, (m) => m.toUpperCase());
 
   return (
     <div className="w-full overflow-hidden rounded-2xl border border-[#D4AF37]/20 bg-[#0A1412]/90 p-4 space-y-3">
@@ -56,12 +60,12 @@ export default function DualQRCard({
         <div className="min-w-0">
           <div className="text-sm font-bold text-[#F4F7F6] truncate">Dual-QR Print Kit</div>
           <div className="text-xs text-[#9FB0AA] truncate">
-            {shopName} · Slot <span className="text-[#34D399] font-semibold">{code}</span>
+            {displayShopName} · Slot <span className="text-[#34D399] font-semibold">{code}</span>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4">
         {cards.map((item) => (
           <div
             key={item.key}
@@ -93,8 +97,9 @@ export default function DualQRCard({
                 </span>
               </div>
 
-              <div className="truncate rounded-xl border border-white/[0.08] bg-[#06100D] px-3 py-2 text-xs text-[#9FB0AA]">
-                {item.url}
+              <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#06100D] px-3 py-2 text-xs text-[#9FB0AA]">
+                <Link2 className="h-3.5 w-3.5 shrink-0 text-[#9FB0AA]" />
+                <span className="min-w-0 truncate">{item.url}</span>
               </div>
             </div>
 

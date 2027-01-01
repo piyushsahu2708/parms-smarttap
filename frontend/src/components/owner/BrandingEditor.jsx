@@ -639,7 +639,7 @@ export default function BrandingEditor({ shop, onSaved }) {
             </a>
           </div>
 
-          <div className="relative mx-auto w-full max-w-[340px] rounded-[28px] border-4 border-slate-900 bg-slate-950 overflow-hidden shadow-xl">
+          <div className="relative mx-auto w-full max-w-[340px] rounded-[28px] border-4 border-[#0A2820] bg-[#06100D] overflow-hidden shadow-xl">
             <img
               src={resolvedHubBg}
               alt=""
@@ -652,14 +652,14 @@ export default function BrandingEditor({ shop, onSaved }) {
               className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/45 via-slate-950/55 to-slate-950/80"
             />
 
-            <div className="relative z-10 w-full bg-slate-950/70 flex items-center justify-center overflow-hidden">
+            <div className="relative z-10 w-full bg-[#06100D]/75 flex items-center justify-center overflow-hidden">
               {resolvedBanner && !previewBannerErr ? (
                 <img
                   src={resolvedBanner}
                   alt="Banner preview"
                   referrerPolicy="no-referrer"
                   onError={() => setPreviewBannerErr(true)}
-                  className="max-h-[220px] w-full object-contain bg-slate-950"
+                  className="max-h-[220px] w-full object-contain bg-[#06100D]"
                 />
               ) : (
                 <div className="h-28 w-full bg-gradient-to-r from-slate-900 to-slate-700" />
@@ -712,14 +712,14 @@ export default function BrandingEditor({ shop, onSaved }) {
                 {form.review_templates.map((tpl, i) => (
                   <span
                     key={tpl.id || i}
-                    className="rounded-full bg-slate-900/90 text-white px-2 py-1 text-xs font-medium"
+                    className="rounded-full bg-[#0A1412]/90 text-[#F4F7F6] px-2 py-1 text-xs font-medium"
                   >
                     {tpl.label || `Option ${i + 1}`}
                   </span>
                 ))}
               </div>
 
-              <div className="rounded-xl border border-white/15 bg-slate-900/80 p-2 text-xs text-slate-100 leading-relaxed">
+              <div className="rounded-xl border border-white/15 bg-[#0A1412]/85 p-2 text-xs text-[#F4F7F6] leading-relaxed">
                 {form.review_templates[0]?.text || "Sample review text appears here..."}
               </div>
 

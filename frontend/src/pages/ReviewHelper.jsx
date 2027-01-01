@@ -7,8 +7,8 @@ import {
   ExternalLink,
   CheckCircle2,
   MessageSquareWarning,
-  Sparkles,
   Phone,
+  Zap,
   ArrowLeft,
   Share2,
   ShieldCheck,
@@ -486,7 +486,7 @@ export default function ReviewHelper() {
             <div className="space-y-4 pt-2">
               <div className="type-caption flex items-center justify-between uppercase tracking-wider">
                 <span className="inline-flex items-center gap-1 text-[#E5C158]">
-                  <Sparkles className="h-4 w-4" />
+                  <Zap className="h-4 w-4" />
                   Quick Templates
                 </span>
                 <button

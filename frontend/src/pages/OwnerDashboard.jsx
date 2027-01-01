@@ -15,20 +15,24 @@ import {
   Link2,
   Lock,
   LogOut,
+  Mail,
   MapPin,
   MessageCircle,
   MessageSquareWarning,
+  MousePointerClick,
   Nfc,
   Phone,
   QrCode,
   Radio,
-  Save,
+  RefreshCw,
   Send,
   Settings,
   Share2,
   ShieldCheck,
   Star,
+  Tag,
   TrendingUp,
+  User,
   Video,
   Wallet,
   X,
@@ -741,7 +745,7 @@ export default function OwnerDashboard() {
                 value={accessTokenInput}
                 onChange={(e) => setAccessTokenInput(e.target.value.toUpperCase())}
                 placeholder="e.g. PT05-9K4M-2X"
-                className="flex-1 rounded-xl border border-[#D4A72C]/40 bg-[#070D17] px-3 py-2 text-xs font-mono uppercase text-white focus:border-[#F2D16B] focus:outline-none"
+                className="flex-1 rounded-xl border border-[#D4AF37]/40 bg-[#0A1412] px-3 py-2 text-xs font-mono uppercase text-[#F4F7F6] focus:border-[#E5C76B] focus:outline-none"
               />
               <HoldToConfirmButton
                 disabled={claimingToken || !accessTokenInput.trim()}
@@ -769,7 +773,7 @@ export default function OwnerDashboard() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="rounded-lg border border-slate-600 px-3 py-2 text-slate-200"
+                  className="rounded-lg border border-white/[0.14] bg-[#0A1412] px-3 py-2 text-[#E4ECE8]"
                 >
                   Sign Out
                 </button>
@@ -1268,24 +1272,40 @@ export default function OwnerDashboard() {
                   className="p-4 space-y-4"
                 >
                   <div>
-                    <h1 className="text-lg font-bold text-white">Instant Link Management</h1>
-                    <p className="text-xs text-slate-400">
-                      Updates live on {form.name || 'your stand'} immediately (priority order).
+                    <h1 className="text-lg font-bold text-[#F4F7F6]">Instant Link Management</h1>
+                    <p className="text-xs text-[#9FB0AA]">
+                      Updates live on {formatDisplayTitle(form.name) || 'your stand'} immediately (priority order).
                     </p>
                   </div>
 
-                  <label className="block space-y-1">
-                    <span className="flex items-center gap-1 text-xs font-medium text-[#F2D16B]">
+                  <div className="space-y-1">
+                    <span className="flex items-center gap-1 text-xs font-medium text-[#E5C76B]">
                       <Star className="h-3.5 w-3.5" /> 1. Google Review URL (Direct Edit)
                     </span>
-                    <input
-                      type="text"
-                      value={form.google_review_url}
-                      onChange={handleField('google_review_url')}
-                      placeholder="https://g.page/r/..."
-                      className="min-h-[44px] w-full rounded-xl border border-[#9FB0AA]/25 bg-[#0A1412] px-3 py-2 text-sm text-[#F4F7F6] focus:border-[#D4AF37] focus:outline-none"
-                    />
-                  </label>
+                    <div className="relative flex items-center">
+                      <input
+                        type="text"
+                        value={form.google_review_url}
+                        onChange={handleField('google_review_url')}
+                        placeholder="https://g.page/r/..."
+                        className="min-h-[44px] w-full rounded-xl border border-[#9FB0AA]/25 bg-[#0A1412] pl-3 pr-20 py-2 text-sm text-[#F4F7F6] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const raw = (form.google_review_url || '').trim();
+                          if (/^https?:\/\//i.test(raw)) {
+                            window.open(raw, '_blank', 'noopener,noreferrer');
+                          } else {
+                            toast.error('Enter a valid https:// Google Review URL first.');
+                          }
+                        }}
+                        className="absolute right-2 rounded-lg border border-white/[0.14] bg-[rgba(11,24,20,0.92)] px-2.5 py-1 text-xs font-semibold text-[#C8D5D0] transition hover:border-[#D4AF37]/50 hover:text-[#F4F7F6]"
+                      >
+                        Verify
+                      </button>
+                    </div>
+                  </div>
 
                   <label className="block space-y-1">
                     <span className="flex items-center gap-1 text-xs font-medium text-cyan-300">
@@ -1407,10 +1427,13 @@ export default function OwnerDashboard() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#10B981] to-[#059669] py-3 text-sm font-bold text-[#06100D] shadow-lg shadow-[#10B981]/20 transition hover:brightness-105 disabled:opacity-60"
+                    style={{
+                      background: 'linear-gradient(135deg, #E5C76B 0%, #D4AF37 55%, #9C791B 100%)',
+                    }}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold text-[#06100D] shadow-[0_10px_24px_-10px_rgba(212,175,55,0.65)] transition hover:brightness-105 disabled:opacity-60"
                   >
-                    <Save className="h-4 w-4" />
-                    {saving ? 'Saving...' : 'Save Changes & Update Stand'}
+                    <Zap className="h-4 w-4" />
+                    {saving ? 'Saving...' : 'Save & Publish Links'}
                   </button>
                 </GlassCard>
 
@@ -1467,43 +1490,72 @@ export default function OwnerDashboard() {
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-xl border border-white/[0.08] bg-[#0A1412] p-3 text-center">
-                      <div className="text-xs text-[#9FB0AA]">Taps</div>
-                      <div className="mt-1 text-lg font-extrabold text-[#F4F7F6] tabular-nums">{totalHubViews}</div>
+                    <div className="rounded-xl border border-white/[0.08] bg-[#0A1412] p-3 text-left">
+                      <div className="flex items-center justify-between gap-1 text-xs text-[#9FB0AA]">
+                        <span>Taps</span>
+                        <MousePointerClick className="h-3.5 w-3.5 text-[#9FB0AA]" />
+                      </div>
+                      <div className="mt-1 text-2xl font-extrabold text-[#F4F7F6] tabular-nums">{totalHubViews}</div>
+                      <div className="mt-0.5 text-[11px] text-[#9FB0AA]">Total taps</div>
                     </div>
-                    <div className="rounded-xl border border-[#D4AF37]/24 bg-[#0A1412] p-3 text-center">
-                      <div className="text-xs text-[#9FB0AA]">Reviews</div>
-                      <div className="mt-1 text-lg font-extrabold text-[#E5C76B] tabular-nums">{totalReviewClicks}</div>
+                    <div className="rounded-xl border border-[#D4AF37]/24 bg-[#0A1412] p-3 text-left">
+                      <div className="flex items-center justify-between gap-1 text-xs text-[#9FB0AA]">
+                        <span>Reviews</span>
+                        <span
+                          aria-hidden="true"
+                          className="flex h-4 w-4 items-center justify-center rounded-full border border-[#D4AF37]/45 bg-[#D4AF37]/15 text-[10px] font-extrabold text-[#E5C76B]"
+                        >
+                          G
+                        </span>
+                      </div>
+                      <div className="mt-1 text-2xl font-extrabold text-[#E5C76B] tabular-nums">{totalReviewClicks}</div>
+                      <div className="mt-0.5 text-[11px] text-[#9FB0AA]">Redirects</div>
                     </div>
-                    <div className="rounded-xl border border-[#10B981]/25 bg-[#0A1412] p-3 text-center">
-                      <div className="text-xs text-[#9FB0AA]">CTR</div>
-                      <div className="mt-1 text-lg font-extrabold text-[#34D399] tabular-nums">
+                    <div className="rounded-xl border border-[#10B981]/25 bg-[#0A1412] p-3 text-left">
+                      <div className="flex items-center justify-between gap-1 text-xs text-[#9FB0AA]">
+                        <span>CTR</span>
+                        <TrendingUp className="h-3.5 w-3.5 text-[#34D399]" />
+                      </div>
+                      <div className="mt-1 text-2xl font-extrabold text-[#34D399] tabular-nums">
                         {conversionRate}%
                       </div>
+                      <div className="mt-0.5 text-[11px] text-[#9FB0AA]">Click-through</div>
                     </div>
                   </div>
 
                   <div className="rounded-xl border border-white/[0.08] bg-[#0A1412] p-4">
                     <div className="mb-3 flex items-center justify-between text-xs">
                       <span className="font-semibold text-[#F4F7F6]">Weekly Activity</span>
-                      <span className="text-[#34D399]">Slot {slotCode}</span>
+                      <span className="inline-flex items-center gap-1 text-[#9FB0AA]">
+                        <MapPin className="h-3 w-3 text-[#34D399]" /> Slot: {slotCode}
+                      </span>
                     </div>
-                    <div className="flex h-36 items-end justify-between gap-2 pt-2">
-                      {weeklyBars.map((b) => (
-                        <div key={b.day} className="flex flex-1 flex-col items-center gap-1">
-                          <div className="flex w-full items-end justify-center gap-1 h-28">
-                            <div
-                              style={{ height: `${Math.max(12, (b.taps / maxBar) * 100)}%` }}
-                              className="w-2.5 rounded-t bg-[#10B981]"
-                            />
-                            <div
-                              style={{ height: `${Math.max(8, (b.clicks / maxBar) * 100)}%` }}
-                              className="w-2 rounded-t bg-[#D4AF37]"
-                            />
+                    <div className="relative h-36 pt-2">
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-2 bottom-6 flex flex-col justify-between"
+                      >
+                        {[0, 1, 2, 3].map((line) => (
+                          <div key={line} className="h-px w-full bg-white/[0.06]" />
+                        ))}
+                      </div>
+                      <div className="relative z-10 flex h-full items-end justify-between gap-2">
+                        {weeklyBars.map((b) => (
+                          <div key={b.day} className="flex flex-1 flex-col items-center gap-1.5">
+                            <div className="flex h-28 w-full items-end justify-center gap-1">
+                              <div
+                                style={{ height: `${Math.max(12, (b.taps / maxBar) * 100)}%` }}
+                                className="w-2.5 rounded-t-md bg-gradient-to-t from-[#059669] to-[#34D399] shadow-[0_0_10px_rgba(52,211,153,0.3)]"
+                              />
+                              <div
+                                style={{ height: `${Math.max(8, (b.clicks / maxBar) * 100)}%` }}
+                                className="w-2 rounded-t-md bg-gradient-to-t from-[#9C791B] to-[#E5C76B] shadow-[0_0_10px_rgba(212,175,55,0.28)]"
+                              />
+                            </div>
+                            <span className="text-[11px] text-[#9FB0AA]">{b.day}</span>
                           </div>
-                          <span className="text-xs text-[#9FB0AA]">{b.day}</span>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </GlassCard>
@@ -1526,8 +1578,9 @@ export default function OwnerDashboard() {
                       <button
                         type="button"
                         onClick={() => loadFeedbackInbox(rawSlotCode, shop?.id)}
-                        className="min-h-[36px] rounded-lg border border-[#D4AF37]/24 bg-[#0A1412] px-2.5 py-1 text-xs font-semibold text-[#34D399] transition hover:border-[#10B981]/50"
+                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#D4AF37]/24 bg-[#0A1412] px-2.5 py-1 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/55"
                       >
+                        <RefreshCw className="h-3.5 w-3.5 text-[#E5C76B]" />
                         Refresh
                       </button>
                     )}
@@ -1566,12 +1619,17 @@ export default function OwnerDashboard() {
                               <span className="font-semibold text-white">{fb.reason || 'Issue'}</span>
                             </div>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
                                 fb.is_resolved
-                                  ? 'bg-[#34D399]/[0.12] text-emerald-300'
-                                  : 'bg-rose-500/15 text-rose-300'
+                                  ? 'border-[#10B981]/35 bg-[#10B981]/14 text-[#34D399]'
+                                  : 'border-rose-400/35 bg-rose-500/14 text-rose-300'
                               }`}
                             >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  fb.is_resolved ? 'bg-[#10B981]' : 'bg-rose-400'
+                                }`}
+                              />
                               {fb.is_resolved ? 'Resolved' : 'Open'}
                             </span>
                           </div>
@@ -1598,7 +1656,11 @@ export default function OwnerDashboard() {
                               onClick={() => handleToggleResolveFeedback(fb)}
                               className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#D4AF37]/24 bg-[#0B1814] px-2.5 py-1 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#10B981]/50 disabled:opacity-60"
                             >
-                              <CheckCircle2 className="h-3 w-3 text-[#34D399]" />
+                              {fb.is_resolved ? (
+                                <RefreshCw className="h-3 w-3 text-[#E5C76B]" />
+                              ) : (
+                                <CheckCircle2 className="h-3 w-3 text-[#34D399]" />
+                              )}
                               {resolvingId === fb.id
                                 ? 'Updating...'
                                 : fb.is_resolved
@@ -1655,11 +1717,16 @@ export default function OwnerDashboard() {
               onSubmit={handleSave}
               className="p-4 space-y-4"
             >
-              <h1 className="text-lg font-bold text-[#F4F7F6]">Shop &amp; Plan Settings</h1>
+              <div>
+                <h1 className="text-lg font-bold text-[#F4F7F6]">Shop &amp; Plan Settings</h1>
+                <div className="mt-1.5 h-[2px] w-14 rounded-full bg-gradient-to-r from-[#E5C76B] to-transparent" />
+              </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-xs text-[#9FB0AA]">Login Username</span>
+                  <span className="flex items-center gap-1 text-xs text-[#9FB0AA]">
+                    <User className="h-3 w-3" /> Login Username
+                  </span>
                   <input
                     type="text"
                     value={form.username}
@@ -1668,7 +1735,9 @@ export default function OwnerDashboard() {
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-xs text-[#9FB0AA]">Recovery Email</span>
+                  <span className="flex items-center gap-1 text-xs text-[#9FB0AA]">
+                    <Mail className="h-3 w-3" /> Recovery Email
+                  </span>
                   <input
                     type="email"
                     value={form.account_email}
@@ -1678,12 +1747,14 @@ export default function OwnerDashboard() {
                   />
                 </label>
               </div>
-              <p className="text-xs text-slate-400 -mt-1.5">
+              <p className="text-xs text-[#9FB0AA] -mt-1.5">
                 Forgot Password reset link isi email par bheja jayega.
               </p>
 
               <label className="block space-y-1">
-                <span className="text-xs text-slate-400">Shop Name</span>
+                <span className="flex items-center gap-1 text-xs text-[#9FB0AA]">
+                  <Building2 className="h-3 w-3" /> Shop Name
+                </span>
                 <input
                   type="text"
                   value={form.name}
@@ -1694,7 +1765,7 @@ export default function OwnerDashboard() {
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-xs text-slate-400">Category</span>
+                  <span className="text-xs text-[#9FB0AA]">Category</span>
                   <select
                     value={selectedCategory}
                     onChange={(e) => setSelectedCategory(e.target.value)}
@@ -1708,7 +1779,9 @@ export default function OwnerDashboard() {
                   </select>
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-xs text-slate-400">City</span>
+                  <span className="flex items-center gap-1 text-xs text-[#9FB0AA]">
+                    <MapPin className="h-3 w-3" /> City
+                  </span>
                   <input
                     type="text"
                     value={form.city}
@@ -1720,7 +1793,9 @@ export default function OwnerDashboard() {
 
               {selectedCategory === 'other' && (
                 <label className="block space-y-1">
-                  <span className="text-xs text-emerald-300">Custom Category</span>
+                  <span className="flex items-center gap-1 text-xs text-[#34D399]">
+                    <Tag className="h-3 w-3" /> Custom Category
+                  </span>
                   <input
                     type="text"
                     required
@@ -1733,7 +1808,9 @@ export default function OwnerDashboard() {
               )}
 
               <label className="block space-y-1">
-                <span className="text-xs text-slate-400">Plan Tier</span>
+                <span className="flex items-center gap-1 text-xs text-[#E5C76B]">
+                  <Star className="h-3 w-3" /> Plan Tier
+                </span>
                 <select
                   value={form.plan_tier}
                   onChange={handleField('plan_tier')}
@@ -1771,7 +1848,7 @@ export default function OwnerDashboard() {
                 type="submit"
                 state={saveStatus}
                 disabled={saving}
-                idleContent="Save Settings"
+                idleContent="Save Settings →"
                 loadingLabel="Saving..."
                 successLabel="Settings Saved"
                 errorLabel="Retry Save"

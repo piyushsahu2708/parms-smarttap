@@ -150,7 +150,7 @@ export function SegmentedTabs({ items = [], value, onChange, layoutId = 'segment
                     ? { duration: 0.01 }
                     : { type: 'spring', stiffness: 460, damping: 36, mass: 0.7 }
                 }
-                className="pointer-events-none absolute inset-0 rounded-xl border border-[#10B981]/35 bg-[#10B981]/14"
+                className="pointer-events-none absolute inset-0 rounded-xl border border-[#10B981]/35 bg-[#10B981]/14 shadow-[inset_0_1px_0_rgba(52,211,153,0.35)]"
               />
             )}
             <span className="relative z-10 truncate">{item.label}</span>
@@ -193,8 +193,10 @@ export function BottomNav({ items = [], activeId, onSelect, layoutId = 'owner-na
                       ? { duration: 0.01 }
                       : { type: 'spring', stiffness: 460, damping: 36, mass: 0.7 }
                   }
-                  className="pointer-events-none absolute inset-0 rounded-xl border border-[#10B981]/35 bg-[#10B981]/14"
-                />
+                  className="pointer-events-none absolute inset-0 rounded-xl border border-[#10B981]/35 bg-[#10B981]/14 shadow-[inset_0_1px_0_rgba(52,211,153,0.28)]"
+                >
+                  <span className="absolute -top-2 left-1/2 h-[2px] w-8 -translate-x-1/2 rounded-full bg-[#34D399] shadow-[0_0_8px_#34D399]" />
+                </motion.span>
               )}
               <Icon className="relative z-10 h-4 w-4 mb-0.5" />
               <span className="relative z-10 max-w-full truncate">{label}</span>
