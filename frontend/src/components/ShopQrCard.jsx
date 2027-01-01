@@ -16,7 +16,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
     try {
       const safeCode = (cardCode || 'hub').toLowerCase().replace(/[^a-z0-9-_]/g, '-');
       const ok = await downloadScannableQrPng(safeHubUrl, `parms-${safeCode}-qr.png`, {
-        showCenterLogo: true,
+        showCenterLogo: false,
       });
       if (!ok) setQrError('QR generate nahi ho paya.');
     } catch {
@@ -36,7 +36,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
   };
 
   return (
-    <div className="glass-surface rounded-2xl p-6 space-y-6">
+    <div className="glass-surface min-w-0 max-w-full overflow-hidden rounded-2xl p-4 sm:p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-white flex items-center gap-2">
@@ -64,14 +64,13 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-[236px_1fr] gap-6 items-center">
-        <div className="flex flex-col items-center justify-center">
+      <div className="grid grid-cols-1 sm:grid-cols-[248px_1fr] gap-6 items-center">
+        <div className="flex min-w-0 flex-col items-center justify-center">
           <ScannableQrCanvas
             value={safeHubUrl}
             label={`QR Code for ${shopName || cardCode || 'SmartTap Hub'}`}
-            size={212}
             renderSize={512}
-            showCenterLogo
+            showCenterLogo={false}
           />
           {qrError && <p className="mt-2 text-xs text-rose-400">{qrError}</p>}
         </div>

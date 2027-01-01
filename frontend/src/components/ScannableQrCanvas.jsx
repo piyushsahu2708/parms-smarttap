@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { renderQrToCanvas } from '@/lib/qrUtils';
 
 /**
- * High-contrast scannable QR code plate (pure #FFFFFF quiet zone, #050C0A modules, ECC H).
+ * Bounded high-contrast scannable QR code plate.
+ * - Fixed dimensions: 220x220 mobile, 240x240 sm+ (never stretches past card borders)
+ * - Pure #FFFFFF plate with 12px (p-3) quiet zone and #050C0A modules
+ * - ECC-H error correction; center logo disabled by default for instant scanning
  */
 export default function ScannableQrCanvas({
   value,
   label = 'QR Code',
-  size = 220,
   renderSize = 512,
-  showCenterLogo = true,
+  showCenterLogo = false,
   className = '',
 }) {
   const canvasRef = useRef(null);
@@ -38,18 +40,19 @@ export default function ScannableQrCanvas({
 
   return (
     <div
-      className={`relative mx-auto flex aspect-square w-full flex-col items-center justify-center rounded-2xl border border-[#D4AF37]/30 bg-[#FFFFFF] p-3 shadow-inner ${className}`}
-      style={{ maxWidth: size + 24 }}
+      className={`relative mx-auto flex h-[220px] w-[220px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-white p-3 shadow-inner sm:h-[240px] sm:w-[240px] max-w-full ${className}`}
     >
       <canvas
         ref={canvasRef}
+        width={renderSize}
+        height={renderSize}
         role="img"
         aria-label={label}
-        className="block h-full w-full rounded-lg bg-[#FFFFFF] object-contain"
+        className="block h-full w-full max-h-full max-w-full rounded-lg bg-white object-contain"
         style={{ imageRendering: 'pixelated' }}
       />
       {error && (
-        <span className="mt-1.5 text-center text-[11px] font-semibold text-rose-700">
+        <span className="mt-1 text-center text-[11px] font-semibold text-rose-700">
           {error}
         </span>
       )}

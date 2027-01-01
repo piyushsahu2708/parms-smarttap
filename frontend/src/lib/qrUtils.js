@@ -32,16 +32,17 @@ export function normalizeQrUrl(raw, fallback = '') {
 
 /**
  * Draw a compact rounded-hexagon Parms SmartTap emblem centered on a QR canvas.
- * Kept strictly <= 17% of QR width with a pure white quiet-zone cutout so ECC "H"
+ * Only rendered when explicitly requested (default: false).
+ * Entire emblem + white cutout is strictly <= 12% of QR width so ECC "H"
  * (30% error recovery) decodes instantaneously on all phone cameras.
  */
-function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = true) {
+function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = false) {
   if (!showCenterLogo) return;
 
-  const badgeSize = Math.round(canvasSize * 0.16);
+  const badgeSize = Math.round(canvasSize * 0.09);
   const cx = canvasSize / 2;
   const cy = canvasSize / 2;
-  const pad = Math.round(badgeSize * 0.18);
+  const pad = Math.round(badgeSize * 0.16);
 
   const traceHex = (radius) => {
     ctx.beginPath();
@@ -100,7 +101,7 @@ function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = true) {
 export async function renderQrToCanvas(
   canvas,
   url,
-  { size = 512, margin = 4, showCenterLogo = true } = {}
+  { size = 512, margin = 4, showCenterLogo = false } = {}
 ) {
   if (!canvas) return false;
   const normalized = normalizeQrUrl(url);
@@ -130,7 +131,7 @@ export async function renderQrToCanvas(
 export async function downloadScannableQrPng(
   url,
   fileName = 'parms-smarttap-qr.png',
-  { showCenterLogo = true } = {}
+  { showCenterLogo = false } = {}
 ) {
   const normalized = normalizeQrUrl(url);
   if (!normalized) return false;

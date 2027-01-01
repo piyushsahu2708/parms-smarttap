@@ -2626,11 +2626,16 @@ export default function AdminDashboard() {
       </StackRecedeShell>
 
       {selectedQrShop && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[#34D399]/[0.28] bg-[#0E1726] p-4 sm:p-6 space-y-3">
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-white truncate">{selectedQrShop.name}</h3>
-              <button type="button" onClick={() => setSelectedQrShop(null)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg max-h-[90vh] min-w-0 overflow-y-auto overflow-x-hidden rounded-2xl border border-[#D4AF37]/25 bg-[rgba(11,24,20,0.96)] p-4 pb-6 sm:p-6 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="min-w-0 truncate text-sm font-bold text-[#F4F7F6]">{selectedQrShop.name}</h3>
+              <button
+                type="button"
+                aria-label="Close QR preview"
+                onClick={() => setSelectedQrShop(null)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.12] bg-[#0A1412] text-[#9FB0AA] transition hover:border-[#D4AF37]/50 hover:text-[#F4F7F6]"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>

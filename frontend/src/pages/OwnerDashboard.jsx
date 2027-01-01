@@ -719,7 +719,7 @@ export default function OwnerDashboard() {
         background:
           'radial-gradient(40rem 26rem at 15% 0%, rgba(52,211,153,0.07), transparent 60%), radial-gradient(36rem 24rem at 92% 4%, rgba(212,175,55,0.07), transparent 60%), linear-gradient(180deg, #080D11 0%, #0A1115 55%, #0C1418 100%)',
       }}
-      className="min-h-screen scroll-pt-24 text-[#F4F7F6] pb-[calc(112px+env(safe-area-inset-bottom))]"
+      className="min-h-screen overflow-x-hidden scroll-pt-24 text-[#F4F7F6] pb-[calc(112px+env(safe-area-inset-bottom))]"
     >
       <StackRecedeShell active={showReviewModal}>
       <div className="mx-auto max-w-5xl px-4 space-y-4">
@@ -1134,14 +1134,14 @@ export default function OwnerDashboard() {
         )}
 
         {activeTab === 'qr' && (
-          <div className="mx-auto max-w-md space-y-4">
+          <div className="mx-auto w-full max-w-md min-w-0 overflow-x-hidden space-y-4 pb-6">
             {!hasAssignedSlot ? (
-              <GlassCard className="p-6 text-center text-xs text-[#9FB0AA]">
+              <GlassCard className="min-w-0 overflow-hidden p-6 text-center text-xs text-[#9FB0AA]">
                 QR Kit Access Token claim karne ke baad unlock hoga.
               </GlassCard>
             ) : (
               <>
-                <GlassCard className="p-4 space-y-3">
+                <GlassCard className="min-w-0 overflow-hidden p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h1 className="text-lg font-bold text-[#F4F7F6]">Your SmartTap QR Print Kit</h1>
@@ -1169,7 +1169,7 @@ export default function OwnerDashboard() {
                   />
                 </GlassCard>
 
-                <GlassCard className="p-4 space-y-4">
+                <GlassCard className="min-w-0 overflow-hidden p-4 space-y-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h2 className="flex items-center gap-2 text-base font-bold text-[#F4F7F6]">
@@ -1187,9 +1187,8 @@ export default function OwnerDashboard() {
                   <ScannableQrCanvas
                     value={publicHubUrl}
                     label={`Hub QR for ${rawSlotCode}`}
-                    size={200}
                     renderSize={512}
-                    showCenterLogo
+                    showCenterLogo={false}
                   />
 
                   <div className="rounded-xl border border-[#9FB0AA]/20 bg-[#0A1412] px-3 py-2 text-xs text-[#C8D5D0] break-all select-all">
@@ -1217,7 +1216,7 @@ export default function OwnerDashboard() {
                           const ok = await downloadScannableQrPng(
                             publicHubUrl,
                             `parms-${rawSlotCode}-hub-qr.png`,
-                            { showCenterLogo: true }
+                            { showCenterLogo: false }
                           );
                           if (ok) toast.success(`Downloaded parms-${rawSlotCode}-hub-qr.png`);
                         } catch {
@@ -1477,7 +1476,7 @@ export default function OwnerDashboard() {
 
             <TabsContent value="stats" className="space-y-4">
               <div className="mx-auto max-w-md space-y-4">
-                <GlassCard className="p-4 space-y-4">
+                <GlassCard className="min-w-0 overflow-hidden p-4 space-y-4">
                   <div>
                     <h1 className="text-lg font-bold text-[#F4F7F6]">Insights &amp; Engagement</h1>
                     <p className="text-xs text-[#9FB0AA]">Real-time hub taps &amp; review redirects</p>

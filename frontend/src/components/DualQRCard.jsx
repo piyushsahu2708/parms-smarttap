@@ -44,7 +44,7 @@ export default function DualQRCard({
     if (!item.url || downloadingKey) return;
     setDownloadingKey(item.key);
     try {
-      const ok = await downloadScannableQrPng(item.url, item.fileName, { showCenterLogo: true });
+      const ok = await downloadScannableQrPng(item.url, item.fileName, { showCenterLogo: false });
       if (ok) toast.success(`Downloaded ${item.fileName}`);
       else toast.error('Could not generate PNG for this URL.');
     } catch {
@@ -76,7 +76,7 @@ export default function DualQRCard({
     .replace(/\b([a-z])/g, (m) => m.toUpperCase());
 
   return (
-    <div className="w-full overflow-hidden rounded-2xl border border-[#D4AF37]/20 bg-[#0A1412]/90 p-4 space-y-3">
+    <div className="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#D4AF37]/20 bg-[#0A1412]/90 p-3.5 sm:p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-sm font-bold text-[#F4F7F6] truncate">Dual-QR Print Kit</div>
@@ -90,7 +90,7 @@ export default function DualQRCard({
         {cards.map((item) => (
           <div
             key={item.key}
-            className="relative flex min-w-0 flex-col justify-between rounded-2xl border border-[#D4AF37]/22 bg-[rgba(11,24,20,0.88)] p-4 space-y-3"
+            className="relative flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-2xl border border-[#D4AF37]/22 bg-[rgba(11,24,20,0.88)] p-3.5 sm:p-4 space-y-3"
           >
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -104,13 +104,12 @@ export default function DualQRCard({
                 </span>
               </div>
 
-              {/* Pure #FFFFFF high-contrast quiet-zone plate with #050C0A modules & compact center mark */}
+              {/* Bounded 220x220 / 240x240 pure white quiet-zone plate (ECC-H, no oversized logo) */}
               <ScannableQrCanvas
                 value={item.url}
                 label={`${item.badge} for ${displayShopName}`}
-                size={196}
                 renderSize={512}
-                showCenterLogo
+                showCenterLogo={false}
               />
 
               <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#06100D] px-3 py-2 text-xs text-[#9FB0AA]">
