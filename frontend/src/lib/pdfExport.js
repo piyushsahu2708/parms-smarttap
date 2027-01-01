@@ -286,7 +286,7 @@ export async function downloadSlotsRangePdf({ title = 'Parms SmartTap QRs', card
       const qrGap = 24;
       const subW = (cardW - pad * 2 - qrGap) / 2;
       const subH = y + cardH - pad - qrTop;
-      const qrBoxSize = Math.min(subW - 28, subH - 68);
+      const qrBoxSize = Math.min(subW - 14, subH - 54);
 
       const qrItems = [
         { img: card.hubImg, label: 'Social / Hub QR', sx: x + pad },
@@ -302,7 +302,7 @@ export async function downloadSlotsRangePdf({ title = 'Parms SmartTap QRs', card
         ctx.stroke();
 
         const ix = sx + (subW - qrBoxSize) / 2;
-        const iy = qrTop + 16;
+        const iy = qrTop + 8;
         if (img) {
           ctx.imageSmoothingEnabled = false;
           ctx.drawImage(img, ix, iy, qrBoxSize, qrBoxSize);

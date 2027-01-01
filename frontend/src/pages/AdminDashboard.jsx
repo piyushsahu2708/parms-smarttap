@@ -1078,8 +1078,8 @@ export default function AdminDashboard() {
           const hubUrl = String(slot.hub_url || `${origin}/s/${slot.code}`).trim().replace(/([^:]\/)\/+/g, '$1');
           const reviewQrUrl = String(slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`).trim().replace(/([^:]\/)\/+/g, '$1');
           const [hubQrImg, reviewQrImg] = await Promise.all([
-            renderQrToDataUrl(hubUrl, { exportSize: 480, outerPad: 20, margin: 4, showCenterLogo: true }),
-            renderQrToDataUrl(reviewQrUrl, { exportSize: 480, outerPad: 20, margin: 4, showCenterLogo: true }),
+            renderQrToDataUrl(hubUrl, { exportSize: 480, outerPad: 8, margin: 1, showCenterLogo: true }),
+            renderQrToDataUrl(reviewQrUrl, { exportSize: 480, outerPad: 8, margin: 1, showCenterLogo: true }),
           ]);
           return {
             code: String(slot.code).toUpperCase(),
@@ -1114,7 +1114,7 @@ export default function AdminDashboard() {
       )
       .join('');
     win.document.write(
-      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(pdfPreview.title)}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;margin:0;padding:12px;background:#fff;color:#050C0A}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1.5px solid #94a3b8;border-radius:10px;padding:10px;break-inside:avoid;page-break-inside:avoid;background:#fff}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #14b8a6;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #cbd5e1;border-radius:8px;padding:6px;font-size:10px;font-weight:700;background:#fff}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(pdfPreview.title)} (${pdfPreview.cards.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
+      `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(pdfPreview.title)}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;margin:0;padding:12px;background:#fff;color:#050C0A}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1.5px solid #94a3b8;border-radius:10px;padding:10px;break-inside:avoid;page-break-inside:avoid;background:#fff}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #14b8a6;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #cbd5e1;border-radius:8px;padding:6px;font-size:10px;font-weight:700;background:#fff}.qr img{width:124px;height:124px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(pdfPreview.title)} (${pdfPreview.cards.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
     );
     win.document.close();
   };
@@ -2943,13 +2943,13 @@ export default function AdminDashboard() {
                     </div>
                     <div className="grid grid-cols-2 gap-2.5 text-center text-[11px] font-semibold text-[#C8D5D0] print:text-black">
                       <div className="space-y-1">
-                        <div className="mx-auto flex aspect-square max-w-[140px] items-center justify-center rounded-xl bg-white p-2 print:border print:border-slate-300">
+                        <div className="mx-auto flex aspect-square max-w-[156px] items-center justify-center rounded-xl bg-white p-1.5 print:border print:border-slate-300">
                           <img src={card.hubQrImg} alt={`${card.code} Social QR`} className="h-full w-full object-contain" />
                         </div>
                         <div>Social / Hub QR</div>
                       </div>
                       <div className="space-y-1">
-                        <div className="mx-auto flex aspect-square max-w-[140px] items-center justify-center rounded-xl bg-white p-2 print:border print:border-slate-300">
+                        <div className="mx-auto flex aspect-square max-w-[156px] items-center justify-center rounded-xl bg-white p-1.5 print:border print:border-slate-300">
                           <img src={card.reviewQrImg} alt={`${card.code} Review QR`} className="h-full w-full object-contain" />
                         </div>
                         <div>Google Review QR</div>

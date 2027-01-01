@@ -140,7 +140,7 @@ function drawRealBrandLogo(ctx, canvasSize, logoImg) {
 export async function renderQrToCanvas(
   canvas,
   url,
-  { size = 512, margin = 4, showCenterLogo = true } = {}
+  { size = 512, margin = 1, showCenterLogo = true } = {}
 ) {
   if (!canvas) return false;
   const normalized = normalizeQrUrl(url);
@@ -174,7 +174,7 @@ export async function renderQrToCanvas(
  */
 export async function renderQrToPngCanvas(
   url,
-  { exportSize = 1024, outerPad = 48, margin = 4, showCenterLogo = true } = {}
+  { exportSize = 1024, outerPad = 20, margin = 1, showCenterLogo = true } = {}
 ) {
   const normalized = normalizeQrUrl(url);
   if (!normalized) return null;
@@ -205,7 +205,7 @@ export async function renderQrToPngCanvas(
  */
 export async function renderQrToDataUrl(
   url,
-  { exportSize = 640, outerPad = 24, margin = 4, showCenterLogo = true } = {}
+  { exportSize = 640, outerPad = 10, margin = 1, showCenterLogo = true } = {}
 ) {
   const outCanvas = await renderQrToPngCanvas(url, {
     exportSize,
@@ -227,8 +227,8 @@ export async function downloadScannableQrPng(
 ) {
   const outCanvas = await renderQrToPngCanvas(url, {
     exportSize: 1024,
-    outerPad: 48,
-    margin: 4,
+    outerPad: 20,
+    margin: 1,
     showCenterLogo,
   });
   if (!outCanvas) return false;

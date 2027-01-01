@@ -24,7 +24,7 @@ export default function ScannableQrCanvas({
       try {
         const ok = await renderQrToCanvas(canvasRef.current, value, {
           size: renderSize,
-          margin: 4,
+          margin: 1,
           showCenterLogo,
         });
         if (active) setError(ok ? '' : 'Invalid QR URL');
@@ -40,7 +40,7 @@ export default function ScannableQrCanvas({
 
   return (
     <div
-      className={`relative mx-auto flex h-[220px] w-[220px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-white p-4 shadow-inner sm:h-[240px] sm:w-[240px] max-w-full ${className}`}
+      className={`relative mx-auto flex h-[220px] w-[220px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-white p-2.5 shadow-inner sm:h-[240px] sm:w-[240px] sm:p-3 max-w-full ${className}`}
     >
       <canvas
         ref={canvasRef}
