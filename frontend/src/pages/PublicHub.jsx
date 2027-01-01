@@ -1051,7 +1051,7 @@ export default function PublicHub() {
 
             <motion.div
               layoutId={`merchant-logo-${slug}`}
-              className="relative z-20 mx-auto mb-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border-2 border-[#E5C158] bg-white p-2 shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+              className="relative z-20 mx-auto mb-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border-2 border-[#D4AF37]/65 bg-[#0A1412] p-2 shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
             >
               {logoUrl && !logoFailed ? (() => {
                 const logoProps = buildResponsiveImageProps(logoUrl, null, '96px');

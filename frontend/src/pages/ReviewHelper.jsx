@@ -408,7 +408,7 @@ export default function ReviewHelper() {
             <div className="-mt-8 mb-3 flex items-end justify-between gap-2">
               <motion.div
                 layoutId={`merchant-logo-${slug}`}
-                className="relative z-20 ml-1 flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#E5C158] bg-white p-1 shadow-[0_12px_28px_rgba(0,0,0,0.45)]"
+                className="relative z-20 ml-1 flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#D4AF37]/65 bg-[#0A1412] p-1 shadow-[0_12px_28px_rgba(0,0,0,0.45)]"
               >
                 {logoSrc && !logoBroken ? (() => {
                   const lProps = buildResponsiveImageProps(logoSrc, null, "64px");
@@ -524,8 +524,8 @@ export default function ReviewHelper() {
                 })}
               </div>
 
-              {/* High-contrast review box */}
-              <div className="relative rounded-2xl border-2 border-[#E5C158]/80 bg-white p-3 text-slate-900 shadow-inner">
+              {/* Dark glass review box */}
+              <div className="relative rounded-2xl border border-[#D4AF37]/45 bg-[#0A1412] p-3 text-[#F4F7F6] shadow-inner">
                 <Textarea
                   value={reviewText}
                   onChange={(e) => {
@@ -534,7 +534,7 @@ export default function ReviewHelper() {
                   }}
                   rows={4}
                   placeholder="Edit your review before copying..."
-                  className="resize-none border-0 bg-transparent p-0 pr-20 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus-visible:ring-0"
+                  className="resize-none border-0 bg-transparent p-0 pr-20 text-xs font-medium text-[#F4F7F6] placeholder:text-[#9FB0AA]/70 focus-visible:ring-0"
                 />
                 <div className="absolute right-3 top-3 flex items-center gap-1">
                   <button
@@ -676,7 +676,7 @@ export default function ReviewHelper() {
                     onChange={(e) => setFeedbackNote(e.target.value)}
                     rows={4}
                     placeholder="What went wrong during your visit?"
-                    className="rounded-2xl border-[#D4A72C]/35 bg-white text-xs text-slate-900 placeholder:text-slate-400"
+                    className="rounded-2xl border-[#D4AF37]/30 bg-[#0A1412] text-xs text-[#F4F7F6] placeholder:text-[#9FB0AA]/70"
                   />
                   <div className="flex items-center gap-2 rounded-xl border border-[#D4A72C]/30 bg-[#0B1115] px-3">
                     <Phone className="h-4 w-4 text-[#9BB0A3]" />

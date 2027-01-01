@@ -1,5 +1,6 @@
 import { Check, Copy, Download } from 'lucide-react';
 import { useState } from 'react';
+import SmartTapHexEmblem from './SmartTapHexEmblem';
 
 export default function DualQRCard({
   shopName = 'Parms Merchant',
@@ -34,8 +35,7 @@ export default function DualQRCard({
     {
       key: 'review',
       badge: 'QR 1 · Direct Google Review',
-      badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
-      btnClass: 'bg-emerald-500 text-slate-950 hover:bg-emerald-400',
+      badgeClass: 'bg-[#10B981]/14 text-[#34D399] border-[#10B981]/35',
       url: safeReviewUrl,
       src: reviewQrSrc,
       fileName: `parms-${code}-review-qr.png`,
@@ -43,8 +43,7 @@ export default function DualQRCard({
     {
       key: 'hub',
       badge: 'QR 2 · Social & Info Hub',
-      badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
-      btnClass: 'bg-sky-500 text-slate-950 hover:bg-sky-400',
+      badgeClass: 'bg-[#D4AF37]/14 text-[#E5C76B] border-[#D4AF37]/35',
       url: safeHubUrl,
       src: hubQrSrc,
       fileName: `parms-${code}-hub-qr.png`,
@@ -52,12 +51,12 @@ export default function DualQRCard({
   ];
 
   return (
-    <div className="w-full overflow-hidden rounded-2xl border border-slate-800 bg-[#070D17] p-4 space-y-3">
+    <div className="w-full overflow-hidden rounded-2xl border border-[#D4AF37]/20 bg-[#0A1412]/90 p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-sm font-bold text-white truncate">Dual-QR Print Kit</div>
-          <div className="text-xs text-slate-400 truncate">
-            {shopName} · Slot <span className="text-emerald-300 font-semibold">{code}</span>
+          <div className="text-sm font-bold text-[#F4F7F6] truncate">Dual-QR Print Kit</div>
+          <div className="text-xs text-[#9FB0AA] truncate">
+            {shopName} · Slot <span className="text-[#34D399] font-semibold">{code}</span>
           </div>
         </div>
       </div>
@@ -66,28 +65,35 @@ export default function DualQRCard({
         {cards.map((item) => (
           <div
             key={item.key}
-            className="glass-surface flex min-w-0 flex-col justify-between rounded-2xl p-4 space-y-4"
+            className="flex min-w-0 flex-col justify-between rounded-2xl border border-[#D4AF37]/22 bg-[rgba(11,24,20,0.88)] p-4 space-y-3"
           >
-            <div className="space-y-4">
+            <div className="space-y-3">
               <span
-                className={`type-caption inline-flex w-fit rounded-full border px-4 py-1 ${item.badgeClass}`}
+                className={`type-caption inline-flex w-fit rounded-full border px-3 py-1 ${item.badgeClass}`}
               >
                 {item.badge}
               </span>
 
-              <div className="flex items-center justify-center rounded-xl bg-white p-4 overflow-hidden aspect-square max-w-[176px] mx-auto w-full">
+              {/* High-contrast scannable QR tile with subtle centered gold hexagon mark */}
+              <div className="relative mx-auto flex aspect-square w-full max-w-[176px] items-center justify-center overflow-hidden rounded-2xl border border-[#D4AF37]/35 bg-[#F4F7F6] p-2.5 shadow-inner">
                 <img
                   src={item.src}
                   alt={item.badge}
-                  width={144}
-                  height={144}
+                  width={156}
+                  height={156}
                   loading="lazy"
                   decoding="async"
-                  className="block h-36 w-36 max-w-full object-contain"
+                  className="block h-full w-full object-contain"
                 />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4AF37]/60 bg-[#0A2820] shadow-md"
+                >
+                  <SmartTapHexEmblem size={22} showWaves={false} />
+                </span>
               </div>
 
-              <div className="type-caption truncate rounded-xl bg-black/40 border border-white/[0.06] px-4 py-2 text-slate-300">
+              <div className="truncate rounded-xl border border-white/[0.08] bg-[#06100D] px-3 py-2 text-xs text-[#9FB0AA]">
                 {item.url}
               </div>
             </div>
@@ -96,11 +102,11 @@ export default function DualQRCard({
               <button
                 type="button"
                 onClick={() => handleCopy(item.url, item.key)}
-                className="type-caption inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] font-semibold text-white hover:bg-white/[0.08] transition"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-white/[0.12] bg-[#0A1412] text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/45"
               >
                 {copied === item.key ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied
+                    <Check className="h-3.5 w-3.5 text-[#34D399]" /> Copied
                   </>
                 ) : (
                   <>
@@ -112,9 +118,9 @@ export default function DualQRCard({
               <a
                 href={item.src}
                 download={item.fileName}
-                className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-bold ${item.btnClass}`}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-[#10B981] text-xs font-bold text-[#06100D] transition hover:bg-[#34D399]"
               >
-                <Download className="h-3.5 w-3.5" /> PNG
+                <Download className="h-3.5 w-3.5" /> Download PNG
               </a>
             </div>
           </div>

@@ -57,38 +57,38 @@
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    --background: #050c0a;
+    --foreground: #f4f7f6;
+    --card: rgba(11, 24, 20, 0.84);
+    --card-foreground: #f4f7f6;
+    --popover: #0b1814;
+    --popover-foreground: #f4f7f6;
+    --primary: #d4af37;
+    --primary-foreground: #06100d;
+    --secondary: rgba(16, 28, 24, 0.85);
+    --secondary-foreground: #f4f7f6;
+    --muted: #0a1412;
+    --muted-foreground: #9fb0aa;
+    --accent: rgba(16, 185, 129, 0.14);
+    --accent-foreground: #34d399;
+    --destructive: #f87171;
+    --border: rgba(212, 175, 55, 0.24);
+    --input: rgba(159, 176, 170, 0.25);
+    --ring: #d4af37;
+    --chart-1: #10b981;
+    --chart-2: #d4af37;
+    --chart-3: #34d399;
+    --chart-4: #e5c76b;
+    --chart-5: #059669;
     --radius: 0.75rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar: #06100d;
+    --sidebar-foreground: #f4f7f6;
+    --sidebar-primary: #d4af37;
+    --sidebar-primary-foreground: #06100d;
+    --sidebar-accent: rgba(16, 185, 129, 0.14);
+    --sidebar-accent-foreground: #34d399;
+    --sidebar-border: rgba(212, 175, 55, 0.18);
+    --sidebar-ring: #d4af37;
 }
 
 .dark {
@@ -191,52 +191,52 @@
     font-weight: 500;
   }
 
-  /* --- Layered Glass surfaces (Neutral Slate-Charcoal) --- */
+  /* --- Layered Glass surfaces (Obsidian-Emerald & Champagne Gold) --- */
   .glass-canvas {
     position: relative;
-    background-color: var(--st-canvas-start);
+    background-color: #050c0a;
     background-image:
-      radial-gradient(60rem 36rem at 12% -10%, rgba(52, 211, 153, 0.07), transparent 62%),
-      radial-gradient(50rem 30rem at 92% 0%, rgba(212, 175, 55, 0.07), transparent 60%),
-      linear-gradient(180deg, var(--st-canvas-start) 0%, var(--st-canvas-end) 100%);
+      radial-gradient(56rem 34rem at 14% -8%, rgba(16, 185, 129, 0.08), transparent 62%),
+      radial-gradient(48rem 28rem at 92% 0%, rgba(212, 175, 55, 0.08), transparent 60%),
+      linear-gradient(165deg, #050c0a 0%, #0c221c 52%, #06100d 100%);
     background-attachment: fixed;
   }
 
   .glass-canvas-emerald {
     position: relative;
-    background-color: var(--st-canvas-start);
+    background-color: #050c0a;
     background-image:
-      radial-gradient(48rem 28rem at 50% -8%, rgba(212, 175, 55, 0.08), transparent 64%),
-      radial-gradient(42rem 26rem at 12% 35%, rgba(52, 211, 153, 0.06), transparent 60%),
-      linear-gradient(180deg, var(--st-canvas-start) 0%, var(--st-canvas-end) 100%);
+      radial-gradient(48rem 28rem at 50% -8%, rgba(212, 175, 55, 0.09), transparent 64%),
+      radial-gradient(42rem 26rem at 12% 35%, rgba(16, 185, 129, 0.07), transparent 60%),
+      linear-gradient(165deg, #050c0a 0%, #0c221c 52%, #06100d 100%);
   }
 
   .glass-surface {
-    background-color: var(--st-surface-glass);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid var(--st-border-subtle);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+    background-color: rgba(11, 24, 20, 0.84);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(212, 175, 55, 0.24);
+    box-shadow: inset 0 1px 0 0 rgba(229, 199, 107, 0.12);
   }
 
   .glass-elevated {
-    background-color: var(--st-surface-glass);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid var(--st-border-subtle);
+    background-color: rgba(11, 24, 20, 0.88);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(212, 175, 55, 0.24);
     box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
-      0 20px 48px -20px rgba(0, 0, 0, 0.6);
+      inset 0 1px 0 0 rgba(229, 199, 107, 0.14),
+      0 20px 48px -20px rgba(0, 0, 0, 0.72);
   }
 
   .glass-emerald {
-    background-color: var(--st-surface-glass);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid var(--st-border-gold);
+    background-color: rgba(11, 24, 20, 0.84);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(212, 175, 55, 0.24);
     box-shadow:
-      inset 0 1px 0 0 rgba(229, 199, 107, 0.09),
-      0 16px 40px -24px rgba(0, 0, 0, 0.6);
+      inset 0 1px 0 0 rgba(229, 199, 107, 0.12),
+      0 16px 40px -24px rgba(0, 0, 0, 0.65);
   }
 
   /* --- Soft Mint-Emerald reusable utility classes --- */

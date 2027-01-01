@@ -668,7 +668,7 @@ export default function BrandingEditor({ shop, onSaved }) {
 
             <div className="relative z-10 p-4 pt-0 space-y-3">
               <div className="-mt-7 flex items-end justify-between gap-2">
-                <div className="relative z-10 h-14 w-14 rounded-2xl border-4 border-white bg-white shadow overflow-hidden flex items-center justify-center shrink-0">
+                <div className="relative z-10 h-14 w-14 rounded-2xl border-2 border-[#D4AF37]/55 bg-[#0A1412] shadow overflow-hidden flex items-center justify-center shrink-0">
                   {resolvedLogo && !previewLogoErr ? (
                     <img
                       src={resolvedLogo}
@@ -678,7 +678,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                       className="h-full w-full object-contain p-1"
                     />
                   ) : (
-                    <span className="font-bold text-slate-800">
+                    <span className="font-bold text-[#E5C76B]">
                       {(form.name || "P").slice(0, 1).toUpperCase()}
                     </span>
                   )}

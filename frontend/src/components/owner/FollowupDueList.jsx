@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { MessageCircle, CheckCircle2, Clock, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import api from "@/api";
 import { EmptyState, ListSkeleton } from "@/components/PageSkeletons";
@@ -80,23 +78,27 @@ export default function FollowupDueList({ shop }) {
   };
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
-        <div>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Clock className="h-4 w-4 text-amber-500" /> 30-Day Due Follow-Ups
-          </CardTitle>
-          <p className="text-xs text-muted-foreground mt-0.5">
+    <section className="rounded-3xl border border-[#D4AF37]/24 bg-[rgba(11,24,20,0.84)] p-4 sm:p-5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(229,199,107,0.12)] space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-[#F4F7F6] flex items-center gap-2">
+            <Clock className="h-4 w-4 text-[#E5C76B]" /> 30-Day Due Follow-Ups
+          </h2>
+          <p className="text-xs text-[#9FB0AA] mt-0.5">
             Customers who haven&apos;t visited in 30+ days (1-click WhatsApp outreach)
           </p>
         </div>
-        <Button type="button" size="sm" variant="outline" onClick={loadDue}>
-          <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? "animate-spin" : ""}`} />
+        <button
+          type="button"
+          onClick={loadDue}
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#0A1412] px-3 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/45"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 text-[#34D399] ${loading ? "animate-spin" : ""}`} />
           Refresh
-        </Button>
-      </CardHeader>
+        </button>
+      </div>
 
-      <CardContent className="space-y-3">
+      <div className="space-y-2.5">
         {loading ? (
           <ListSkeleton rows={3} rowClassName="h-14" />
         ) : contacts.length === 0 ? (
@@ -110,45 +112,55 @@ export default function FollowupDueList({ shop }) {
           contacts.map((c) => (
             <div
               key={c.id}
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-3"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#0A1412] p-3.5"
             >
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-[#F4F7F6]">
                     {c.name || "Customer"}
                   </span>
-                  <Badge variant={c.followup_status === "sent" ? "secondary" : "default"}>
+                  <Badge
+                    variant="outline"
+                    className={
+                      c.followup_status === "sent"
+                        ? "border-white/15 bg-white/[0.06] text-[#9FB0AA]"
+                        : "border-[#D4AF37]/35 bg-[#D4AF37]/14 text-[#E5C76B]"
+                    }
+                  >
                     {c.followup_status === "sent" ? "Sent" : `${c.days_since || 30}+ days`}
                   </Badge>
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-[#9FB0AA] tabular-nums">
                   +{c.phone_normalized} · Last visit: {c.last_visit_at || "N/A"}
                 </p>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <Button asChild size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                  <a
-                    href={buildWaLink(c)}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() => markSent(c)}
-                  >
-                    <MessageCircle className="h-3.5 w-3.5 mr-1.5" />
-                    WhatsApp
-                  </a>
-                </Button>
+                <a
+                  href={buildWaLink(c)}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => markSent(c)}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-3.5 text-xs font-bold text-[#06100D] transition hover:bg-[#34D399]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  WhatsApp
+                </a>
                 {c.followup_status !== "sent" && (
-                  <Button size="sm" variant="outline" onClick={() => markSent(c)}>
-                    <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                  <button
+                    type="button"
+                    onClick={() => markSent(c)}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#10B981]/45"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[#34D399]" />
                     Done
-                  </Button>
+                  </button>
                 )}
               </div>
             </div>
           ))
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

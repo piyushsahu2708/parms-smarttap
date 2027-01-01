@@ -228,7 +228,7 @@ export default function SmartTapExtras({ shop }) {
                             ? "aspect-video"
                             : fbEmbed
                             ? "aspect-[9/14] max-h-[440px] bg-black"
-                            : "h-[420px] bg-white"
+                            : "h-[420px] bg-[#0A1412]"
                         }`}
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                         allowFullScreen
