@@ -1276,8 +1276,8 @@ export default function AdminDashboard() {
 
   return (
     <SkeletonHandoff loading={loading && shops.length === 0 && slots.length === 0} skeleton={<AdminDashboardSkeleton />}>
-    <div className="glass-canvas min-h-screen w-full overflow-x-hidden text-slate-100 flex">
-      <aside className="glass-elevated hidden lg:flex w-60 shrink-0 flex-col justify-between border-y-0 border-l-0 border-r border-white/[0.08] p-4 rounded-none">
+    <div className="glass-canvas min-h-screen w-full overflow-x-clip text-[#F4F7F6] flex">
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-[#D4AF37]/15 bg-[#06100D]/95 p-4">
         {renderSidebarContent()}
       </aside>
 
@@ -1297,7 +1297,11 @@ export default function AdminDashboard() {
             animate={{ x: 0 }}
             exit={{ x: '-100%' }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="glass-elevated relative z-10 flex w-72 max-w-[82vw] flex-col justify-between border-y-0 border-l-0 border-r border-white/[0.10] p-4 rounded-none"
+            style={{
+              paddingTop: 'max(16px, env(safe-area-inset-top, 0px))',
+              paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
+            }}
+            className="relative z-10 flex w-72 max-w-[82vw] flex-col justify-between border-r border-[#D4AF37]/20 bg-[#0B1814]/98 p-4 backdrop-blur-xl"
           >
             {renderSidebarContent(() => setMobileMenuOpen(false))}
           </motion.aside>
@@ -1305,34 +1309,58 @@ export default function AdminDashboard() {
       )}
       </AnimatePresence>
 
-      <StackRecedeShell active={Boolean(mobileMenuOpen || selectedQrShop || settleDrawerPayout || showPrintGrid)} className="flex-1 min-w-0 p-4 lg:p-6 space-y-6">
-        <header className="glass-elevated rounded-2xl p-4 flex flex-col gap-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden shrink-0 flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.10] bg-white/[0.04] text-slate-100"
-                aria-label="Open menu"
-              >
-                <Menu className="h-4 w-4" />
-              </button>
-              <div className="min-w-0">
-                <h1 className="type-heading text-white break-words">
-                  Parms Admin — Directory &amp; Lock Controls
-                </h1>
-                <p className="type-caption text-slate-400 mt-1 truncate">
-                  Role v{me?.role_version ?? 1} · {me?.admin_role || 'ADMIN'} · Pune Operations
-                </p>
+      <StackRecedeShell
+        active={Boolean(mobileMenuOpen || selectedQrShop || settleDrawerPayout || showPrintGrid)}
+        className="flex-1 min-w-0"
+      >
+        <header
+          style={{
+            paddingTop: 'max(12px, env(safe-area-inset-top, 0px))',
+          }}
+          className="sticky top-0 z-30 border-b border-[#D4AF37]/20 bg-[#0B1814]/95 backdrop-blur-xl"
+        >
+          <div className="px-4 pb-3 pt-1 lg:px-6 space-y-3">
+            {/* Primary row: Menu + Parms Admin left, Directory & Lock / status right */}
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  className="lg:hidden shrink-0 flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/22 bg-[#0A1412] text-[#F4F7F6] transition hover:border-[#D4AF37]/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4AF37]"
+                  aria-label="Open menu"
+                >
+                  <Menu className="h-5 w-5" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <h1 className="truncate text-base font-bold tracking-tight text-[#F4F7F6] sm:text-lg leading-tight">
+                    Parms Admin
+                  </h1>
+                  <p className="mt-0.5 truncate text-[11px] font-medium text-[#9FB0AA] sm:text-xs">
+                    Role v{me?.role_version ?? 1} · {me?.admin_role || 'ADMIN'} · Pune Operations
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="hidden sm:inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-[#D4AF37]/28 bg-[#D4AF37]/12 px-3 text-xs font-semibold text-[#E5C76B]">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  Directory &amp; Lock
+                </span>
+                <span className="inline-flex sm:hidden min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-[#D4AF37]/28 bg-[#D4AF37]/12 px-2.5 text-[11px] font-semibold text-[#E5C76B]">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  Lock
+                </span>
               </div>
             </div>
-            {(pendingRequestsCount > 0 || pendingEmployeesCount > 0) && (
-              <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+
+            {/* Secondary action / CSV export strip: sleek horizontal scroll, >=44px targets */}
+            <div className="no-scrollbar -mx-4 overflow-x-auto px-4 lg:mx-0 lg:px-0">
+              <div className="flex w-max items-center gap-2 pr-4 lg:w-auto lg:flex-wrap lg:pr-0">
                 {pendingEmployeesCount > 0 && (
                   <button
                     type="button"
                     onClick={() => setActiveNav('staff')}
-                    className="type-caption h-10 rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-4 font-semibold text-emerald-200 hover:bg-[#34D399]/[0.22]/25 transition"
+                    className="type-caption inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#10B981]/35 bg-[#10B981]/14 px-3.5 font-semibold text-[#34D399] transition hover:bg-[#10B981]/22"
                   >
                     {pendingEmployeesCount} Staff Pending
                   </button>
@@ -1341,72 +1369,68 @@ export default function AdminDashboard() {
                   <button
                     type="button"
                     onClick={() => setActiveNav('requests')}
-                    className="type-caption h-10 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 font-semibold text-amber-200 hover:bg-amber-500/25 transition"
+                    className="type-caption inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 font-semibold text-amber-200 transition hover:bg-amber-500/25"
                   >
                     {pendingRequestsCount} Pending Requests
                   </button>
                 )}
-              </div>
-            )}
-          </div>
-
-          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto pb-1">
-            <div className="flex w-max sm:w-auto sm:flex-wrap items-center gap-2">
-              {canExportCsv &&
-                ['orders', 'expenses', 'payouts', 'batch-profit', 'qr-scans'].map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => handleDownloadCsv(t)}
-                    className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] px-4 text-emerald-200 hover:border-[#34D399]/[0.28] transition"
-                  >
-                    <Download className="h-4 w-4" /> {t}
-                  </button>
-                ))}
-              <button
-                type="button"
-                onClick={() => setActiveNav('broadcast')}
-                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-4 font-semibold text-indigo-200 hover:bg-indigo-500/25 transition"
-              >
-                <Send className="h-4 w-4 text-indigo-300" /> Broadcast
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPrintGrid((p) => !p)}
-                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] px-4 font-semibold text-slate-200 hover:bg-white/[0.08] transition"
-              >
-                <QrCode className="h-4 w-4 text-emerald-300" /> QR Grid
-              </button>
-              <button
-                type="button"
-                onClick={handleExportRangePdf}
-                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-4 font-semibold text-emerald-200 hover:bg-[#34D399]/[0.22]/25 transition"
-              >
-                <FileDown className="h-4 w-4" /> Range PDF ({rangedSlots.length})
-              </button>
-              {isOwnerAccess && (
-                <HoldToConfirmButton
-                  disabled={purgingSlots}
-                  holdingLabel="Hold to purge..."
-                  onConfirm={() => handlePurgeUnclaimedSlots(true)}
-                  className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60 transition"
+                {canExportCsv &&
+                  ['orders', 'expenses', 'payouts', 'batch-profit', 'qr-scans'].map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => handleDownloadCsv(t)}
+                      className="type-caption inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.10] bg-[#0A1412] px-3.5 text-[#34D399] transition hover:border-[#10B981]/45"
+                    >
+                      <Download className="h-4 w-4 shrink-0" /> {t}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  onClick={() => setActiveNav('broadcast')}
+                  className="type-caption inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-3.5 font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
                 >
-                  <Trash2 className="h-4 w-4" />
-                  {purgingSlots ? 'Purging...' : 'Hold: Purge Unclaimed'}
-                </HoldToConfirmButton>
-              )}
-              <button
-                type="button"
-                onClick={() => loadAll(analyticsPeriod)}
-                disabled={loading}
-                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.14] bg-white/[0.06] px-4 font-semibold text-white hover:bg-white/[0.10] disabled:opacity-60 transition"
-              >
-                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-              </button>
+                  <Send className="h-4 w-4 shrink-0 text-indigo-300" /> Broadcast
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrintGrid((p) => !p)}
+                  className="type-caption inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.10] bg-[#0A1412] px-3.5 font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/45"
+                >
+                  <QrCode className="h-4 w-4 shrink-0 text-[#34D399]" /> QR Grid
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportRangePdf}
+                  className="type-caption inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#10B981]/35 bg-[#10B981]/14 px-3.5 font-semibold text-[#34D399] transition hover:bg-[#10B981]/22"
+                >
+                  <FileDown className="h-4 w-4 shrink-0" /> Range PDF ({rangedSlots.length})
+                </button>
+                {isOwnerAccess && (
+                  <HoldToConfirmButton
+                    disabled={purgingSlots}
+                    holdingLabel="Hold to purge..."
+                    onConfirm={() => handlePurgeUnclaimedSlots(true)}
+                    className="type-caption inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 font-semibold text-rose-200 transition hover:bg-rose-900/50 disabled:opacity-60"
+                  >
+                    <Trash2 className="h-4 w-4 shrink-0" />
+                    {purgingSlots ? 'Purging...' : 'Hold: Purge Unclaimed'}
+                  </HoldToConfirmButton>
+                )}
+                <button
+                  type="button"
+                  onClick={() => loadAll(analyticsPeriod)}
+                  disabled={loading}
+                  className="type-caption inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#D4AF37]/25 bg-[#0A1412] px-3.5 font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/55 disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-4 w-4 shrink-0 ${loading ? 'animate-spin' : ''}`} /> Refresh
+                </button>
+              </div>
             </div>
           </div>
         </header>
 
+        <div className="p-4 pt-5 lg:p-6 space-y-6 pb-[calc(24px+env(safe-area-inset-bottom))]">
         {errorMsg && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2 text-xs text-rose-200 break-words">
             {errorMsg}
@@ -1419,7 +1443,7 @@ export default function AdminDashboard() {
         )}
 
         {lastCreatedTokens.length > 0 && (
-          <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0E1726] p-4 space-y-2 text-xs">
+          <section className="rounded-2xl border border-[#D4AF37]/30 bg-[rgba(11,24,20,0.88)] p-4 space-y-2 text-xs backdrop-blur-xl">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-bold text-[#F2D16B]">
                 Generated Access Tokens ({lastCreatedTokens.length}) — Stand ke peeche sticker lagayein
@@ -2628,6 +2652,7 @@ export default function AdminDashboard() {
             </HoldToConfirmButton>
           </div>
         )}
+        </div>
       </StackRecedeShell>
 
       {selectedQrShop && (
