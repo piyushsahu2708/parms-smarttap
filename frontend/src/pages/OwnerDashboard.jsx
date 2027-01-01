@@ -677,64 +677,71 @@ export default function OwnerDashboard() {
 
   return (
     <>
-    <SkeletonHandoff loading={loading} skeleton={<OwnerDashboardSkeleton />}>
-    <div className="glass-canvas min-h-screen text-slate-100 pb-[calc(96px+env(safe-area-inset-bottom))]">
-      <StackRecedeShell active={showReviewModal}>
-      <div className="mx-auto max-w-5xl px-4 pt-4 space-y-4">
-        <header className="glass-elevated flex items-center justify-between rounded-2xl px-4 py-4">
-          <div className="flex items-center gap-2">
-            <ParmsLogoMark className="h-10 w-10" />
-            <div>
-              <div className="type-body font-bold tracking-[0.14em] text-white leading-none">
-                PARMS
-              </div>
-              <div className="type-caption tracking-[0.16em] text-[#E5B93C] mt-1">
-                SMARTTAP
-              </div>
+    {/* Persistent Fixed Top Header — rendered outside SkeletonHandoff & StackRecedeShell
+        so no transform/filter/overflow ancestor breaks fixed positioning on iOS Safari */}
+    <header
+      className="fixed top-0 left-0 right-0 z-40 border-b border-white/10 bg-[#060E0C]/95 backdrop-blur-md pt-[max(12px,env(safe-area-inset-top))] pb-3"
+    >
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4">
+        <div className="flex shrink-0 items-center gap-2">
+          <ParmsLogoMark className="h-10 w-10 shrink-0" />
+          <div className="min-w-0">
+            <div className="type-body font-bold tracking-[0.14em] text-white leading-none">
+              PARMS
+            </div>
+            <div className="type-caption tracking-[0.16em] text-[#E5B93C] mt-1">
+              SMARTTAP
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {ownedShops.length > 1 && (
-              <select
-                value={shop?.id || activeShopId || ''}
-                onChange={(e) => selectShopById(e.target.value)}
-                aria-label="Switch business"
-                className="type-caption h-10 rounded-xl border border-emerald-400/35 bg-white/[0.04] px-4 text-emerald-200 focus:outline-none"
-              >
-                {ownedShops.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-slate-950 text-white">
-                    {s.name} ({s.card_code || 'pending'})
-                  </option>
-                ))}
-              </select>
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          {ownedShops.length > 1 && (
+            <select
+              value={shop?.id || activeShopId || ''}
+              onChange={(e) => selectShopById(e.target.value)}
+              aria-label="Switch business"
+              className="type-caption h-10 max-w-[116px] sm:max-w-none truncate rounded-xl border border-emerald-400/35 bg-white/[0.04] px-2 sm:px-4 text-emerald-200 focus:outline-none"
+            >
+              {ownedShops.map((s) => (
+                <option key={s.id} value={s.id} className="bg-slate-950 text-white">
+                  {s.name} ({s.card_code || 'pending'})
+                </option>
+              ))}
+            </select>
+          )}
+          <Badge
+            variant="outline"
+            className="hidden sm:inline-flex border-emerald-400/35 bg-emerald-500/10 text-emerald-300"
+          >
+            Slot: {slotCode}
+          </Badge>
+          <button
+            type="button"
+            onClick={() => setActiveTab('analytics')}
+            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.10] bg-white/[0.04] text-emerald-300 hover:border-emerald-400/40 hover:bg-white/[0.08] transition"
+            aria-label="Notifications"
+          >
+            <Bell className="h-4 w-4" />
+            {openFeedbackCount > 0 && (
+              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-[#060E0C]" />
             )}
-            <Badge
-              variant="outline"
-              className="hidden sm:inline-flex border-emerald-400/35 bg-emerald-500/10 text-emerald-300"
-            >
-              Slot: {slotCode}
-            </Badge>
-            <button
-              type="button"
-              onClick={() => setActiveTab('analytics')}
-              className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.10] bg-white/[0.04] text-emerald-300 hover:border-emerald-400/40 hover:bg-white/[0.08] transition"
-              aria-label="Notifications"
-            >
-              <Bell className="h-4 w-4" />
-              {openFeedbackCount > 0 && (
-                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-[#09101C]" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              className="type-caption flex h-10 w-10 items-center justify-center rounded-full border border-emerald-400/50 bg-emerald-500/15 font-semibold text-emerald-200 hover:border-emerald-300 transition"
-              title="Account Settings"
-            >
-              {(form.name || 'P').slice(0, 1).toUpperCase()}
-            </button>
-          </div>
-        </header>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className="type-caption flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-emerald-400/50 bg-emerald-500/15 font-semibold text-emerald-200 hover:border-emerald-300 transition"
+            title="Account Settings"
+          >
+            {(form.name || 'P').slice(0, 1).toUpperCase()}
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <SkeletonHandoff loading={loading} skeleton={<div className="pt-[calc(64px+max(12px,env(safe-area-inset-top)))] pb-[calc(96px+env(safe-area-inset-bottom))]"><OwnerDashboardSkeleton /></div>}>
+    <div className="glass-canvas min-h-screen scroll-pt-24 text-slate-100 pt-[calc(64px+max(12px,env(safe-area-inset-top)))] pb-[calc(96px+env(safe-area-inset-bottom))]">
+      <StackRecedeShell active={showReviewModal}>
+      <div className="mx-auto max-w-5xl px-4 space-y-4">
 
         {!hasAssignedSlot && (
           <form

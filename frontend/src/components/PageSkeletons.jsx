@@ -40,22 +40,9 @@ export function OwnerDashboardSkeleton() {
     <div
       role="status"
       aria-label="Loading owner studio"
-      className="min-h-screen bg-[#070D17] pb-24"
+      className="min-h-screen bg-[#070D17]"
     >
-      <div className="mx-auto max-w-5xl px-4 pt-4 space-y-4">
-        <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-[#0D1624] px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <SkeletonBlock className="h-9 w-9 rounded-xl" />
-            <div className="space-y-1.5">
-              <SkeletonBlock className="h-3.5 w-20" />
-              <SkeletonBlock className="h-2.5 w-16" />
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <SkeletonBlock className="h-8 w-20 rounded-xl" />
-            <SkeletonBlock className="h-8 w-8 rounded-xl" />
-          </div>
-        </div>
+      <div className="mx-auto max-w-5xl px-4 space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[1, 2, 3, 4].map((n) => (
             <SkeletonBlock key={n} className="h-24 rounded-2xl" />
