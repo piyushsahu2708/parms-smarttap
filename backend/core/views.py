@@ -910,7 +910,9 @@ BROADCAST_BATCH_SIZE = 25
 
 
 def _get_broadcast_email_provider_status():
-    """Return (provider_name, error_detail) so broadcast never silently fakes delivery."""
+    """Return (provider_name, error_detail) so broadcast never silently fakes delivery.
+    Prefers HTTPS API (Resend) over SMTP because Render free tier blocks outbound SMTP ports.
+    """
     backend = (getattr(settings, 'EMAIL_BACKEND', '') or '').strip()
     host = (getattr(settings, 'EMAIL_HOST', '') or '').strip()
     user = (getattr(settings, 'EMAIL_HOST_USER', '') or '').strip()
@@ -919,14 +921,14 @@ def _get_broadcast_email_provider_status():
 
     if backend == 'django.core.mail.backends.locmem.EmailBackend':
         return 'locmem', ''
-    if backend == 'django.core.mail.backends.smtp.EmailBackend' and host and user and password:
-        return 'smtp', ''
     if resend_key:
         return 'resend', ''
+    if backend == 'django.core.mail.backends.smtp.EmailBackend' and host and user and password:
+        return 'smtp', ''
     return (
         'none',
-        'No real email provider is configured on the server. Set EMAIL_HOST, EMAIL_PORT, '
-        'EMAIL_HOST_USER, EMAIL_HOST_PASSWORD (or RESEND_API_KEY) on Render.',
+        'No real email provider is configured on the server. Set RESEND_API_KEY '
+        '(recommended on Render) or EMAIL_HOST, EMAIL_PORT, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD.',
     )
 
 
@@ -4307,7 +4309,18 @@ def admin_broadcast_category_view(request):
                 conn.open()
             except Exception as exc:
                 logger.exception('Broadcast SMTP batch open failed: %s', exc)
-                conn = None
+                # Fail fast for the batch so Render doesn't hang retrying blocked SMTP per recipient
+                for task in chunk:
+                    shop = task['shop']
+                    email_failed.append({
+                        'shop_id': shop.id if shop else None,
+                        'shop_name': shop.name if shop else 'Direct recipient',
+                        'email': task['email'],
+                        'status': 'failed',
+                        'reason': f'SMTP connection failed: {exc}',
+                        'error': f'SMTP connection failed: {exc}',
+                    })
+                continue
 
         try:
             for task in chunk:

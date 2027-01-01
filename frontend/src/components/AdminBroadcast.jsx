@@ -210,7 +210,10 @@ export default function AdminBroadcast({ apiBase, token }) {
       );
       await loadCustomers(category, debouncedSearch);
     } catch (err) {
-      const msg = err?.message || 'Network error while sending broadcast.';
+      const rawMsg = err?.message || 'Network error while sending broadcast.';
+      const msg = /failed to fetch/i.test(rawMsg)
+        ? 'Request blocked or timed out (CORS / Render SMTP port 587 timeout). Push the latest backend and set RESEND_API_KEY on Render (HTTPS port 443) so broadcasts send instantly.'
+        : rawMsg;
       setError(msg);
       toast.error(msg, { id: toastId });
     } finally {
@@ -364,11 +367,9 @@ export default function AdminBroadcast({ apiBase, token }) {
           <HoldToConfirmButton
             onConfirm={handleSend}
             disabled={loading || sending || selectedIds.length === 0 || !message.trim() || !subject.trim()}
-            holdingLabel="Hold to send..."
-            style={{
-              background: 'linear-gradient(135deg, #E5C76B 0%, #D4AF37 55%, #9C791B 100%)',
-            }}
-            className="ml-auto inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2 text-sm font-extrabold text-[#06100D] transition hover:brightness-105 disabled:opacity-55"
+            holdingLabel="Keep holding..."
+            fillClassName="bg-[#06100D]/20"
+            className="ml-auto inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#F5DE8C]/40 bg-gradient-to-r from-[#E5C76B] via-[#D4AF37] to-[#9C791B] px-5 py-2.5 text-sm font-extrabold text-[#06100D] shadow-[0_8px_22px_-8px_rgba(212,175,55,0.55)] transition hover:brightness-105 disabled:opacity-55"
           >
             {sending ? (
               <>

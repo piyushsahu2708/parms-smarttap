@@ -215,6 +215,7 @@ export function HoldToConfirmButton({
   holdingLabel = 'Keep holding...',
   className = '',
   fillClassName = 'bg-white/25',
+  style,
   title,
   'aria-label': ariaLabel,
 }) {
@@ -274,6 +275,7 @@ export function HoldToConfirmButton({
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
       whileTap={reduced ? undefined : { scale: 0.97 }}
+      style={style}
       className={`relative overflow-hidden select-none touch-none ${className}`}
     >
       <motion.span

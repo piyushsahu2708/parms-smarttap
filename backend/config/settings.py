@@ -322,7 +322,7 @@ EMAIL_USE_TLS = _env_bool('EMAIL_USE_TLS', True)
 EMAIL_USE_SSL = _env_bool('EMAIL_USE_SSL', False)
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '').strip()
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '').strip()
-EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', '15'))
+EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', '6'))
 DEFAULT_FROM_EMAIL = os.environ.get(
     'DEFAULT_FROM_EMAIL',
     EMAIL_HOST_USER or 'Parms SmartTap <noreply@parmsgroup.in>',
