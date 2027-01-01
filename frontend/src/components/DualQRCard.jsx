@@ -9,9 +9,19 @@ export default function DualQRCard({
   slotCode = 'pt-001',
   hubUrl = '',
   reviewUrl = '',
+  showCenterLogo,
+  onToggleCenterLogo,
 }) {
   const [copied, setCopied] = useState('');
   const [downloadingKey, setDownloadingKey] = useState('');
+  const [localShowLogo, setLocalShowLogo] = useState(true);
+
+  const isControlled = typeof showCenterLogo === 'boolean';
+  const effectiveShowLogo = isControlled ? showCenterLogo : localShowLogo;
+  const setLogoMode = (next) => {
+    if (isControlled) onToggleCenterLogo?.(next);
+    else setLocalShowLogo(next);
+  };
 
   const code = String(slotCode || '')
     .trim()
@@ -44,7 +54,9 @@ export default function DualQRCard({
     if (!item.url || downloadingKey) return;
     setDownloadingKey(item.key);
     try {
-      const ok = await downloadScannableQrPng(item.url, item.fileName, { showCenterLogo: false });
+      const ok = await downloadScannableQrPng(item.url, item.fileName, {
+        showCenterLogo: effectiveShowLogo,
+      });
       if (ok) toast.success(`Downloaded ${item.fileName}`);
       else toast.error('Could not generate PNG for this URL.');
     } catch {
@@ -77,12 +89,45 @@ export default function DualQRCard({
 
   return (
     <div className="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#D4AF37]/20 bg-[#0A1412]/90 p-3.5 sm:p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-sm font-bold text-[#F4F7F6] truncate">Dual-QR Print Kit</div>
           <div className="text-xs text-[#9FB0AA] truncate">
             {displayShopName} · Slot <span className="text-[#34D399] font-semibold">{safeCode}</span>
           </div>
+        </div>
+
+        {/* Logo: Compact | Off toggle */}
+        <div
+          role="group"
+          aria-label="QR center logo mode"
+          className="inline-flex shrink-0 items-center rounded-xl border border-[#D4AF37]/22 bg-[#06100D] p-0.5 text-[11px] font-semibold"
+        >
+          <span className="px-2 text-[#9FB0AA] hidden min-[370px]:inline">Logo:</span>
+          <button
+            type="button"
+            aria-pressed={effectiveShowLogo}
+            onClick={() => setLogoMode(true)}
+            className={`min-h-[30px] rounded-lg px-2.5 transition ${
+              effectiveShowLogo
+                ? 'bg-[#10B981]/18 text-[#34D399] border border-[#10B981]/35'
+                : 'text-[#9FB0AA] hover:text-[#F4F7F6] border border-transparent'
+            }`}
+          >
+            Compact
+          </button>
+          <button
+            type="button"
+            aria-pressed={!effectiveShowLogo}
+            onClick={() => setLogoMode(false)}
+            className={`min-h-[30px] rounded-lg px-2.5 transition ${
+              !effectiveShowLogo
+                ? 'bg-[#D4AF37]/18 text-[#E5C76B] border border-[#D4AF37]/35'
+                : 'text-[#9FB0AA] hover:text-[#F4F7F6] border border-transparent'
+            }`}
+          >
+            Off
+          </button>
         </div>
       </div>
 
@@ -104,12 +149,12 @@ export default function DualQRCard({
                 </span>
               </div>
 
-              {/* Bounded 220x220 / 240x240 pure white quiet-zone plate (ECC-H, no oversized logo) */}
+              {/* Bounded 220x220 / 240x240 pure white plate, >=16px quiet zone, compact logo <=14% */}
               <ScannableQrCanvas
                 value={item.url}
                 label={`${item.badge} for ${displayShopName}`}
                 renderSize={512}
-                showCenterLogo={false}
+                showCenterLogo={effectiveShowLogo}
               />
 
               <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#06100D] px-3 py-2 text-xs text-[#9FB0AA]">

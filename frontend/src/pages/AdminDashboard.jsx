@@ -43,6 +43,7 @@ import { hapticDetent } from '@/lib/haptics';
 import { toast } from 'sonner';
 import AdminBroadcast from '../components/AdminBroadcast';
 import DualQRCard from '../components/DualQRCard';
+import { renderQrToDataUrl } from '@/lib/qrUtils';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -1033,7 +1034,7 @@ export default function AdminDashboard() {
     });
   }, [sortedSlots, batchForm.prefix, pdfRange.start, pdfRange.end, onlyUnclaimedPrint]);
 
-  const openPdfWindowForRange = ({ prefix, pad, startNum, endNum, labelPrefix }) => {
+  const openPdfWindowForRange = async ({ prefix, pad, startNum, endNum, labelPrefix }) => {
     clearBanners();
     const cleanPrefix = normalizePrefix(prefix || batchForm.prefix);
     const cleanPad = Number(pad || batchForm.pad) || 3;
@@ -1050,21 +1051,25 @@ export default function AdminDashboard() {
       return setErrorMsg(`Range ${cleanPrefix}${minN}-${maxN} mein koi slot nahi mila.`);
     }
 
-    const title = `${labelPrefix} (${cleanPrefix}${String(minN).padStart(cleanPad, '0')} to ${cleanPrefix}${String(maxN).padStart(cleanPad, '0')})`;
-    const cardsHtml = targetSlots
-      .map((slot) => {
-        const hubUrl = String(slot.hub_url || `${origin}/s/${slot.code}`).trim().replace(/([^:]\/)\/+/g, '$1');
-        const reviewQrUrl = String(slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`).trim().replace(/([^:]\/)\/+/g, '$1');
-        const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&ecc=H&qzone=2&color=050C0A&bgcolor=FFFFFF&data=${encodeURIComponent(hubUrl)}`;
-        const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&ecc=H&qzone=2&color=050C0A&bgcolor=FFFFFF&data=${encodeURIComponent(reviewQrUrl)}`;
-        const tokenLabel = slot.access_token ? `Token: ${slot.access_token}` : 'Token: Pending Migration';
-        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="tok">${escapeHtml(tokenLabel)}</div><div class="qrs"><div class="qr"><img src="${escapeHtml(hubQrImg)}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${escapeHtml(reviewQrImg)}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
-      })
-      .join('');
-
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return setErrorMsg('Popup block hua hai.');
     win.opener = null;
+
+    const title = `${labelPrefix} (${cleanPrefix}${String(minN).padStart(cleanPad, '0')} to ${cleanPrefix}${String(maxN).padStart(cleanPad, '0')})`;
+    const cardHtmlList = await Promise.all(
+      targetSlots.map(async (slot) => {
+        const hubUrl = String(slot.hub_url || `${origin}/s/${slot.code}`).trim().replace(/([^:]\/)\/+/g, '$1');
+        const reviewQrUrl = String(slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`).trim().replace(/([^:]\/)\/+/g, '$1');
+        const [hubQrImg, reviewQrImg] = await Promise.all([
+          renderQrToDataUrl(hubUrl, { exportSize: 480, outerPad: 20, margin: 4, showCenterLogo: true }),
+          renderQrToDataUrl(reviewQrUrl, { exportSize: 480, outerPad: 20, margin: 4, showCenterLogo: true }),
+        ]);
+        const tokenLabel = slot.access_token ? `Token: ${slot.access_token}` : 'Token: Pending Migration';
+        return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="tok">${escapeHtml(tokenLabel)}</div><div class="qrs"><div class="qr"><img src="${escapeHtml(hubQrImg)}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${escapeHtml(reviewQrImg)}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
+      })
+    );
+    const cardsHtml = cardHtmlList.join('');
+
     win.document.write(
       `<!doctype html><html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:18px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid #cbd5e1;border-radius:10px;padding:10px;break-inside:avoid}.head{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}.tok{font-family:monospace;font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px dashed #5eead4;border-radius:6px;padding:4px 6px;margin-bottom:8px;text-align:center}.qrs{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.qr{border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;font-weight:700}.qr img{width:112px;height:112px;object-fit:contain;display:block;margin:0 auto 4px}</style></head><body><h1>${escapeHtml(title)} (${targetSlots.length} slots)</h1><div class="grid">${cardsHtml}</div><script>window.onload=function(){setTimeout(function(){window.print()},450)}</script></body></html>`
     );

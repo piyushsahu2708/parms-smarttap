@@ -122,6 +122,7 @@ export default function OwnerDashboard() {
   const [activeTab, setActiveTab] = useState('home');
   const [linksSubTab, setLinksSubTab] = useState('links');
   const [analyticsSubTab, setAnalyticsSubTab] = useState('stats');
+  const [qrShowCenterLogo, setQrShowCenterLogo] = useState(true);
   const [ownedShops, setOwnedShops] = useState([]);
   const [activeShopId, setActiveShopId] = useState(() => localStorage.getItem(ACTIVE_SHOP_STORAGE_KEY) || '');
   const [allShopsSummary, setAllShopsSummary] = useState(false);
@@ -1166,6 +1167,8 @@ export default function OwnerDashboard() {
                     slotCode={rawSlotCode}
                     hubUrl={publicHubUrl}
                     reviewUrl={reviewUrl}
+                    showCenterLogo={qrShowCenterLogo}
+                    onToggleCenterLogo={setQrShowCenterLogo}
                   />
                 </GlassCard>
 
@@ -1188,7 +1191,7 @@ export default function OwnerDashboard() {
                     value={publicHubUrl}
                     label={`Hub QR for ${rawSlotCode}`}
                     renderSize={512}
-                    showCenterLogo={false}
+                    showCenterLogo={qrShowCenterLogo}
                   />
 
                   <div className="rounded-xl border border-[#9FB0AA]/20 bg-[#0A1412] px-3 py-2 text-xs text-[#C8D5D0] break-all select-all">
@@ -1216,7 +1219,7 @@ export default function OwnerDashboard() {
                           const ok = await downloadScannableQrPng(
                             publicHubUrl,
                             `parms-${rawSlotCode}-hub-qr.png`,
-                            { showCenterLogo: false }
+                            { showCenterLogo: qrShowCenterLogo }
                           );
                           if (ok) toast.success(`Downloaded parms-${rawSlotCode}-hub-qr.png`);
                         } catch {

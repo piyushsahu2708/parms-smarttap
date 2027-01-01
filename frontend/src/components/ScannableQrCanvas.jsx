@@ -4,14 +4,14 @@ import { renderQrToCanvas } from '@/lib/qrUtils';
 /**
  * Bounded high-contrast scannable QR code plate.
  * - Fixed dimensions: 220x220 mobile, 240x240 sm+ (never stretches past card borders)
- * - Pure #FFFFFF plate with 12px (p-3) quiet zone and #050C0A modules
- * - ECC-H error correction; center logo disabled by default for instant scanning
+ * - Pure #FFFFFF plate with 16px (p-4) quiet zone and #050C0A modules
+ * - ECC-H error correction; compact centered emblem (<= 14% width) enabled by default
  */
 export default function ScannableQrCanvas({
   value,
   label = 'QR Code',
   renderSize = 512,
-  showCenterLogo = false,
+  showCenterLogo = true,
   className = '',
 }) {
   const canvasRef = useRef(null);
@@ -40,7 +40,7 @@ export default function ScannableQrCanvas({
 
   return (
     <div
-      className={`relative mx-auto flex h-[220px] w-[220px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-white p-3 shadow-inner sm:h-[240px] sm:w-[240px] max-w-full ${className}`}
+      className={`relative mx-auto flex h-[220px] w-[220px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-white p-4 shadow-inner sm:h-[240px] sm:w-[240px] max-w-full ${className}`}
     >
       <canvas
         ref={canvasRef}
@@ -48,7 +48,7 @@ export default function ScannableQrCanvas({
         height={renderSize}
         role="img"
         aria-label={label}
-        className="block h-full w-full max-h-full max-w-full rounded-lg bg-white object-contain"
+        className="pointer-events-none block h-full w-full max-h-full max-w-full rounded-md bg-white object-contain"
         style={{ imageRendering: 'pixelated' }}
       />
       {error && (

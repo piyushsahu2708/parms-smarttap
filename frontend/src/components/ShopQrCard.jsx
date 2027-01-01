@@ -6,6 +6,7 @@ import { downloadScannableQrPng, normalizeQrUrl } from '@/lib/qrUtils';
 export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [qrError, setQrError] = useState('');
+  const [showCenterLogo, setShowCenterLogo] = useState(true);
 
   const safeHubUrl = normalizeQrUrl(hubUrl);
   const isLocalOrigin = !safeHubUrl || /localhost|127\.0\.0\.1/i.test(safeHubUrl);
@@ -16,7 +17,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
     try {
       const safeCode = (cardCode || 'hub').toLowerCase().replace(/[^a-z0-9-_]/g, '-');
       const ok = await downloadScannableQrPng(safeHubUrl, `parms-${safeCode}-qr.png`, {
-        showCenterLogo: false,
+        showCenterLogo,
       });
       if (!ok) setQrError('QR generate nahi ho paya.');
     } catch {
@@ -48,9 +49,37 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
             <span className="font-mono text-slate-200">{cardCode}</span>
           </p>
         </div>
-        <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-4 py-1 text-xs text-slate-300">
-          NTAG213 Ready
-        </span>
+        <div
+          role="group"
+          aria-label="QR center logo mode"
+          className="inline-flex shrink-0 items-center rounded-xl border border-[#D4AF37]/22 bg-[#06100D] p-0.5 text-[11px] font-semibold"
+        >
+          <span className="px-2 text-[#9FB0AA]">Logo:</span>
+          <button
+            type="button"
+            aria-pressed={showCenterLogo}
+            onClick={() => setShowCenterLogo(true)}
+            className={`min-h-[30px] rounded-lg px-2.5 transition ${
+              showCenterLogo
+                ? 'bg-[#10B981]/18 text-[#34D399] border border-[#10B981]/35'
+                : 'text-[#9FB0AA] hover:text-[#F4F7F6] border border-transparent'
+            }`}
+          >
+            Compact
+          </button>
+          <button
+            type="button"
+            aria-pressed={!showCenterLogo}
+            onClick={() => setShowCenterLogo(false)}
+            className={`min-h-[30px] rounded-lg px-2.5 transition ${
+              !showCenterLogo
+                ? 'bg-[#D4AF37]/18 text-[#E5C76B] border border-[#D4AF37]/35'
+                : 'text-[#9FB0AA] hover:text-[#F4F7F6] border border-transparent'
+            }`}
+          >
+            Off
+          </button>
+        </div>
       </div>
 
       {isLocalOrigin && (
@@ -70,7 +99,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
             value={safeHubUrl}
             label={`QR Code for ${shopName || cardCode || 'SmartTap Hub'}`}
             renderSize={512}
-            showCenterLogo={false}
+            showCenterLogo={showCenterLogo}
           />
           {qrError && <p className="mt-2 text-xs text-rose-400">{qrError}</p>}
         </div>

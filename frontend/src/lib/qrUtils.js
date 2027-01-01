@@ -31,18 +31,20 @@ export function normalizeQrUrl(raw, fallback = '') {
 }
 
 /**
- * Draw a compact rounded-hexagon Parms SmartTap emblem centered on a QR canvas.
- * Only rendered when explicitly requested (default: false).
- * Entire emblem + white cutout is strictly <= 12% of QR width so ECC "H"
- * (30% error recovery) decodes instantaneously on all phone cameras.
+ * Draw a compact rounded-hexagon Parms SmartTap emblem inside a pure white
+ * rounded-square backing plate centered on a QR canvas.
+ * Total backing plate width is capped strictly at 14% of QR width (<= 15% cap)
+ * so ECC-H (30% error recovery) decodes instantaneously on all phone cameras.
  */
-function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = false) {
+function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = true) {
   if (!showCenterLogo) return;
 
-  const badgeSize = Math.round(canvasSize * 0.09);
+  const outerPlateSize = Math.round(canvasSize * 0.14);
+  const platePad = Math.max(3, Math.round(outerPlateSize * 0.11));
+  const badgeSize = outerPlateSize - platePad * 2;
   const cx = canvasSize / 2;
   const cy = canvasSize / 2;
-  const pad = Math.round(badgeSize * 0.16);
+  const halfPlate = outerPlateSize / 2;
 
   const traceHex = (radius) => {
     ctx.beginPath();
@@ -57,14 +59,14 @@ function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = false) {
   };
 
   ctx.save();
-  // Pure white quiet-zone cutout behind emblem
-  const outerPad = badgeSize / 2 + pad;
+  // Pure #FFFFFF rounded-square backing plate (prevents module collision)
   ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
+  const cornerRadius = Math.round(outerPlateSize * 0.24);
   if (ctx.roundRect) {
-    ctx.roundRect(cx - outerPad, cy - outerPad, outerPad * 2, outerPad * 2, Math.round(badgeSize * 0.28));
+    ctx.roundRect(cx - halfPlate, cy - halfPlate, outerPlateSize, outerPlateSize, cornerRadius);
   } else {
-    ctx.rect(cx - outerPad, cy - outerPad, outerPad * 2, outerPad * 2);
+    ctx.rect(cx - halfPlate, cy - halfPlate, outerPlateSize, outerPlateSize);
   }
   ctx.fill();
 
@@ -82,11 +84,11 @@ function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = false) {
   goldGrad.addColorStop(0, '#F5DE8C');
   goldGrad.addColorStop(0.5, '#D4AF37');
   goldGrad.addColorStop(1, '#A9821E');
-  ctx.lineWidth = Math.max(2, badgeSize * 0.085);
+  ctx.lineWidth = Math.max(1.8, badgeSize * 0.085);
   ctx.strokeStyle = goldGrad;
   ctx.stroke();
 
-  // Crisp gold geometric "P" glyph centered inside the hexagon
+  // Crisp gold geometric "P" mark centered inside hexagon
   ctx.fillStyle = '#E5C76B';
   ctx.font = `700 ${Math.round(badgeSize * 0.56)}px Georgia, serif`;
   ctx.textAlign = 'center';
@@ -101,7 +103,7 @@ function drawCenterHexEmblem(ctx, canvasSize, showCenterLogo = false) {
 export async function renderQrToCanvas(
   canvas,
   url,
-  { size = 512, margin = 4, showCenterLogo = false } = {}
+  { size = 512, margin = 4, showCenterLogo = true } = {}
 ) {
   if (!canvas) return false;
   const normalized = normalizeQrUrl(url);
@@ -125,25 +127,21 @@ export async function renderQrToCanvas(
 }
 
 /**
- * Export a guaranteed-scannable 1024x1024 pure-white-padded PNG directly from canvas
- * (no cross-origin <a download> issues, works offline, crisp for thermal/inkjet print).
+ * Render a high-res pure-white-padded PNG data URL (single source of truth
+ * for both Download PNG and printable Admin QR sheets).
  */
-export async function downloadScannableQrPng(
+export async function renderQrToPngCanvas(
   url,
-  fileName = 'parms-smarttap-qr.png',
-  { showCenterLogo = false } = {}
+  { exportSize = 1024, outerPad = 48, margin = 4, showCenterLogo = true } = {}
 ) {
   const normalized = normalizeQrUrl(url);
-  if (!normalized) return false;
+  if (!normalized) return null;
 
-  const exportSize = 1024;
-  const outerPad = 48;
   const innerSize = exportSize - outerPad * 2;
-
   const qrCanvas = document.createElement('canvas');
   await renderQrToCanvas(qrCanvas, normalized, {
     size: innerSize,
-    margin: 4,
+    margin,
     showCenterLogo,
   });
 
@@ -151,12 +149,47 @@ export async function downloadScannableQrPng(
   outCanvas.width = exportSize;
   outCanvas.height = exportSize;
   const outCtx = outCanvas.getContext('2d');
-  if (!outCtx) return false;
+  if (!outCtx) return null;
 
-  // Solid pure white plate for reliable camera scanning & printing
+  // Solid pure white plate (never dark or transparent)
   outCtx.fillStyle = '#FFFFFF';
   outCtx.fillRect(0, 0, exportSize, exportSize);
   outCtx.drawImage(qrCanvas, outerPad, outerPad, innerSize, innerSize);
+  return outCanvas;
+}
+
+/**
+ * Generate a printable PNG data URL matching the on-screen ECC-H QR card.
+ */
+export async function renderQrToDataUrl(
+  url,
+  { exportSize = 640, outerPad = 24, margin = 4, showCenterLogo = true } = {}
+) {
+  const outCanvas = await renderQrToPngCanvas(url, {
+    exportSize,
+    outerPad,
+    margin,
+    showCenterLogo,
+  });
+  return outCanvas ? outCanvas.toDataURL('image/png') : '';
+}
+
+/**
+ * Export a guaranteed-scannable 1024x1024 pure-white-padded PNG directly from canvas
+ * matching the on-screen QR matrix and compact center logo state.
+ */
+export async function downloadScannableQrPng(
+  url,
+  fileName = 'parms-smarttap-qr.png',
+  { showCenterLogo = true } = {}
+) {
+  const outCanvas = await renderQrToPngCanvas(url, {
+    exportSize: 1024,
+    outerPad: 48,
+    margin: 4,
+    showCenterLogo,
+  });
+  if (!outCanvas) return false;
 
   const safeName = String(fileName || 'parms-smarttap-qr.png')
     .toLowerCase()
