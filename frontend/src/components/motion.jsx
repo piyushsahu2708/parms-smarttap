@@ -244,7 +244,7 @@ export function HoldToConfirmButton({
       setHolding(false);
       setDoneFlash(true);
       hapticDetent('holdComplete');
-      onConfirm?.();
+      Promise.resolve(onConfirm?.()).catch(() => {});
       window.setTimeout(() => setDoneFlash(false), 700);
     }, holdMs);
   };

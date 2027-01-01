@@ -196,7 +196,11 @@ export default function AdminBroadcast({ apiBase, token }) {
         setResult(data);
       }
       if (!res.ok) {
-        const msg = data?.detail || `Broadcast failed (HTTP ${res.status})`;
+        const extra =
+          Array.isArray(data?.errors) && data.errors.length > 0 && !data?.detail
+            ? ` — ${data.errors[0]}`
+            : '';
+        const msg = `${data?.detail || `Broadcast failed (HTTP ${res.status})`}${extra}`;
         setError(msg);
         toast.error(msg, { id: toastId });
         return;
