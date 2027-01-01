@@ -676,8 +676,9 @@ export default function OwnerDashboard() {
   const maxBar = Math.max(...weeklyBars.map((b) => b.taps), 1);
 
   return (
+    <>
     <SkeletonHandoff loading={loading} skeleton={<OwnerDashboardSkeleton />}>
-    <div className="glass-canvas min-h-screen text-slate-100 pb-24">
+    <div className="glass-canvas min-h-screen text-slate-100 pb-[calc(96px+env(safe-area-inset-bottom))]">
       <StackRecedeShell active={showReviewModal}>
       <div className="mx-auto max-w-5xl px-4 pt-4 space-y-4">
         <header className="glass-elevated flex items-center justify-between rounded-2xl px-4 py-4">
@@ -1697,40 +1698,50 @@ export default function OwnerDashboard() {
         </motion.div>
       )}
       </AnimatePresence>
-
-      <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800 bg-[#0A111D]/95 backdrop-blur">
-        <div className="mx-auto grid max-w-md grid-cols-5 px-1 py-2">
-          {[
-            { id: 'home', label: 'Home', Icon: Home },
-            { id: 'qr', label: 'QR Kits', Icon: QrCode },
-            { id: 'links', label: 'Links', Icon: Link2 },
-            { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
-            { id: 'settings', label: 'Settings', Icon: Settings },
-          ].map(({ id, label, Icon }) => {
-            const active = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveTab(id)}
-                className={`relative flex flex-col items-center justify-center rounded-xl py-2 text-xs font-semibold transition ${
-                  active ? 'text-emerald-300' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                {active && (
-                  <TabPill
-                    layoutId="owner-nav-pill"
-                    className="border border-emerald-400/25 bg-emerald-500/15"
-                  />
-                )}
-                <Icon className="relative z-10 h-4 w-4 mb-0.5" />
-                <span className="relative z-10">{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </div>
     </SkeletonHandoff>
+
+    {/* Persistent Fixed Bottom Navigation — rendered outside SkeletonHandoff & StackRecedeShell
+        so no ancestor applies transform/filter/overflow-hidden that breaks position: fixed */}
+    <nav
+      aria-label="Owner dashboard navigation"
+      className="fixed bottom-0 left-0 right-0 z-50 border-t border-[#D4A72C]/20 bg-[#071410]/92 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]"
+    >
+      <div className="mx-auto grid max-w-md grid-cols-5 gap-1 px-2 py-2">
+        {[
+          { id: 'home', label: 'Home', Icon: Home },
+          { id: 'qr', label: 'QR Kits', Icon: QrCode },
+          { id: 'links', label: 'Links', Icon: Link2 },
+          { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
+          { id: 'settings', label: 'Settings', Icon: Settings },
+        ].map(({ id, label, Icon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setActiveTab(id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              aria-current={active ? 'page' : undefined}
+              className={`relative flex flex-col items-center justify-center rounded-xl py-2 text-xs font-semibold transition ${
+                active ? 'text-emerald-300' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {active && (
+                <TabPill
+                  layoutId="owner-nav-pill"
+                  className="border border-emerald-400/25 bg-emerald-500/15"
+                />
+              )}
+              <Icon className="relative z-10 h-4 w-4 mb-0.5" />
+              <span className="relative z-10 truncate max-w-full">{label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+    </>
   );
 }
