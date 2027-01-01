@@ -1,51 +1,33 @@
-import { useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
+import { useState } from 'react';
 import { AlertTriangle, Check, Copy, Download, Nfc } from 'lucide-react';
+import ScannableQrCanvas from './ScannableQrCanvas';
+import { downloadScannableQrPng, normalizeQrUrl } from '@/lib/qrUtils';
 
 export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
-  const canvasRef = useRef(null);
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [qrError, setQrError] = useState('');
 
-  const isLocalOrigin = !hubUrl || /localhost|127\.0\.0\.1/i.test(hubUrl);
+  const safeHubUrl = normalizeQrUrl(hubUrl);
+  const isLocalOrigin = !safeHubUrl || /localhost|127\.0\.0\.1/i.test(safeHubUrl);
 
-  useEffect(() => {
-    let active = true;
-    const renderQr = async () => {
-      if (!canvasRef.current || !hubUrl) return;
-      setQrError('');
-      try {
-        await QRCode.toCanvas(canvasRef.current, hubUrl, {
-          width: 220,
-          margin: 2,
-          color: {
-            dark: '#0f172a',
-            light: '#ffffff',
-          },
-        });
-      } catch {
-        if (active) setQrError('QR generate nahi ho paya.');
-      }
-    };
-    renderQr();
-    return () => {
-      active = false;
-    };
-  }, [hubUrl]);
-
-  const handleDownloadPng = () => {
-    if (!canvasRef.current) return;
-    const link = document.createElement('a');
-    const safeCode = (cardCode || 'hub').toLowerCase().replace(/[^a-z0-9-_]/g, '-');
-    link.download = `parms-${safeCode}-qr.png`;
-    link.href = canvasRef.current.toDataURL('image/png');
-    link.click();
+  const handleDownloadPng = async () => {
+    if (!safeHubUrl) return;
+    setQrError('');
+    try {
+      const safeCode = (cardCode || 'hub').toLowerCase().replace(/[^a-z0-9-_]/g, '-');
+      const ok = await downloadScannableQrPng(safeHubUrl, `parms-${safeCode}-qr.png`, {
+        showCenterLogo: true,
+      });
+      if (!ok) setQrError('QR generate nahi ho paya.');
+    } catch {
+      setQrError('QR generate nahi ho paya.');
+    }
   };
 
   const handleCopyUrl = async () => {
-    if (!hubUrl) return;
+    if (!safeHubUrl) return;
     try {
-      await navigator.clipboard.writeText(hubUrl);
+      await navigator.clipboard.writeText(safeHubUrl);
       setCopiedPayload(true);
       window.setTimeout(() => setCopiedPayload(false), 2000);
     } catch {
@@ -83,16 +65,22 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-[236px_1fr] gap-6 items-center">
-        <div className="flex flex-col items-center justify-center rounded-2xl bg-white p-4">
-          <canvas ref={canvasRef} />
-          {qrError && <p className="mt-2 text-xs text-rose-600">{qrError}</p>}
+        <div className="flex flex-col items-center justify-center">
+          <ScannableQrCanvas
+            value={safeHubUrl}
+            label={`QR Code for ${shopName || cardCode || 'SmartTap Hub'}`}
+            size={212}
+            renderSize={512}
+            showCenterLogo
+          />
+          {qrError && <p className="mt-2 text-xs text-rose-400">{qrError}</p>}
         </div>
 
         <div className="space-y-4">
           <div>
             <div className="text-xs font-medium text-slate-400">NFC / QR Hub URL</div>
-            <div className="mt-2 rounded-xl border border-white/[0.08] bg-black/40 px-4 py-2 text-xs font-mono text-emerald-300 break-all">
-              {hubUrl}
+            <div className="mt-2 rounded-xl border border-white/[0.08] bg-black/40 px-4 py-2 text-xs font-mono text-emerald-300 break-all select-all">
+              {safeHubUrl}
             </div>
           </div>
 

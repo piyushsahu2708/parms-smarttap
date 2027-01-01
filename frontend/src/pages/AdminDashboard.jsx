@@ -1053,10 +1053,10 @@ export default function AdminDashboard() {
     const title = `${labelPrefix} (${cleanPrefix}${String(minN).padStart(cleanPad, '0')} to ${cleanPrefix}${String(maxN).padStart(cleanPad, '0')})`;
     const cardsHtml = targetSlots
       .map((slot) => {
-        const hubUrl = slot.hub_url || `${origin}/s/${slot.code}`;
-        const reviewQrUrl = slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`;
-        const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(hubUrl)}`;
-        const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(reviewQrUrl)}`;
+        const hubUrl = String(slot.hub_url || `${origin}/s/${slot.code}`).trim().replace(/([^:]\/)\/+/g, '$1');
+        const reviewQrUrl = String(slot.review_qr_url || `${apiBase}/hub/${slot.code}/review/`).trim().replace(/([^:]\/)\/+/g, '$1');
+        const hubQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&ecc=H&qzone=2&color=050C0A&bgcolor=FFFFFF&data=${encodeURIComponent(hubUrl)}`;
+        const reviewQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&ecc=H&qzone=2&color=050C0A&bgcolor=FFFFFF&data=${encodeURIComponent(reviewQrUrl)}`;
         const tokenLabel = slot.access_token ? `Token: ${slot.access_token}` : 'Token: Pending Migration';
         return `<div class="card"><div class="head"><strong>${escapeHtml(String(slot.code).toUpperCase())}</strong><span>${escapeHtml(slot.is_claimed ? slot.shop_name : 'Unclaimed Stand')}</span></div><div class="tok">${escapeHtml(tokenLabel)}</div><div class="qrs"><div class="qr"><img src="${escapeHtml(hubQrImg)}" alt="Social QR" /><div>Social / Hub QR</div></div><div class="qr"><img src="${escapeHtml(reviewQrImg)}" alt="Google Review QR" /><div>Google Review QR</div></div></div></div>`;
       })

@@ -42,8 +42,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import api from '../api';
-import SmartTapHexEmblem from '../components/SmartTapHexEmblem';
 import DualQRCard from '../components/DualQRCard';
+import ScannableQrCanvas from '../components/ScannableQrCanvas';
+import { downloadScannableQrPng, normalizeQrUrl } from '@/lib/qrUtils';
 import { AppHeader, BottomNav, GlassCard, SegmentedTabs } from '@/components/ui/smarttap-primitives';
 import { EmptyState, ListSkeleton, OwnerDashboardSkeleton } from '../components/PageSkeletons';
 import {
@@ -53,7 +54,6 @@ import {
   ProgressButton,
   SkeletonHandoff,
   StackRecedeShell,
-  VelocityTiltCard,
 } from '../components/motion';
 import { hapticDetent } from '../lib/haptics';
 import BrandingEditor from '@/components/owner/BrandingEditor';
@@ -450,20 +450,17 @@ export default function OwnerDashboard() {
   const hasAssignedSlot = Boolean(rawSlotCode);
   const slotCode = rawSlotCode || 'unassigned';
 
+  const configuredHubOrigin = (import.meta.env.VITE_PUBLIC_HUB_ORIGIN || '').replace(/\/+$/, '');
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app';
+    configuredHubOrigin ||
+    (typeof window !== 'undefined' ? window.location.origin : 'https://parms-smarttap.vercel.app');
   const apiBase = (api?.defaults?.baseURL || 'http://127.0.0.1:8000/api').replace(/\/+$/, '');
   const publicHubUrl = hasAssignedSlot
-    ? shop?.public_hub_url || `${origin}/s/${rawSlotCode}`
+    ? normalizeQrUrl(shop?.public_hub_url, `${origin}/s/${rawSlotCode}`)
     : '';
-  const reviewHelperUrl = hasAssignedSlot ? `${origin}/r/${rawSlotCode}` : '';
+  const reviewHelperUrl = hasAssignedSlot ? normalizeQrUrl(`${origin}/r/${rawSlotCode}`) : '';
   const reviewUrl = hasAssignedSlot
-    ? shop?.review_redirect_url || `${apiBase}/hub/${rawSlotCode}/review/`
-    : '';
-  const hubQrImageUrl = hasAssignedSlot
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=12&data=${encodeURIComponent(
-        publicHubUrl
-      )}`
+    ? normalizeQrUrl(shop?.review_redirect_url, `${apiBase}/hub/${rawSlotCode}/review/`)
     : '';
 
   const shopHubViews = Number(shop?.hub_views_count ?? shop?.hub_views ?? 0);
@@ -1164,14 +1161,12 @@ export default function OwnerDashboard() {
                     </button>
                   </div>
 
-                  <VelocityTiltCard maxTilt={4}>
-                    <DualQRCard
-                      shopName={form.name || 'Parms Merchant'}
-                      slotCode={rawSlotCode}
-                      hubUrl={publicHubUrl}
-                      reviewUrl={reviewUrl}
-                    />
-                  </VelocityTiltCard>
+                  <DualQRCard
+                    shopName={form.name || 'Parms Merchant'}
+                    slotCode={rawSlotCode}
+                    hubUrl={publicHubUrl}
+                    reviewUrl={reviewUrl}
+                  />
                 </GlassCard>
 
                 <GlassCard className="p-4 space-y-4">
@@ -1189,35 +1184,23 @@ export default function OwnerDashboard() {
                     </span>
                   </div>
 
-                  <div className="relative mx-auto flex flex-col items-center rounded-2xl border border-[#D4AF37]/30 bg-[#F4F7F6] p-4 w-fit">
-                    <div className="aspect-square w-48 max-w-full flex items-center justify-center">
-                      <img
-                        src={hubQrImageUrl}
-                        alt={`Hub QR for ${rawSlotCode}`}
-                        width={192}
-                        height={192}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-48 w-48 max-w-full object-contain"
-                      />
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg border border-[#D4AF37]/60 bg-[#0A2820] shadow-md"
-                    >
-                      <SmartTapHexEmblem size={24} showWaves={false} />
-                    </span>
-                  </div>
+                  <ScannableQrCanvas
+                    value={publicHubUrl}
+                    label={`Hub QR for ${rawSlotCode}`}
+                    size={200}
+                    renderSize={512}
+                    showCenterLogo
+                  />
 
-                  <div className="rounded-xl border border-[#9FB0AA]/20 bg-[#0A1412] px-3 py-2 text-xs text-[#C8D5D0] break-all">
+                  <div className="rounded-xl border border-[#9FB0AA]/20 bg-[#0A1412] px-3 py-2 text-xs text-[#C8D5D0] break-all select-all">
                     {publicHubUrl}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="relative z-10 grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => handleCopy(publicHubUrl, 'nfc_hub')}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#D4AF37]/24 bg-[#0A1412] py-2 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/55"
+                      className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#D4AF37]/24 bg-[#0A1412] py-2 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#D4AF37]/55"
                     >
                       {copiedKey === 'nfc_hub' ? (
                         <Check className="h-3.5 w-3.5 text-[#34D399]" />
@@ -1227,13 +1210,24 @@ export default function OwnerDashboard() {
                       {copiedKey === 'nfc_hub' ? 'Copied URL' : 'Copy Hub URL'}
                     </button>
 
-                    <a
-                      href={hubQrImageUrl}
-                      download={`parms-${rawSlotCode}-hub-qr.png`}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#D4AF37]/24 bg-[#0A1412] py-2 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#10B981]/55"
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const ok = await downloadScannableQrPng(
+                            publicHubUrl,
+                            `parms-${rawSlotCode}-hub-qr.png`,
+                            { showCenterLogo: true }
+                          );
+                          if (ok) toast.success(`Downloaded parms-${rawSlotCode}-hub-qr.png`);
+                        } catch {
+                          toast.error('Failed to export QR PNG.');
+                        }
+                      }}
+                      className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#D4AF37]/24 bg-[#0A1412] py-2 text-xs font-semibold text-[#F4F7F6] transition hover:border-[#10B981]/55"
                     >
                       <Download className="h-3.5 w-3.5 text-[#34D399]" /> Download QR
-                    </a>
+                    </button>
                   </div>
 
                   <button
