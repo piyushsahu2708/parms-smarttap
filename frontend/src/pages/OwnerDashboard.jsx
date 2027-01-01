@@ -83,6 +83,14 @@ function withShopQuery(path, shopId) {
   return `${path}${sep}shop_id=${encodeURIComponent(shopId)}`;
 }
 
+function formatDisplayTitle(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  return s
+    .toLowerCase()
+    .replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+}
+
 function normalizeUrlInput(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
@@ -774,7 +782,7 @@ export default function OwnerDashboard() {
         background:
           'radial-gradient(40rem 26rem at 15% 0%, rgba(52,211,153,0.07), transparent 60%), radial-gradient(36rem 24rem at 92% 4%, rgba(212,175,55,0.07), transparent 60%), linear-gradient(180deg, #080D11 0%, #0A1115 55%, #0C1418 100%)',
       }}
-      className="min-h-screen scroll-pt-24 text-[#F4F7F6] pb-[calc(96px+env(safe-area-inset-bottom))]"
+      className="min-h-screen scroll-pt-24 text-[#F4F7F6] pb-[calc(112px+env(safe-area-inset-bottom))]"
     >
       <StackRecedeShell active={showReviewModal}>
       <div className="mx-auto max-w-5xl px-4 space-y-4">
@@ -855,7 +863,7 @@ export default function OwnerDashboard() {
                 backgroundColor: 'rgba(16, 23, 28, 0.82)',
                 borderColor: 'rgba(212, 175, 55, 0.22)',
               }}
-              className="relative overflow-hidden rounded-[26px] border p-4 sm:p-5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(229,199,107,0.22),0_20px_50px_-24px_rgba(0,0,0,0.85)] space-y-4"
+              className="relative overflow-hidden rounded-[26px] border p-4 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(229,199,107,0.22),0_20px_50px_-24px_rgba(0,0,0,0.85)] space-y-3"
             >
               {/* Restrained ambient corner glow */}
               <div
@@ -870,33 +878,35 @@ export default function OwnerDashboard() {
               <div className="relative z-10 flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1 space-y-2">
                   <h1 className="text-[19px] font-bold leading-snug tracking-tight text-[#F4F7F6] line-clamp-2 break-words">
-                    Namaste, {form.name || 'Shop Owner'}
+                    Namaste, {formatDisplayTitle(form.name) || 'Shop Owner'}
                   </h1>
 
-                  <div className="space-y-1 text-xs text-[#9FB0AA]">
+                  <div className="space-y-1.5 text-xs text-[#9FB0AA]">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
                       <span className="truncate">
                         Slot:{' '}
                         <span className="font-semibold text-emerald-300">{slotCode}</span> ·{' '}
-                        <span className="text-[#DCE6E2]">{form.city || 'Pune'}</span>
+                        <span className="text-[#DCE6E2]">{formatDisplayTitle(form.city) || 'Pune'}</span>
                       </span>
                     </div>
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      <span className="truncate">
-                        Signed in as{' '}
-                        <span className="font-medium text-[#F4F7F6]">{form.username || '—'}</span>
-                        {form.account_email ? (
-                          <>
-                            {' '}· <span className="text-emerald-300">{form.account_email}</span>
-                          </>
-                        ) : (
-                          <>
-                            {' '}· <span className="text-amber-300">No recovery email set</span>
-                          </>
-                        )}
-                      </span>
+                    <div className="flex min-w-0 items-start gap-1.5">
+                      <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <div className="min-w-0 flex-1 leading-snug">
+                        <div className="truncate">
+                          Signed in as{' '}
+                          <span className="font-medium text-[#F4F7F6]">
+                            {formatDisplayTitle(form.username) || '—'}
+                          </span>
+                        </div>
+                        <div
+                          className={`mt-0.5 text-xs truncate ${
+                            form.account_email ? 'text-[#9CA3AF]' : 'text-amber-300'
+                          }`}
+                        >
+                          {form.account_email || 'No recovery email set'}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -907,7 +917,7 @@ export default function OwnerDashboard() {
                       href={publicHubUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-3 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400/70 hover:bg-[#34D399]/[0.22]/22"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#34D399]/[0.28] bg-[#34D399]/[0.12] px-3 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400/70 hover:bg-[#34D399]/[0.18]"
                     >
                       <span>Live Hub</span>
                       <ExternalLink className="h-3.5 w-3.5 shrink-0" />
@@ -993,7 +1003,7 @@ export default function OwnerDashboard() {
                 backgroundColor: 'rgba(16, 23, 28, 0.82)',
                 borderColor: 'rgba(212, 175, 55, 0.22)',
               }}
-              className="rounded-[26px] border p-4 sm:p-5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(229,199,107,0.14),0_20px_50px_-24px_rgba(0,0,0,0.85)] space-y-3.5"
+              className="rounded-[26px] border p-4 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(229,199,107,0.14),0_20px_50px_-24px_rgba(0,0,0,0.85)] space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-[#F4F7F6]">
@@ -1107,7 +1117,7 @@ export default function OwnerDashboard() {
             </section>
 
             {/* D. Quick Actions Grid */}
-            <section className="space-y-3 pt-1">
+            <section className="space-y-3 pt-1 pb-2">
               <div className="flex items-center gap-3 px-1">
                 <h2 className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#9FB0AA]">
                   Quick Actions
@@ -1115,7 +1125,7 @@ export default function OwnerDashboard() {
                 <span className="h-px flex-1 bg-gradient-to-r from-white/15 to-transparent" />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 items-stretch gap-3">
                 <button
                   type="button"
                   onClick={() => setActiveTab('links')}
@@ -1123,7 +1133,7 @@ export default function OwnerDashboard() {
                     backgroundColor: 'rgba(16, 23, 28, 0.82)',
                     borderColor: 'rgba(255, 255, 255, 0.08)',
                   }}
-                  className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
+                  className="flex h-full min-h-[60px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-[#34D399]/[0.12] text-emerald-300">
                     <Link2 className="h-4 w-4" />
@@ -1138,7 +1148,7 @@ export default function OwnerDashboard() {
                     backgroundColor: 'rgba(16, 23, 28, 0.82)',
                     borderColor: 'rgba(255, 255, 255, 0.08)',
                   }}
-                  className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
+                  className="flex h-full min-h-[60px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-teal-400/30 bg-teal-500/12 text-teal-300">
                     <QrCode className="h-4 w-4" />
@@ -1155,7 +1165,7 @@ export default function OwnerDashboard() {
                       backgroundColor: 'rgba(16, 23, 28, 0.82)',
                       borderColor: 'rgba(255, 255, 255, 0.08)',
                     }}
-                    className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
+                    className="flex h-full min-h-[60px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-emerald-400/50 active:scale-[0.98]"
                   >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-[#34D399]/[0.12] text-emerald-300">
                       <ExternalLink className="h-4 w-4" />
@@ -1170,7 +1180,7 @@ export default function OwnerDashboard() {
                       backgroundColor: 'rgba(16, 23, 28, 0.82)',
                       borderColor: 'rgba(212, 175, 55, 0.22)',
                     }}
-                    className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F5DE8C] backdrop-blur-md transition hover:border-[#D4AF37]/60 active:scale-[0.98]"
+                    className="flex h-full min-h-[60px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F5DE8C] backdrop-blur-md transition hover:border-[#D4AF37]/60 active:scale-[0.98]"
                   >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/12 text-[#E5C76B]">
                       <Lock className="h-4 w-4" />
@@ -1186,7 +1196,7 @@ export default function OwnerDashboard() {
                     backgroundColor: 'rgba(16, 23, 28, 0.82)',
                     borderColor: 'rgba(255, 255, 255, 0.08)',
                   }}
-                  className="flex min-h-[58px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-[#D4AF37]/50 active:scale-[0.98]"
+                  className="flex h-full min-h-[60px] items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-xs font-semibold text-[#F4F7F6] backdrop-blur-md transition hover:border-[#D4AF37]/50 active:scale-[0.98]"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/12 text-[#E5C76B]">
                     <Clock className="h-4 w-4" />
