@@ -39,13 +39,21 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+
+    /* Strict 4-size type scale tokens */
+    --text-display: 1.875rem;   /* 30px */
+    --text-heading: 1.125rem;   /* 18px */
+    --text-body: 0.875rem;      /* 14px */
+    --text-caption: 0.75rem;    /* 12px */
+
+    /* Consistent border radius tokens */
+    --radius-sm: 0.5rem;        /* 8px */
+    --radius-md: 0.5rem;        /* 8px */
+    --radius-lg: 0.75rem;       /* 12px */
+    --radius-xl: 0.75rem;       /* 12px */
+    --radius-2xl: 1rem;         /* 16px */
+    --radius-3xl: 1.5rem;       /* 24px */
+    --radius-4xl: 1.5rem;       /* 24px */
 }
 
 :root {
@@ -72,7 +80,7 @@
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
+    --radius: 0.75rem;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
     --sidebar-primary: oklch(0.205 0 0);
@@ -120,19 +128,181 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
-    @apply bg-background text-foreground;
-    }
+    @apply bg-background text-foreground antialiased;
+    font-size: var(--text-body);
+    line-height: 1.55;
+  }
   html {
     @apply font-sans;
-    }
+  }
 }
 
+/* =========================================================
+   Parms SmartTap Design System — 5 Core Principles
+   1. Visual Hierarchy  2. 8-Point Grid  3. 4-Size Type Scale
+   4. Layered Glass     5. Restrained Ambient Light
+   ========================================================= */
+
+@layer components {
+  /* --- Strict 4-size type scale --- */
+  .type-display {
+    font-size: 1.875rem; /* 30px */
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+  }
+
+  .type-heading {
+    font-size: 1.125rem; /* 18px */
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .type-body {
+    font-size: 0.875rem; /* 14px */
+    line-height: 1.55;
+  }
+
+  .type-caption {
+    font-size: 0.75rem; /* 12px */
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  /* --- Layered Glass surfaces --- */
+  .glass-canvas {
+    position: relative;
+    background-color: #050a12;
+    background-image:
+      radial-gradient(64rem 36rem at 12% -10%, rgba(16, 185, 129, 0.10), transparent 62%),
+      radial-gradient(52rem 32rem at 92% 0%, rgba(212, 167, 44, 0.08), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  .glass-canvas-emerald {
+    position: relative;
+    background-color: #04120c;
+    background-image:
+      radial-gradient(48rem 28rem at 50% -8%, rgba(212, 167, 44, 0.12), transparent 64%),
+      radial-gradient(40rem 26rem at 10% 35%, rgba(16, 185, 129, 0.10), transparent 60%);
+  }
+
+  .glass-surface {
+    background-color: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+  }
+
+  .glass-elevated {
+    background-color: rgba(9, 16, 28, 0.78);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+      0 20px 48px -20px rgba(0, 0, 0, 0.65);
+  }
+
+  .glass-emerald {
+    background-color: rgba(8, 34, 23, 0.58);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(212, 167, 44, 0.30);
+    box-shadow:
+      inset 0 1px 0 0 rgba(242, 209, 107, 0.10),
+      0 16px 40px -24px rgba(0, 0, 0, 0.65);
+  }
+
+  /* --- Restrained Ambient Light accents --- */
+  .ambient-glow-gold {
+    position: relative;
+  }
+  .ambient-glow-gold::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(28rem 12rem at 50% 0%, rgba(212, 167, 44, 0.18), transparent 72%);
+    filter: blur(24px);
+    opacity: 0.75;
+    pointer-events: none;
+  }
+
+  .ambient-glow-emerald {
+    position: relative;
+  }
+  .ambient-glow-emerald::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(28rem 12rem at 50% 0%, rgba(16, 185, 129, 0.16), transparent 72%);
+    filter: blur(24px);
+    opacity: 0.75;
+    pointer-events: none;
+  }
+
+  /* --- Unified control & button treatments --- */
+  .ui-input {
+    height: 2.5rem; /* 40px (8pt grid) */
+    width: 100%;
+    border-radius: 0.75rem; /* 12px */
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    background-color: rgba(5, 10, 18, 0.65);
+    padding: 0 1rem; /* 16px */
+    font-size: 0.875rem; /* 14px */
+    color: #f8fafc;
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  }
+  .ui-input::placeholder {
+    color: rgba(148, 163, 184, 0.75);
+  }
+  .ui-input:focus {
+    outline: none;
+    border-color: rgba(212, 167, 44, 0.65);
+    box-shadow: 0 0 0 3px rgba(212, 167, 44, 0.12);
+    background-color: rgba(5, 10, 18, 0.85);
+  }
+
+  .ui-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem; /* 8px */
+    height: 3rem; /* 48px (8pt grid) */
+    border-radius: 0.75rem; /* 12px */
+    background-color: #d4a72c;
+    color: #050a12;
+    font-size: 0.875rem; /* 14px */
+    font-weight: 600;
+    padding: 0 1rem; /* 16px */
+    transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+    box-shadow: 0 8px 24px -12px rgba(212, 167, 44, 0.45);
+  }
+  .ui-btn-primary:hover:not(:disabled) {
+    background-color: #e5ba40;
+  }
+  .ui-btn-primary:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .ui-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+/* --- Subtle route transitions respecting prefers-reduced-motion --- */
 @keyframes parms-page-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -141,12 +311,16 @@
 }
 
 .page-enter {
-  animation: parms-page-enter 180ms ease-out both;
+  animation: parms-page-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .page-enter {
     animation: none !important;
+  }
+  .ambient-glow-gold::before,
+  .ambient-glow-emerald::before {
+    filter: none;
   }
   *,
   *::before,

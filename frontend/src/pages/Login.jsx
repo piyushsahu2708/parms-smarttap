@@ -116,66 +116,88 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
+    <div className="glass-canvas min-h-screen flex items-center justify-center p-4">
       <SplashBurst oncePerSession={true} onDone={handleSplashDone} />
       {checkingSession ? (
-        <div className="flex flex-col items-center gap-3">
-          <ParmsLogoMark className="h-14 w-14 opacity-90" />
-          <span className="text-xs tracking-[0.2em] text-[#D4A72C]">OPENING DASHBOARD...</span>
+        <div className="flex flex-col items-center gap-4">
+          <ParmsLogoMark className="h-16 w-16 opacity-90" />
+          <span className="type-caption uppercase tracking-[0.2em] text-[#D4A72C]">Opening Dashboard...</span>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6">
-          <div className="flex flex-col items-center">
+        <form
+          onSubmit={handleSubmit}
+          className="glass-elevated ambient-glow-gold w-full max-w-sm rounded-3xl p-6 space-y-6"
+        >
+          <div className="flex flex-col items-center text-center gap-2">
             <ParmsLogoMark className="h-16 w-16" />
-            <h1 className="mt-2 text-xl font-bold text-white">Parms SmartTap Login</h1>
+            <span className="type-caption uppercase tracking-[0.2em] text-[#D4A72C]">
+              Parms Group Company
+            </span>
+            <h1 className="type-heading text-white">Parms SmartTap Login</h1>
+            <p className="type-body text-slate-400">
+              Manage your NFC stand, reviews, and live hub.
+            </p>
           </div>
-          {error && <p className="text-sm text-rose-400 text-center">{error}</p>}
-          <input
-            type="text"
-            placeholder="Username or email"
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
-            required
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white focus:border-[#D4A72C] focus:outline-none"
-          />
-          <div className="relative">
-            <input
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 pr-10 text-sm text-white focus:border-[#D4A72C] focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-          <button disabled={loading} className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] disabled:opacity-60">
-            {loading ? 'Signing in...' : 'Sign In'}
-          </button>
-          <p className="text-center text-xs text-slate-400">
-            <Link to="/forgot-password" className="text-[#D4A72C] underline">Forgot password?</Link>
-          </p>
 
-          <div className="border-t border-slate-800 pt-4 space-y-2">
-            <p className="text-center text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          {error && (
+            <p className="type-caption rounded-xl border border-rose-500/35 bg-rose-950/50 p-4 text-rose-200 text-center">
+              {error}
+            </p>
+          )}
+
+          <div className="space-y-4">
+            <input
+              type="text"
+              placeholder="Username or email"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              required
+              className="ui-input"
+            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                className="ui-input pr-12"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-white transition"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <button disabled={loading} className="ui-btn-primary w-full">
+              {loading ? 'Signing in...' : 'Sign In'}
+            </button>
+            <p className="type-caption text-center text-slate-400">
+              <Link to="/forgot-password" className="text-[#D4A72C] hover:text-[#e5ba40] underline underline-offset-4">
+                Forgot password?
+              </Link>
+            </p>
+          </div>
+
+          <div className="border-t border-white/[0.08] pt-4 space-y-2">
+            <p className="type-caption text-center uppercase tracking-[0.16em] text-slate-400">
               Create New Account
             </p>
             <Link
               to="/register/owner"
-              className="flex w-full items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+              className="type-body flex h-10 w-full items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/10 font-medium text-emerald-300 hover:bg-emerald-500/20 transition"
             >
               Business Owner Account
             </Link>
             <Link
               to="/register/employee"
-              className="flex w-full items-center justify-center rounded-xl border border-[#0F4C9C]/50 bg-[#040b16] py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-800/70 transition"
+              className="type-body flex h-10 w-full items-center justify-center rounded-xl border border-white/[0.10] bg-white/[0.03] font-medium text-slate-200 hover:bg-white/[0.07] transition"
             >
               Employee Account
             </Link>

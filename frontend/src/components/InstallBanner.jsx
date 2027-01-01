@@ -53,29 +53,29 @@ export default function InstallBanner() {
   if (!showBanner || !deferredPrompt) return null;
 
   return (
-    <div className="fixed bottom-4 left-3 right-3 z-50 mx-auto max-w-md rounded-2xl border border-emerald-500/40 bg-[#0B1220]/95 p-3.5 shadow-2xl backdrop-blur-md">
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 font-extrabold border border-emerald-500/30">
+    <div className="glass-elevated fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-md rounded-2xl p-4 border border-emerald-400/30">
+      <div className="flex items-center gap-4">
+        <div className="type-heading flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
           P
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold text-white truncate">Parms SmartTap App</p>
-          <p className="text-[11px] text-slate-400 truncate">
+          <p className="type-body font-semibold text-white truncate">Parms SmartTap App</p>
+          <p className="type-caption text-slate-400 truncate">
             Fast access ke liye phone mein install karein
           </p>
         </div>
         <button
           type="button"
           onClick={handleInstallClick}
-          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+          className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl bg-emerald-500 px-4 font-semibold text-slate-950 hover:bg-emerald-400 transition"
         >
-          <Download className="h-3.5 w-3.5" /> Install
+          <Download className="h-4 w-4" /> Install
         </button>
         <button
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss"
-          className="shrink-0 rounded-lg p-1 text-slate-400 hover:text-white"
+          className="shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-white transition"
         >
           <X className="h-4 w-4" />
         </button>

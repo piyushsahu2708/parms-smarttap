@@ -16,12 +16,19 @@ import {
   BadgeCheck,
   MessageCircle,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { buildResponsiveImageProps } from "@/lib/imageVariants";
 import { Textarea } from "@/components/ui/textarea";
+import { motion } from "framer-motion";
 import { normalizeMediaUrl } from "@/components/owner/BrandingEditor";
 import ParmsLogoMark from "@/components/ParmsLogoMark";
+import {
+  ElasticReaction,
+  ProgressButton,
+  TabPill,
+  VelocityTiltCard,
+} from "@/components/motion";
+import { hapticDetent } from "@/lib/haptics";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
@@ -248,6 +255,7 @@ export default function ReviewHelper() {
     if (!reviewText.trim()) return;
     try {
       await navigator.clipboard.writeText(reviewText.trim());
+      hapticDetent("success");
       setCopied(true);
       toast.success("Review text copied!");
     } catch {
@@ -284,6 +292,7 @@ export default function ReviewHelper() {
     try {
       if (reviewText.trim() && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(reviewText.trim());
+        hapticDetent("success");
         setCopied(true);
       }
       await postEvent("copy_open", { template_id: selectedTemplateId });
@@ -334,12 +343,12 @@ export default function ReviewHelper() {
   const isLowRating = rating >= 1 && rating <= 3;
 
   return (
-    <div className="min-h-screen bg-[#04120C] text-[#F5ECD4] px-3 py-4 flex flex-col items-center">
-      <div className="w-full max-w-md space-y-4 rounded-[30px] border border-[#C9A23F]/45 bg-gradient-to-b from-[#082217] via-[#061A12] to-[#04120C] p-4 shadow-[0_24px_70px_rgba(0,0,0,0.65)]">
+    <div className="glass-canvas-emerald min-h-screen text-[#F5ECD4] px-4 py-4 flex flex-col items-center">
+      <div className="glass-emerald ambient-glow-gold w-full max-w-md space-y-4 rounded-3xl p-4">
         {/* Top verification pill */}
         <div className="flex justify-center">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-[#0C2B1E]/85 px-3.5 py-1 text-[11px] font-medium text-emerald-200 backdrop-blur-md">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+          <div className="type-caption inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-[#0C2B1E]/75 px-4 py-1 text-emerald-200 backdrop-blur-md">
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
             <span>Verified Merchant · Parms SmartTap</span>
           </div>
         </div>
@@ -348,14 +357,14 @@ export default function ReviewHelper() {
         <div className="flex items-center justify-between gap-2">
           <Link
             to={`/s/${encodeURIComponent(slug)}`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#D4A72C]/38 bg-[#0B2419]/85 px-3.5 py-1.5 text-[11px] font-medium text-[#EFE3C2] backdrop-blur-md hover:border-[#F2D16B] transition"
+            className="type-caption inline-flex h-10 items-center gap-1 rounded-full border border-[#D4A72C]/35 bg-[#0B2419]/75 px-4 text-[#EFE3C2] backdrop-blur-md hover:border-[#F2D16B] transition"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-4 w-4" />
             Back to Card
           </Link>
 
           <div className="flex items-center gap-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-[#0B2419]/85 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 backdrop-blur-md">
+            <div className="type-caption inline-flex h-10 items-center gap-1 rounded-full border border-emerald-400/30 bg-[#0B2419]/75 px-4 font-semibold text-emerald-200 backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
               <span>4.9 ★ Google Rating</span>
             </div>
@@ -363,15 +372,16 @@ export default function ReviewHelper() {
               type="button"
               onClick={handleSharePage}
               aria-label="Share review link"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#D4A72C]/38 bg-[#0B2419]/85 text-[#EBD07D] backdrop-blur-md hover:border-[#F2D16B] transition"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#D4A72C]/35 bg-[#0B2419]/75 text-[#EBD07D] backdrop-blur-md hover:border-[#F2D16B] transition"
             >
-              <Share2 className="h-3.5 w-3.5" />
+              <Share2 className="h-4 w-4" />
             </button>
           </div>
         </div>
 
         {/* Merchant Hero Card (Layered glass + Ambient light) */}
-        <section className="overflow-hidden rounded-3xl border border-[#D4A72C]/40 bg-[#092318]/85 shadow-lg backdrop-blur-md">
+        <VelocityTiltCard maxTilt={4}>
+        <section className="glass-emerald overflow-hidden rounded-3xl">
           <div className="relative aspect-[4/3] w-full bg-gradient-to-br from-[#0A3524] via-[#0B291D] to-[#061811] flex items-center justify-center overflow-hidden">
             <BannerCompassOverlay />
             {bannerSrc && !bannerBroken && (() => {
@@ -395,7 +405,10 @@ export default function ReviewHelper() {
 
           <div className="px-4 pb-4 pt-0">
             <div className="-mt-8 mb-3 flex items-end justify-between gap-2">
-              <div className="relative z-20 ml-1 flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#E5C158] bg-white p-1 shadow-[0_12px_28px_rgba(0,0,0,0.45)]">
+              <motion.div
+                layoutId={`merchant-logo-${slug}`}
+                className="relative z-20 ml-1 flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#E5C158] bg-white p-1 shadow-[0_12px_28px_rgba(0,0,0,0.45)]"
+              >
                 {logoSrc && !logoBroken ? (() => {
                   const lProps = buildResponsiveImageProps(logoSrc, null, "64px");
                   return (
@@ -415,32 +428,33 @@ export default function ReviewHelper() {
                 })() : (
                   <ParmsLogoMark className="h-12 w-12" />
                 )}
-              </div>
+              </motion.div>
 
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4A72C]/50 bg-[#071B13]/90 px-3 py-1 text-[11px] font-semibold text-[#F2D16B] capitalize">
+              <span className="type-caption inline-flex items-center gap-1 rounded-full border border-[#D4A72C]/45 bg-[#071B13]/85 px-4 py-1 font-semibold text-[#F2D16B] capitalize">
                 <span className="h-2 w-2 rounded-full border border-[#F2D16B]" />
                 {shop?.category || "Travels"}
               </span>
             </div>
 
             <div className="flex items-start justify-between gap-2">
-              <h1 className="text-2xl font-extrabold tracking-tight text-white leading-tight">
+              <h1 className="type-display text-white">
                 {loading ? "Loading..." : shop?.name || "Partner Business"}
               </h1>
-              <BadgeCheck className="mt-1 h-5 w-5 shrink-0 text-[#E5C158]" />
+              <BadgeCheck className="mt-2 h-5 w-5 shrink-0 text-[#E5C158]" />
             </div>
 
-            <p className="mt-2 text-xs text-[#BFD1C6] leading-relaxed">
+            <p className="type-body mt-2 text-[#BFD1C6]">
               {branding.promo_text || "How was your experience today? Tap a star to continue."}
             </p>
           </div>
         </section>
+        </VelocityTiltCard>
 
         {/* Rate your visit + Quick Templates + Review Box */}
-        <section className="rounded-3xl border border-[#D4A72C]/40 bg-[#092318]/85 p-4 shadow-lg backdrop-blur-md space-y-4">
+        <section className="glass-emerald rounded-3xl p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-white">Rate your visit</h2>
-            <span className="rounded-full border border-emerald-400/35 bg-emerald-950/70 px-3 py-1 text-[11px] font-semibold text-emerald-300">
+            <h2 className="type-heading text-white">Rate your visit</h2>
+            <span className="type-caption rounded-full border border-emerald-400/35 bg-emerald-950/70 px-4 py-1 font-semibold text-emerald-300">
               {rating >= 4 ? "Amazing! Thank you!" : rating > 0 ? "We're listening" : "Tap 1–5 stars"}
             </span>
           </div>
@@ -449,29 +463,29 @@ export default function ReviewHelper() {
             {[1, 2, 3, 4, 5].map((value) => {
               const activeStar = value <= rating;
               return (
-                <button
+                <ElasticReaction
                   key={value}
-                  type="button"
+                  active={activeStar}
                   onClick={() => handleSelectRating(value)}
                   aria-label={`${value} stars`}
                   className={`flex h-16 flex-col items-center justify-center rounded-2xl border transition ${
                     activeStar
-                      ? "border-[#F2D16B] bg-[#163623] text-[#F2D16B] shadow-[0_0_20px_rgba(212,167,44,0.22)]"
-                      : "border-[#D4A72C]/30 bg-[#071B13] text-slate-400 hover:border-[#D4A72C]/65"
+                      ? "border-[#F2D16B] bg-[#163623] text-[#F2D16B] shadow-[0_0_24px_rgba(212,167,44,0.20)]"
+                      : "border-[#D4A72C]/25 bg-[#071B13]/80 text-slate-400 hover:border-[#D4A72C]/60"
                   }`}
                 >
                   <Star className={`h-5 w-5 ${activeStar ? "fill-[#F2D16B] text-[#F2D16B]" : ""}`} />
-                  <span className="mt-1 text-[11px] font-bold text-[#EFE3C2]">{value}</span>
-                </button>
+                  <span className="type-caption mt-1 font-semibold text-[#EFE3C2]">{value}</span>
+                </ElasticReaction>
               );
             })}
           </div>
 
           {isHighRating && (
-            <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider">
-                <span className="inline-flex items-center gap-1.5 text-[#E5C158]">
-                  <Sparkles className="h-3.5 w-3.5" />
+            <div className="space-y-4 pt-2">
+              <div className="type-caption flex items-center justify-between uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1 text-[#E5C158]">
+                  <Sparkles className="h-4 w-4" />
                   Quick Templates
                 </span>
                 <button
@@ -491,13 +505,19 @@ export default function ReviewHelper() {
                       key={tpl.id}
                       type="button"
                       onClick={() => handleTemplatePick(tpl)}
-                      className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                      className={`relative rounded-full border px-4 py-2 text-xs font-semibold transition ${
                         selected
-                          ? "border-[#F2D16B] bg-[#243419] text-[#F7DC88] shadow-[0_0_12px_rgba(212,167,44,0.25)]"
+                          ? "border-[#F2D16B] text-[#F7DC88] shadow-[0_0_12px_rgba(212,167,44,0.25)]"
                           : "border-[#D4A72C]/35 bg-[#071B13] text-[#DCE8E0] hover:border-[#F2D16B]/70"
                       }`}
                     >
-                      {tpl.label}
+                      {selected && (
+                        <TabPill
+                          layoutId="review-template-pill"
+                          className="rounded-full bg-[#243419]"
+                        />
+                      )}
+                      <span className="relative z-10">{tpl.label}</span>
                     </button>
                   );
                 })}
@@ -515,7 +535,7 @@ export default function ReviewHelper() {
                   placeholder="Edit your review before copying..."
                   className="resize-none border-0 bg-transparent p-0 pr-20 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus-visible:ring-0"
                 />
-                <div className="absolute right-3 top-3 flex items-center gap-1.5">
+                <div className="absolute right-3 top-3 flex items-center gap-1">
                   <button
                     type="button"
                     onClick={handleMixTemplates}
@@ -541,7 +561,7 @@ export default function ReviewHelper() {
                 </div>
               </div>
 
-              <div className="text-right text-[11px] text-[#9BB0A3]">{reviewText.length} / 400 chars</div>
+              <div className="text-right text-xs text-[#9BB0A3]">{reviewText.length} / 400 chars</div>
 
               {/* WhatsApp optional box */}
               <div className="space-y-2 rounded-2xl border border-[#D4A72C]/35 bg-[#071B13]/90 p-3">
@@ -550,7 +570,7 @@ export default function ReviewHelper() {
                   <span>WhatsApp number for offers / 30-day reminders (optional)</span>
                 </label>
                 <div className="flex items-center overflow-hidden rounded-xl border border-[#D4A72C]/30 bg-[#05140E]">
-                  <span className="border-r border-[#D4A72C]/25 px-3 py-2 text-[11px] font-semibold text-[#9BB0A3]">
+                  <span className="border-r border-[#D4A72C]/25 px-3 py-2 text-xs font-semibold text-[#9BB0A3]">
                     +91
                   </span>
                   <Input
@@ -562,7 +582,7 @@ export default function ReviewHelper() {
                   />
                 </div>
                 {phone.trim() && (
-                  <label className="flex items-center gap-2 text-[11px] text-[#B9CCC0]">
+                  <label className="flex items-center gap-2 text-xs text-[#B9CCC0]">
                     <input
                       type="checkbox"
                       checked={optIn}
@@ -574,19 +594,19 @@ export default function ReviewHelper() {
                 )}
               </div>
 
-              <Button
-                type="button"
-                disabled={submitting}
+              <ProgressButton
+                state={submitting ? "loading" : copied ? "success" : "idle"}
                 onClick={handleCopyAndOpenGoogle}
+                loadingLabel="Opening Google..."
+                successLabel="Copied — Open Google Review"
+                idleContent={
+                  <>
+                    <Copy className="h-4 w-4" />
+                    <span>Copy &amp; Open Google Review</span>
+                  </>
+                }
                 className="h-12 w-full rounded-2xl bg-gradient-to-r from-[#E2BE58] via-[#F2D57E] to-[#C89B2B] text-xs font-extrabold text-[#071B13] shadow-[0_0_24px_rgba(212,167,44,0.25)] hover:brightness-105"
-              >
-                {copied ? (
-                  <CheckCircle2 className="h-4 w-4 mr-2" />
-                ) : (
-                  <Copy className="h-4 w-4 mr-2" />
-                )}
-                {copied ? "Copied — Open Google Review" : "Copy & Open Google Review"}
-              </Button>
+              />
 
               {shop?.google_review_url && (
                 <a
@@ -594,7 +614,7 @@ export default function ReviewHelper() {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => postEvent("google_click")}
-                  className="flex items-center justify-center gap-1.5 pt-1 text-[11px] font-medium text-[#A9BEB2] hover:text-white transition"
+                  className="flex items-center justify-center gap-1 pt-1 text-xs font-medium text-[#A9BEB2] hover:text-white transition"
                 >
                   Open Google directly without copying
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -611,25 +631,34 @@ export default function ReviewHelper() {
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                  <div className="flex items-center gap-1 text-xs font-semibold text-amber-200">
                     <MessageSquareWarning className="h-4 w-4 text-amber-400" />
                     Help us improve privately
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {FEEDBACK_REASONS.map((reason) => (
-                      <button
-                        key={reason}
-                        type="button"
-                        onClick={() => setFeedbackReason(reason)}
-                        className={`rounded-full border px-3 py-1 text-[11px] font-medium transition ${
-                          feedbackReason === reason
-                            ? "border-[#F2D16B] bg-[#243419] text-[#F7DC88]"
-                            : "border-[#D4A72C]/30 bg-[#071B13] text-[#DCE8E0]"
-                        }`}
-                      >
-                        {reason}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap gap-1">
+                    {FEEDBACK_REASONS.map((reason) => {
+                      const activeReason = feedbackReason === reason;
+                      return (
+                        <button
+                          key={reason}
+                          type="button"
+                          onClick={() => setFeedbackReason(reason)}
+                          className={`relative rounded-full border px-3 py-1 text-xs font-medium transition ${
+                            activeReason
+                              ? "border-[#F2D16B] text-[#F7DC88]"
+                              : "border-[#D4A72C]/30 bg-[#071B13] text-[#DCE8E0]"
+                          }`}
+                        >
+                          {activeReason && (
+                            <TabPill
+                              layoutId="review-reason-pill"
+                              className="rounded-full bg-[#243419]"
+                            />
+                          )}
+                          <span className="relative z-10">{reason}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                   <Textarea
                     value={feedbackNote}
@@ -648,13 +677,14 @@ export default function ReviewHelper() {
                       className="border-0 bg-transparent text-xs text-white placeholder:text-slate-500 focus-visible:ring-0"
                     />
                   </div>
-                  <Button
+                  <ProgressButton
                     type="submit"
-                    disabled={submitting}
+                    state={submitting ? "loading" : feedbackSubmitted ? "success" : "idle"}
+                    loadingLabel="Sending..."
+                    successLabel="Feedback Sent"
+                    idleContent="Send Private Feedback"
                     className="h-11 w-full rounded-2xl bg-gradient-to-r from-[#E2BE58] to-[#C89B2B] text-xs font-extrabold text-[#071B13]"
-                  >
-                    {submitting ? "Sending..." : "Send Private Feedback"}
-                  </Button>
+                  />
                 </>
               )}
             </form>
@@ -662,7 +692,7 @@ export default function ReviewHelper() {
         </section>
 
         {!shop?.white_label_footer && (
-          <footer className="border-t border-[#D4A72C]/25 pt-3 text-center text-[11px] text-[#9BB0A3]">
+          <footer className="border-t border-[#D4A72C]/25 pt-3 text-center text-xs text-[#9BB0A3]">
             Powered by <span className="font-semibold text-[#E5C158]">Parms SmartTap</span>
           </footer>
         )}

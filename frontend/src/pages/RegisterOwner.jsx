@@ -44,82 +44,88 @@ export default function RegisterOwner() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
+    <div className="glass-canvas min-h-screen flex items-center justify-center p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm space-y-3.5 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6"
+        className="glass-elevated ambient-glow-emerald w-full max-w-sm rounded-3xl p-6 space-y-6"
       >
-        <div className="flex flex-col items-center">
+        <div className="flex flex-col items-center text-center gap-2">
           <ParmsLogoMark className="h-12 w-12" />
-          <h1 className="mt-2 text-lg font-bold text-white">Create Business Owner Account</h1>
-          <p className="text-[11px] text-slate-400 text-center">
-            Instant signup — slot assignment & review URL lock managed by Parms Team.
+          <h1 className="type-heading text-white">Create Business Owner Account</h1>
+          <p className="type-caption text-slate-400">
+            Instant signup — slot assignment &amp; review URL lock managed by Parms Team.
           </p>
         </div>
 
-        {error && <p className="text-xs text-rose-400 text-center">{error}</p>}
+        {error && (
+          <p className="type-caption rounded-xl border border-rose-500/35 bg-rose-950/50 p-4 text-rose-200 text-center">
+            {error}
+          </p>
+        )}
 
-        <input
-          type="text"
-          placeholder="Shop / Business name"
-          required
-          value={form.shop_name}
-          onChange={(e) => setForm({ ...form, shop_name: e.target.value })}
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
-        />
-        <input
-          type="text"
-          placeholder="Username"
-          required
-          value={form.username}
-          onChange={(e) => setForm({ ...form, username: e.target.value })}
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
-        />
-        <input
-          type="email"
-          placeholder="Email"
-          required
-          value={form.email}
-          onChange={(e) => setForm({ ...form, email: e.target.value })}
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
-        />
-        <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-4">
           <input
             type="text"
-            placeholder="Phone"
-            value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+            placeholder="Shop / Business name"
+            required
+            value={form.shop_name}
+            onChange={(e) => setForm({ ...form, shop_name: e.target.value })}
+            className="ui-input"
           />
           <input
             type="text"
-            placeholder="City"
-            value={form.city}
-            onChange={(e) => setForm({ ...form, city: e.target.value })}
-            className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
+            placeholder="Username"
+            required
+            value={form.username}
+            onChange={(e) => setForm({ ...form, username: e.target.value })}
+            className="ui-input"
+          />
+          <input
+            type="email"
+            placeholder="Email"
+            required
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            className="ui-input"
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <input
+              type="text"
+              placeholder="Phone"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              className="ui-input"
+            />
+            <input
+              type="text"
+              placeholder="City"
+              value={form.city}
+              onChange={(e) => setForm({ ...form, city: e.target.value })}
+              className="ui-input"
+            />
+          </div>
+          <input
+            type="password"
+            placeholder="Password (min 6 chars)"
+            required
+            minLength={6}
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            className="ui-input"
           />
         </div>
-        <input
-          type="password"
-          placeholder="Password (min 6 chars)"
-          required
-          minLength={6}
-          value={form.password}
-          onChange={(e) => setForm({ ...form, password: e.target.value })}
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2 text-sm text-white"
-        />
-        <button
-          disabled={loading}
-          className="w-full rounded-xl bg-[#D4A72C] py-2.5 text-sm font-semibold text-[#040b16] disabled:opacity-60"
-        >
-          {loading ? 'Creating...' : 'Create Owner Account'}
-        </button>
-        <p className="text-center text-xs text-slate-400">
-          Already registered?{' '}
-          <Link to="/login" className="text-[#D4A72C] underline">
-            Sign In
-          </Link>
-        </p>
+
+        <div className="space-y-4">
+          <button disabled={loading} className="ui-btn-primary w-full">
+            {loading ? 'Creating...' : 'Create Owner Account'}
+          </button>
+          <p className="type-caption text-center text-slate-400">
+            Already registered?{' '}
+            <Link to="/login" className="text-[#D4A72C] hover:text-[#e5ba40] underline underline-offset-4">
+              Sign In
+            </Link>
+          </p>
+        </div>
       </form>
     </div>
   );

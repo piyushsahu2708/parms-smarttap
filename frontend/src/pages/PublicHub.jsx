@@ -22,8 +22,18 @@ import {
   X,
 } from 'lucide-react';
 import api from '../api';
+import { AnimatePresence, motion } from 'framer-motion';
 import ParmsLogoMark from '../components/ParmsLogoMark';
 import { PublicHubSkeleton } from '../components/PageSkeletons';
+import {
+  ElasticReaction,
+  NumberRoll,
+  ProgressButton,
+  SkeletonHandoff,
+  StackRecedeShell,
+  VelocityTiltCard,
+} from '../components/motion';
+import { hapticDetent } from '../lib/haptics';
 import { buildResponsiveImageProps } from '../lib/imageVariants';
 import SmartTapExtras from '../components/SmartTapExtras';
 
@@ -411,6 +421,7 @@ export default function PublicHub() {
   const handleCopyUpi = async () => {
     try {
       await navigator.clipboard.writeText(upiId || 'parmsgroup@upi');
+      hapticDetent('success');
       setCopiedUpi(true);
       window.setTimeout(() => setCopiedUpi(false), 1800);
     } catch {
@@ -505,6 +516,7 @@ export default function PublicHub() {
 
   const handleClaimSubmit = async (e) => {
     e.preventDefault();
+    hapticDetent('tap');
     setClaiming(true);
     setClaimError('');
     setClaimedSuccess('');
@@ -618,7 +630,7 @@ export default function PublicHub() {
                 </div>
               </div>
             </div>
-            <span className="shrink-0 whitespace-nowrap rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-3.5 py-2.5 text-xs font-extrabold text-[#071B13] shadow-[0_0_20px_rgba(212,167,44,0.22)]">
+            <span className="shrink-0 whitespace-nowrap rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#071B13] shadow-[0_0_20px_rgba(212,167,44,0.22)]">
               {isSuspended ? 'On Hold' : 'Review Now'}
             </span>
           </Link>
@@ -889,10 +901,6 @@ export default function PublicHub() {
     shop?.links,
   ]);
 
-  if (loading && !shop) {
-    return <PublicHubSkeleton />;
-  }
-
   if (shop?.claimable) {
     return (
       <div className="min-h-screen bg-[#04120C] text-[#F5ECD4] py-4 px-3">
@@ -903,7 +911,7 @@ export default function PublicHub() {
           <div className="flex items-center gap-3">
             <ParmsLogoMark className="h-10 w-10" />
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#E5C158]">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#E5C158]">
                 Slot {slug} · Unclaimed Stand
               </div>
               <h1 className="text-base font-extrabold text-white">Claim This SmartTap Hub</h1>
@@ -922,7 +930,7 @@ export default function PublicHub() {
             placeholder="Shop Name"
             value={claimForm.shop_name}
             onChange={(e) => setClaimForm({ ...claimForm, shop_name: e.target.value })}
-            className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white"
+            className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs text-white"
           />
 
           <div className="grid grid-cols-2 gap-3">
@@ -932,7 +940,7 @@ export default function PublicHub() {
               placeholder="Login Username"
               value={claimForm.username}
               onChange={(e) => setClaimForm({ ...claimForm, username: e.target.value })}
-              className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white"
+              className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs text-white"
             />
             <input
               type="email"
@@ -940,7 +948,7 @@ export default function PublicHub() {
               placeholder="Owner Email"
               value={claimForm.email}
               onChange={(e) => setClaimForm({ ...claimForm, email: e.target.value })}
-              className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white"
+              className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs text-white"
             />
           </div>
 
@@ -951,7 +959,7 @@ export default function PublicHub() {
             placeholder="Password (min 6 chars)"
             value={claimForm.password}
             onChange={(e) => setClaimForm({ ...claimForm, password: e.target.value })}
-            className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white"
+            className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs text-white"
           />
 
           <button
@@ -974,8 +982,10 @@ export default function PublicHub() {
   }
 
   return (
-    <div className="min-h-screen bg-[#04120C] text-[#F5ECD4] py-4 px-3">
-      <div className="relative mx-auto max-w-md overflow-hidden rounded-[30px] border border-[#C9A23F]/55 bg-[#061A12] shadow-[0_24px_70px_rgba(0,0,0,0.65)]">
+    <SkeletonHandoff loading={loading && !shop} skeleton={<PublicHubSkeleton />}>
+    <div className="glass-canvas-emerald min-h-screen text-[#F5ECD4] py-4 px-4">
+      <StackRecedeShell active={Boolean(upiModalOpen || spinOpen)}>
+      <div className="glass-emerald ambient-glow-gold relative mx-auto max-w-md overflow-hidden rounded-3xl">
         <img
           src={activeBgSrc}
           alt=""
@@ -994,29 +1004,30 @@ export default function PublicHub() {
           className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#05160F]/45 via-[#05120C]/65 to-[#040D09]/92"
         />
 
-        <div className="relative z-10 p-4 space-y-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-[#0A2519]/80 px-3.5 py-1.5 text-[11px] font-medium text-emerald-200 backdrop-blur-md">
+        <div className="relative z-10 p-4 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="type-caption inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-[#0A2519]/80 px-4 py-1 text-emerald-200 backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
               <span>Verified Merchant · Slot: {slug}</span>
             </div>
             <button
               type="button"
               onClick={handleShareHub}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4A72C]/45 bg-[#0A2519]/80 px-3.5 py-1.5 text-[11px] font-semibold text-[#EFE3C2] backdrop-blur-md hover:border-[#F2D16B] transition"
+              className="type-caption inline-flex h-10 items-center gap-1 rounded-full border border-[#D4A72C]/40 bg-[#0A2519]/80 px-4 font-semibold text-[#EFE3C2] backdrop-blur-md hover:border-[#F2D16B] transition"
             >
-              <Share2 className="h-3.5 w-3.5 text-[#E5C158]" />
+              <Share2 className="h-4 w-4 text-[#E5C158]" />
               <span>Share</span>
             </button>
           </div>
 
           {sharedToast && (
-            <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/75 px-3 py-2 text-center text-xs text-emerald-200 backdrop-blur-md">
+            <div className="type-caption rounded-2xl border border-emerald-400/40 bg-emerald-950/75 px-4 py-2 text-center text-emerald-200 backdrop-blur-md">
               {sharedToast}
             </div>
           )}
 
-          <header className="relative overflow-hidden rounded-3xl border border-[#D4A72C]/40 bg-[#082217]/55 px-4 pt-6 pb-5 text-center backdrop-blur-md">
+          <VelocityTiltCard maxTilt={4}>
+          <header className="glass-emerald relative overflow-hidden rounded-3xl px-4 pt-6 pb-6 text-center">
             <GoldFiligree className="left-0 top-0 h-16 w-28" />
             <GoldFiligree className="right-0 top-0 h-16 w-28 -scale-x-100" />
 
@@ -1038,7 +1049,10 @@ export default function PublicHub() {
               );
             })()}
 
-            <div className="relative z-20 mx-auto mb-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border-2 border-[#E5C158] bg-white p-2 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+            <motion.div
+              layoutId={`merchant-logo-${slug}`}
+              className="relative z-20 mx-auto mb-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border-2 border-[#E5C158] bg-white p-2 shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+            >
               {logoUrl && !logoFailed ? (() => {
                 const logoProps = buildResponsiveImageProps(logoUrl, null, '96px');
                 return (
@@ -1058,17 +1072,17 @@ export default function PublicHub() {
               })() : (
                 <ParmsLogoMark className="h-16 w-16" />
               )}
-            </div>
+            </motion.div>
 
             <div className="relative z-10 inline-flex items-center justify-center gap-2">
-              <h1 className="text-2xl font-extrabold tracking-tight text-white leading-tight drop-shadow">
+              <h1 className="type-display text-white drop-shadow">
                 {shopName}
               </h1>
               <BadgeCheck className="h-5 w-5 shrink-0 text-[#E5C158]" />
             </div>
 
             <div className="relative z-10 mt-3 flex justify-center">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4A72C]/45 bg-[#061811]/80 px-3.5 py-1 text-[11px] font-semibold tracking-wider text-[#EBD07D] uppercase">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#D4A72C]/45 bg-[#061811]/80 px-4 py-1 text-xs font-semibold tracking-wider text-[#EBD07D] uppercase">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#E5C158]" />
                 {category}
                 {city ? ` · ${city}` : ''} (Slot: {slug})
@@ -1086,28 +1100,29 @@ export default function PublicHub() {
               </div>
             )}
           </header>
+          </VelocityTiltCard>
 
           <main className="space-y-3">
             {(isSuspended || holdBanner) && (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/50 bg-rose-950/75 px-3.5 py-3 text-xs text-rose-100">
+              <div className="flex items-start gap-2 rounded-2xl border border-rose-500/50 bg-rose-950/75 px-4 py-3 text-xs text-rose-100">
                 <Lock className="h-4 w-4 shrink-0 text-rose-300 mt-0.5" />
                 <span>{holdBanner || 'This shop hub is currently on hold (payment/status lock).'}</span>
               </div>
             )}
 
             {linkNotice && (
-              <div className="rounded-2xl border border-amber-400/40 bg-amber-950/70 px-3.5 py-2.5 text-xs text-amber-100">
+              <div className="rounded-2xl border border-amber-400/40 bg-amber-950/70 px-4 py-2 text-xs text-amber-100">
                 {linkNotice}
               </div>
             )}
 
             {claimedSuccess && (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-950/70 px-3.5 py-2.5 text-xs text-emerald-100">
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-950/70 px-4 py-2 text-xs text-emerald-100">
                 <span>{claimedSuccess}</span>
                 <button
                   type="button"
                   onClick={() => navigate('/login')}
-                  className="shrink-0 rounded-lg bg-[#D4A72C] px-2.5 py-1 font-bold text-[#071B13]"
+                  className="shrink-0 rounded-lg bg-[#D4A72C] px-2 py-1 font-bold text-[#071B13]"
                 >
                   Login
                 </button>
@@ -1115,13 +1130,13 @@ export default function PublicHub() {
             )}
 
             {error && (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-950/70 px-3.5 py-2.5 text-xs text-amber-100">
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-950/70 px-4 py-2 text-xs text-amber-100">
                 <span>{error}</span>
                 <button
                   type="button"
                   onClick={() => fetchHub(true)}
                   disabled={retrying}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D4A72C] px-2.5 py-1 font-bold text-[#071B13]"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D4A72C] px-2 py-1 font-bold text-[#071B13]"
                 >
                   <RefreshCw className={`h-3 w-3 ${retrying ? 'animate-spin' : ''}`} />
                   Retry
@@ -1151,30 +1166,32 @@ export default function PublicHub() {
                 <h2 className="flex items-center gap-2 text-base font-bold text-white">
                   <Gift className="h-4 w-4 shrink-0 text-[#F2D16B]" /> Customer Loyalty &amp; Rewards
                 </h2>
-                <button
-                  type="button"
+                <ElasticReaction
+                  active={stamps > 0}
                   onClick={handleCollectStamp}
-                  className="shrink-0 rounded-full bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-3.5 py-1.5 text-xs font-extrabold text-[#071B13]"
+                  className="shrink-0 rounded-full bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#071B13]"
                 >
                   + Stamp
-                </button>
+                </ElasticReaction>
               </div>
 
               <div>
                 <div className="text-xs font-semibold text-white">
-                  Get 1 Stamp per Visit — {stamps}/6 Stamps Collected!
+                  Get 1 Stamp per Visit — <NumberRoll value={stamps} />/6 Stamps Collected!
                 </div>
-                <div className="text-[11px] text-[#C7D6CC]">
+                <div className="text-xs text-[#C7D6CC]">
                   Next reward: Special Gift / Offer on 6th stamp!
                 </div>
               </div>
 
-              <div className="grid grid-cols-6 gap-1 sm:gap-1.5">
+              <div className="grid grid-cols-6 gap-1 sm:gap-1">
                 {[1, 2, 3, 4, 5, 6].map((n) => {
                   const earned = n <= stamps;
                   return (
-                    <div
+                    <motion.div
                       key={n}
+                      animate={earned ? { scale: [1, 1.14, 1] } : { scale: 1 }}
+                      transition={{ duration: 0.28, ease: 'easeOut' }}
                       className={`flex h-9 sm:h-11 items-center justify-center rounded-full text-xs font-bold ${
                         earned
                           ? 'border border-[#F2D16B] bg-gradient-to-b from-[#E5C158] to-[#A67C1E] text-[#091A12]'
@@ -1182,7 +1199,7 @@ export default function PublicHub() {
                       }`}
                     >
                       {earned ? <Check className="h-4 w-4" /> : n}
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>
@@ -1204,7 +1221,7 @@ export default function PublicHub() {
                   </div>
                 </div>
               </div>
-              <span className="shrink-0 rounded-full bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-4 py-1.5 text-xs font-extrabold text-[#071B13]">
+              <span className="shrink-0 rounded-full bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-4 py-2 text-xs font-extrabold text-[#071B13]">
                 Spin
               </span>
             </button>
@@ -1217,7 +1234,7 @@ export default function PublicHub() {
                 <Bell className="h-4 w-4 text-[#F2D16B]" /> Get Special Offers &amp; Updates
               </div>
 
-              <label className="flex items-start gap-2.5 text-xs text-[#DCE8E0]">
+              <label className="flex items-start gap-2 text-xs text-[#DCE8E0]">
                 <input
                   type="checkbox"
                   checked={optIn}
@@ -1229,7 +1246,7 @@ export default function PublicHub() {
 
               <div className="flex gap-2">
                 <div className="flex flex-1 items-center overflow-hidden rounded-2xl border border-[#D4A72C]/35 bg-[#05140E]">
-                  <span className="border-r border-[#D4A72C]/25 px-3 py-2.5 text-xs font-semibold text-[#9BB0A3]">
+                  <span className="border-r border-[#D4A72C]/25 px-3 py-2 text-xs font-semibold text-[#9BB0A3]">
                     +91
                   </span>
                   <input
@@ -1237,27 +1254,27 @@ export default function PublicHub() {
                     value={mobile}
                     onChange={(e) => setMobile(e.target.value)}
                     placeholder="Enter your mobile number"
-                    className="w-full bg-transparent px-3 py-2.5 text-xs text-white placeholder:text-[#7E9688] focus:outline-none"
+                    className="w-full bg-transparent px-3 py-2 text-xs text-white placeholder:text-[#7E9688] focus:outline-none"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={submittingLead}
-                  className="shrink-0 rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-5 py-2.5 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
+                  className="shrink-0 rounded-2xl bg-gradient-to-b from-[#F0CE68] to-[#C89B2B] px-5 py-2 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
                 >
                   {submittingLead ? '...' : 'Join'}
                 </button>
               </div>
 
-              {leadStatus && <p className="text-[11px] text-emerald-300">{leadStatus}</p>}
-              <p className="text-[11px] text-[#9BB0A3]">
+              {leadStatus && <p className="text-xs text-emerald-300">{leadStatus}</p>}
+              <p className="text-xs text-[#9BB0A3]">
                 We respect your privacy. Direct Google fallback. Unsubscribe in 1 click.
               </p>
             </form>
           </main>
 
           {showBranding && (
-            <footer className="border-t border-[#C9A23F]/35 pt-3 text-center text-[11px] text-[#C7D6CC]">
+            <footer className="border-t border-[#C9A23F]/35 pt-3 text-center text-xs text-[#C7D6CC]">
               <div className="font-semibold text-[#EBD07D]">
                 Powered by Parms Group Company — smarttap.parmsgroup.in
               </div>
@@ -1268,10 +1285,25 @@ export default function PublicHub() {
           )}
         </div>
       </div>
+      </StackRecedeShell>
 
+      <AnimatePresence>
       {upiModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B]/95 p-4 space-y-3 text-slate-100 backdrop-blur-md">
+        <motion.div
+          key="upi-modal"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B]/95 p-4 space-y-3 text-slate-100 backdrop-blur-md"
+          >
             <div className="flex items-center justify-between">
               <span className="text-base font-bold text-[#F2D16B]">Pay · {shopName}</span>
               <button
@@ -1292,33 +1324,42 @@ export default function PublicHub() {
                 value={upiAmount}
                 onChange={(e) => setUpiAmount(e.target.value)}
                 placeholder="e.g. 2000"
-                className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2.5 text-xs text-white focus:border-[#F2D16B] focus:outline-none"
+                className="w-full rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs text-white focus:border-[#F2D16B] focus:outline-none"
               />
             </label>
 
-            <button
-              type="button"
-              disabled={checkoutState.loading}
+            <ProgressButton
+              state={
+                checkoutState.loading
+                  ? 'loading'
+                  : checkoutState.info
+                  ? 'success'
+                  : checkoutState.error
+                  ? 'error'
+                  : 'idle'
+              }
+              idleContent="Pay Parms Direct (Bank Settlement)"
+              loadingLabel="Creating Order..."
+              successLabel="Order Ready"
+              errorLabel="Retry Checkout"
               onClick={handleParmsDirectCheckout}
-              className="flex w-full items-center justify-center rounded-2xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
-            >
-              {checkoutState.loading ? 'Creating Order...' : 'Pay Parms Direct (Bank Settlement)'}
-            </button>
+              className="w-full rounded-2xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
+            />
 
             {checkoutState.info && (
-              <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/60 px-3 py-2 text-[11px] text-emerald-200">
+              <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/60 px-3 py-2 text-xs text-emerald-200">
                 {checkoutState.info}
               </div>
             )}
             {checkoutState.error && (
-              <div className="rounded-2xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-[11px] text-rose-200">
+              <div className="rounded-2xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
                 {checkoutState.error}
               </div>
             )}
 
             {upiId && (
               <div className="border-t border-[#D4A72C]/25 pt-3 space-y-2">
-                <div className="text-[11px] uppercase tracking-wider text-[#9FB3A6]">
+                <div className="text-xs uppercase tracking-wider text-[#9FB3A6]">
                   Optional Shop Owner UPI
                 </div>
                 <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#D4A72C]/35 bg-[#05120D] px-3 py-2 text-xs">
@@ -1326,7 +1367,7 @@ export default function PublicHub() {
                   <button
                     type="button"
                     onClick={handleCopyUpi}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#D4A72C]/20 px-2.5 py-1 text-[11px] text-[#F2D16B]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#D4A72C]/20 px-2 py-1 text-xs text-[#F2D16B]"
                   >
                     {copiedUpi ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                     {copiedUpi ? 'Copied' : 'Copy'}
@@ -1341,13 +1382,28 @@ export default function PublicHub() {
                 </button>
               </div>
             )}
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
+      <AnimatePresence>
       {spinOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B]/95 p-4 text-center backdrop-blur-md space-y-3.5">
+        <motion.div
+          key="spin-modal"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full max-w-xs rounded-3xl border border-[#D4A72C]/60 bg-[#0C261B]/95 p-4 text-center backdrop-blur-md space-y-4"
+          >
             <div className="flex items-center justify-between">
               <span className="text-base font-bold text-[#F2D16B]">Spin &amp; Win</span>
               <button
@@ -1383,13 +1439,15 @@ export default function PublicHub() {
               type="button"
               onClick={handleSpin}
               disabled={spinning}
-              className="w-full rounded-2xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2.5 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
+              className="w-full rounded-2xl bg-gradient-to-r from-[#F0CE68] to-[#C89B2B] py-2 text-xs font-extrabold text-[#071B13] disabled:opacity-60"
             >
               {spinning ? 'Spinning...' : wonReward ? 'Spin Again' : 'Spin Wheel'}
             </button>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
+    </SkeletonHandoff>
   );
 }

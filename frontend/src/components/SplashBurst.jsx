@@ -134,7 +134,7 @@ export default function SplashBurst({
           <div className="text-lg font-extrabold tracking-[0.22em] text-white">
             {brandName}
           </div>
-          <div className="text-[10px] font-semibold tracking-[0.18em] text-[#D4A72C]">
+          <div className="text-xs font-semibold tracking-[0.18em] text-[#D4A72C]">
             {subLabel}
           </div>
           {phase === 'idle' && (

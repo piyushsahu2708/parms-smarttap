@@ -52,7 +52,7 @@ export default function DualQRCard({
   ];
 
   return (
-    <div className="w-full overflow-hidden rounded-2xl border border-slate-800 bg-[#070D17] p-3.5 space-y-3">
+    <div className="w-full overflow-hidden rounded-2xl border border-slate-800 bg-[#070D17] p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-sm font-bold text-white truncate">Dual-QR Print Kit</div>
@@ -62,20 +62,20 @@ export default function DualQRCard({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {cards.map((item) => (
           <div
             key={item.key}
-            className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-800 bg-[#0E1726] p-3 space-y-2.5"
+            className="glass-surface flex min-w-0 flex-col justify-between rounded-2xl p-4 space-y-4"
           >
-            <div className="space-y-2">
+            <div className="space-y-4">
               <span
-                className={`inline-flex w-fit rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${item.badgeClass}`}
+                className={`type-caption inline-flex w-fit rounded-full border px-4 py-1 ${item.badgeClass}`}
               >
                 {item.badge}
               </span>
 
-              <div className="flex items-center justify-center rounded-xl bg-white p-2.5 overflow-hidden aspect-square max-w-[164px] mx-auto w-full">
+              <div className="flex items-center justify-center rounded-xl bg-white p-4 overflow-hidden aspect-square max-w-[176px] mx-auto w-full">
                 <img
                   src={item.src}
                   alt={item.badge}
@@ -87,7 +87,7 @@ export default function DualQRCard({
                 />
               </div>
 
-              <div className="truncate rounded-lg bg-[#070D17] px-2.5 py-1.5 text-[11px] text-slate-300">
+              <div className="type-caption truncate rounded-xl bg-black/40 border border-white/[0.06] px-4 py-2 text-slate-300">
                 {item.url}
               </div>
             </div>
@@ -96,7 +96,7 @@ export default function DualQRCard({
               <button
                 type="button"
                 onClick={() => handleCopy(item.url, item.key)}
-                className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-[#121E30] py-2 text-[11px] font-semibold text-white hover:border-slate-500"
+                className="type-caption inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] font-semibold text-white hover:bg-white/[0.08] transition"
               >
                 {copied === item.key ? (
                   <>
@@ -112,7 +112,7 @@ export default function DualQRCard({
               <a
                 href={item.src}
                 download={item.fileName}
-                className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold ${item.btnClass}`}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-bold ${item.btnClass}`}
               >
                 <Download className="h-3.5 w-3.5" /> PNG
               </a>

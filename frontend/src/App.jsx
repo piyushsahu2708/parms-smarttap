@@ -1,5 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { Toaster } from '@/components/ui/sonner';
 import api from './api';
 import InstallBanner from './components/InstallBanner';
@@ -199,8 +200,9 @@ function PageTransition({ children }) {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <BrowserRouter>
+    <MotionConfig reducedMotion="user">
+      <ErrorBoundary>
+        <BrowserRouter>
         <Toaster richColors position="top-center" />
         <Suspense
           fallback={
@@ -243,5 +245,6 @@ export default function App() {
         <InstallBanner />
       </BrowserRouter>
     </ErrorBoundary>
+    </MotionConfig>
   );
 }

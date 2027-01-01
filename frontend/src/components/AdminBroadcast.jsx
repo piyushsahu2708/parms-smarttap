@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
 import { EmptyState, ListSkeleton } from '@/components/PageSkeletons';
+import { HoldToConfirmButton } from '@/components/motion';
 
 const TEMPLATES = {
   doctor: {
@@ -178,17 +179,17 @@ export default function AdminBroadcast({ apiBase, token }) {
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-300">
+          <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-1 text-slate-300">
             Matched: {customers.length}
           </span>
-          <span className="rounded-full border border-emerald-800/70 bg-emerald-950/60 px-2.5 py-1 text-emerald-300">
+          <span className="rounded-full border border-emerald-800/70 bg-emerald-950/60 px-2 py-1 text-emerald-300">
             Ready (7d): {readyCount}
           </span>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
         <select
           value={category}
           onChange={(e) => {
@@ -196,7 +197,7 @@ export default function AdminBroadcast({ apiBase, token }) {
             setCategory(nextCat);
             applyTemplate(nextCat);
           }}
-          className="sm:col-span-3 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+          className="sm:col-span-3 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm outline-none focus:border-emerald-500"
         >
           <option value="all">All Categories</option>
           {['doctor', 'cafe', 'restaurant', 'gym', 'travels', 'other', ...categories]
@@ -213,14 +214,14 @@ export default function AdminBroadcast({ apiBase, token }) {
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && loadCustomers(category, search)}
           placeholder="Search shop, email, phone..."
-          className="sm:col-span-7 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+          className="sm:col-span-7 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm outline-none focus:border-emerald-500"
         />
 
         <button
           type="button"
           onClick={() => loadCustomers(category, search)}
           disabled={loading}
-          className="sm:col-span-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50"
+          className="sm:col-span-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50"
         >
           {loading ? 'Loading...' : 'Apply'}
         </button>
@@ -238,13 +239,13 @@ export default function AdminBroadcast({ apiBase, token }) {
           <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
             Email Composer
           </span>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1">
             {Object.keys(TEMPLATES).map((k) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => applyTemplate(k)}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs capitalize text-slate-200 hover:bg-slate-700"
+                className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-xs capitalize text-slate-200 hover:bg-slate-700"
               >
                 {k} template
               </button>
@@ -256,7 +257,7 @@ export default function AdminBroadcast({ apiBase, token }) {
           value={subject}
           onChange={(e) => setSubject(e.target.value)}
           placeholder="Subject (supports {shop_name})"
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm outline-none focus:border-emerald-500"
         />
 
         <textarea
@@ -264,7 +265,7 @@ export default function AdminBroadcast({ apiBase, token }) {
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Message body (supports {shop_name}, {slot_code}, {city})"
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm leading-relaxed outline-none focus:border-emerald-500"
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm leading-relaxed outline-none focus:border-emerald-500"
         />
 
         <div className="flex flex-wrap items-center gap-3 pt-1 text-sm">
@@ -288,34 +289,34 @@ export default function AdminBroadcast({ apiBase, token }) {
             Ignore 7-day cooldown
           </label>
 
-          <button
-            type="button"
-            onClick={handleSend}
+          <HoldToConfirmButton
+            onConfirm={handleSend}
             disabled={loading || selectedIds.length === 0 || !message.trim()}
-            className="ml-auto rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            holdingLabel="Hold to send..."
+            className="ml-auto rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
           >
-            {loading ? 'Sending...' : `Send to ${selectedIds.length} selected`}
-          </button>
+            {loading ? 'Sending...' : `Hold to Send (${selectedIds.length})`}
+          </HoldToConfirmButton>
         </div>
       </div>
 
       {/* Results & WhatsApp Queue */}
       {result && (
-        <div className="space-y-2.5 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-sm">
+        <div className="space-y-2 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-sm">
           <div className="flex flex-wrap gap-3 text-xs">
-            <span className="rounded-md bg-emerald-950 px-2.5 py-1 text-emerald-300">
+            <span className="rounded-md bg-emerald-950 px-2 py-1 text-emerald-300">
               Email Sent: <b>{result.email_sent?.length || 0}</b>
             </span>
-            <span className="rounded-md bg-amber-950 px-2.5 py-1 text-amber-300">
+            <span className="rounded-md bg-amber-950 px-2 py-1 text-amber-300">
               Skipped (7d): <b>{result.email_skipped?.length || 0}</b>
             </span>
-            <span className="rounded-md bg-rose-950 px-2.5 py-1 text-rose-300">
+            <span className="rounded-md bg-rose-950 px-2 py-1 text-rose-300">
               Failed: <b>{result.email_failed?.length || 0}</b>
             </span>
           </div>
 
           {result.wa_queue?.length > 0 && (
-            <div className="space-y-1.5 pt-1">
+            <div className="space-y-2 pt-1">
               <p className="text-xs font-semibold text-emerald-400">
                 Selective WhatsApp Queue (tap each owner to send):
               </p>
@@ -326,7 +327,7 @@ export default function AdminBroadcast({ apiBase, token }) {
                     href={item.wa_link}
                     target="_blank"
                     rel="noreferrer"
-                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600"
+                    className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-600"
                   >
                     WhatsApp {item.shop_name}
                   </a>

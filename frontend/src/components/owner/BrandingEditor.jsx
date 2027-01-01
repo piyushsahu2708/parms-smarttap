@@ -338,7 +338,7 @@ export default function BrandingEditor({ shop, onSaved }) {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <form onSubmit={handleSave} className="lg:col-span-7 space-y-5">
+      <form onSubmit={handleSave} className="lg:col-span-7 space-y-6">
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
@@ -347,7 +347,7 @@ export default function BrandingEditor({ shop, onSaved }) {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <label className="text-xs font-medium text-muted-foreground">Shop Name</label>
                 <Input
                   value={form.name}
@@ -355,7 +355,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                   placeholder="Omkar Cafe"
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <label className="text-xs font-medium text-muted-foreground">Category</label>
                 <Input
                   value={form.category}
@@ -366,12 +366,12 @@ export default function BrandingEditor({ shop, onSaved }) {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-medium text-muted-foreground">
                     Banner (Drive link or Upload)
                   </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:bg-muted">
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium hover:bg-muted">
                     <Upload className="h-3 w-3" />
                     {uploadingField === "banner_url" ? "..." : "Upload"}
                     <input
@@ -389,12 +389,12 @@ export default function BrandingEditor({ shop, onSaved }) {
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-medium text-muted-foreground">
                     Logo (Drive link or Upload)
                   </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:bg-muted">
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium hover:bg-muted">
                     <Upload className="h-3 w-3" />
                     {uploadingField === "logo_url" ? "..." : "Upload"}
                     <input
@@ -413,22 +413,22 @@ export default function BrandingEditor({ shop, onSaved }) {
               </div>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-medium text-muted-foreground">
                   Card Background Image (Optional · Default: hub-bg)
                 </label>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   {form.hub_bg_url && (
                     <button
                       type="button"
                       onClick={() => setForm((prev) => ({ ...prev, hub_bg_url: "" }))}
-                      className="text-[11px] text-rose-500 hover:underline"
+                      className="text-xs text-rose-500 hover:underline"
                     >
                       Reset Default
                     </button>
                   )}
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:bg-muted">
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium hover:bg-muted">
                     <Upload className="h-3 w-3" />
                     {uploadingField === "hub_bg_url" ? "..." : "Upload"}
                     <input
@@ -447,7 +447,7 @@ export default function BrandingEditor({ shop, onSaved }) {
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label className="text-xs font-medium text-muted-foreground">
                 Promo / Welcome Text
               </label>
@@ -459,14 +459,14 @@ export default function BrandingEditor({ shop, onSaved }) {
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <Switch
                   checked={form.require_phone_on_review}
                   onCheckedChange={(v) => setForm({ ...form, require_phone_on_review: v })}
                 />
                 <span className="text-xs font-medium">Require WhatsApp number on ReviewHelper</span>
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <Switch
                   checked={form.white_label_footer}
                   onCheckedChange={(v) => setForm({ ...form, white_label_footer: v })}
@@ -532,7 +532,7 @@ export default function BrandingEditor({ shop, onSaved }) {
               <ImageIcon className="h-4 w-4" /> Photo Gallery ({form.gallery_images.length}/8)
             </CardTitle>
             <div className="flex items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted">
                 <Upload className="h-3.5 w-3.5" />
                 {uploadingField === "gallery" ? "..." : "Upload"}
                 <input
@@ -547,7 +547,7 @@ export default function BrandingEditor({ shop, onSaved }) {
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="space-y-2.5">
+          <CardContent className="space-y-2">
             {form.gallery_images.map((img, idx) => (
               <div key={idx} className="flex items-center gap-2">
                 <Input
@@ -626,7 +626,7 @@ export default function BrandingEditor({ shop, onSaved }) {
       <div className="lg:col-span-5">
         <div className="sticky top-4 space-y-2">
           <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
               <Eye className="h-3.5 w-3.5" /> Live /r/{shop?.code || "pt-003"} Preview
             </span>
             <a
@@ -683,7 +683,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                     </span>
                   )}
                 </div>
-                <Badge variant="secondary" className="text-[10px] capitalize">
+                <Badge variant="secondary" className="text-xs capitalize">
                   {form.category}
                 </Badge>
               </div>
@@ -697,7 +697,7 @@ export default function BrandingEditor({ shop, onSaved }) {
                 </p>
               </div>
 
-              <div className="grid grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-5 gap-1">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <div
                     key={n}
@@ -712,14 +712,14 @@ export default function BrandingEditor({ shop, onSaved }) {
                 {form.review_templates.map((tpl, i) => (
                   <span
                     key={tpl.id || i}
-                    className="rounded-full bg-slate-900/90 text-white px-2.5 py-1 text-[10px] font-medium"
+                    className="rounded-full bg-slate-900/90 text-white px-2 py-1 text-xs font-medium"
                   >
                     {tpl.label || `Option ${i + 1}`}
                   </span>
                 ))}
               </div>
 
-              <div className="rounded-xl border border-white/15 bg-slate-900/80 p-2.5 text-[11px] text-slate-100 leading-relaxed">
+              <div className="rounded-xl border border-white/15 bg-slate-900/80 p-2 text-xs text-slate-100 leading-relaxed">
                 {form.review_templates[0]?.text || "Sample review text appears here..."}
               </div>
 
@@ -728,7 +728,7 @@ export default function BrandingEditor({ shop, onSaved }) {
               </div>
 
               {!form.white_label_footer && (
-                <div className="text-center text-[10px] text-slate-300 pt-1">
+                <div className="text-center text-xs text-slate-300 pt-1">
                   Powered by Parms SmartTap
                 </div>
               )}

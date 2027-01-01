@@ -48,55 +48,63 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#040b16] p-4">
+    <div className="glass-canvas min-h-screen flex items-center justify-center p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm space-y-4 rounded-2xl border border-[#D4A72C]/30 bg-[#07152b] p-6 shadow-2xl shadow-[#0F4C9C]/20"
+        className="glass-elevated ambient-glow-gold w-full max-w-sm rounded-3xl p-6 space-y-6"
       >
-        <div className="mb-2 flex flex-col items-center">
+        <div className="flex flex-col items-center text-center gap-2">
           <ParmsLogoMark className="h-14 w-14" />
-          <h1 className="mt-2 text-xl font-bold text-white">Set New Password</h1>
+          <h1 className="type-heading text-white">Set New Password</h1>
+          <p className="type-caption text-slate-400">
+            Choose a strong password of at least 8 characters.
+          </p>
         </div>
 
-        {error && <p className="text-sm text-rose-400 text-center">{error}</p>}
+        {error && (
+          <p className="type-caption rounded-xl border border-rose-500/35 bg-rose-950/50 p-4 text-rose-200 text-center">
+            {error}
+          </p>
+        )}
         {message && (
-          <p className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-3 text-xs text-emerald-200 text-center">
+          <p className="type-caption rounded-xl border border-emerald-500/35 bg-emerald-950/50 p-4 text-emerald-200 text-center">
             {message}
           </p>
         )}
 
-        <input
-          type="password"
-          placeholder="New password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          autoComplete="new-password"
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
-        />
+        <div className="space-y-4">
+          <input
+            type="password"
+            placeholder="New password (min 8 chars)"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            autoComplete="new-password"
+            className="ui-input"
+          />
 
-        <input
-          type="password"
-          placeholder="Confirm new password"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
-          required
-          autoComplete="new-password"
-          className="w-full rounded-xl border border-[#0F4C9C]/40 bg-[#040b16] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4A72C]/70 focus:outline-none"
-        />
+          <input
+            type="password"
+            placeholder="Confirm new password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            required
+            autoComplete="new-password"
+            className="ui-input"
+          />
+        </div>
 
-        <button
-          disabled={loading}
-          className="w-full rounded-xl bg-[#D4A72C] py-2.5 font-semibold text-[#040b16] hover:bg-[#e5ba40] disabled:opacity-60 transition"
-        >
-          {loading ? 'Updating...' : 'Update Password'}
-        </button>
+        <div className="space-y-4">
+          <button disabled={loading} className="ui-btn-primary w-full">
+            {loading ? 'Updating...' : 'Update Password'}
+          </button>
 
-        <p className="text-center text-xs text-slate-400">
-          <Link to="/login" className="text-[#D4A72C] underline hover:text-[#e5ba40]">
-            Back to Login
-          </Link>
-        </p>
+          <p className="type-caption text-center text-slate-400">
+            <Link to="/login" className="text-[#D4A72C] underline underline-offset-4 hover:text-[#e5ba40]">
+              Back to Login
+            </Link>
+          </p>
+        </div>
       </form>
     </div>
   );

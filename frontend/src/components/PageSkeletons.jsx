@@ -69,10 +69,38 @@ export function OwnerDashboardSkeleton() {
 
 export function ListSkeleton({ rows = 3, rowClassName = 'h-14' }) {
   return (
-    <div role="status" aria-label="Loading list" className="space-y-2.5">
+    <div role="status" aria-label="Loading list" className="space-y-2">
       {Array.from({ length: rows }).map((_, i) => (
         <SkeletonBlock key={i} className={`w-full rounded-xl ${rowClassName}`} />
       ))}
+    </div>
+  );
+}
+
+export function AdminDashboardSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading admin console"
+      className="glass-canvas min-h-screen w-full flex"
+    >
+      <div className="hidden lg:block w-60 shrink-0 border-r border-white/[0.08] p-4 space-y-4">
+        <SkeletonBlock className="h-10 w-36 rounded-xl" />
+        <div className="space-y-2">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <SkeletonBlock key={n} className="h-10 w-full rounded-xl" />
+          ))}
+        </div>
+      </div>
+      <div className="flex-1 p-4 lg:p-6 space-y-6">
+        <SkeletonBlock className="h-24 w-full rounded-2xl" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((n) => (
+            <SkeletonBlock key={n} className="h-24 rounded-2xl" />
+          ))}
+        </div>
+        <SkeletonBlock className="h-64 w-full rounded-2xl" />
+      </div>
     </div>
   );
 }
@@ -87,22 +115,22 @@ export function EmptyState({
 }) {
   return (
     <div
-      className={`flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-700/80 bg-[#070D17]/70 px-4 py-7 text-center ${className}`}
+      className={`glass-surface flex flex-col items-center justify-center rounded-2xl border-dashed border-white/[0.14] px-4 py-8 text-center ${className}`}
     >
       {Icon && (
-        <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-[#0E1726] text-emerald-300">
+        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.10] bg-white/[0.04] text-emerald-300">
           <Icon className="h-5 w-5" />
         </div>
       )}
-      <p className="text-sm font-semibold text-slate-200">{title}</p>
+      <p className="type-body font-semibold text-slate-100">{title}</p>
       {description && (
-        <p className="mt-1 max-w-sm text-xs text-slate-400">{description}</p>
+        <p className="type-caption mt-2 max-w-sm text-slate-400">{description}</p>
       )}
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="mt-3.5 inline-flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+          className="type-caption mt-4 inline-flex h-10 items-center justify-center rounded-xl bg-emerald-600 px-4 font-semibold text-white transition hover:bg-emerald-500"
         >
           {actionLabel}
         </button>

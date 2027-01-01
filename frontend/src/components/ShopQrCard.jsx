@@ -54,7 +54,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
   };
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-6 space-y-5">
+    <div className="glass-surface rounded-2xl p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-white flex items-center gap-2">
@@ -66,13 +66,13 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
             <span className="font-mono text-slate-200">{cardCode}</span>
           </p>
         </div>
-        <span className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-[11px] text-slate-300">
+        <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-4 py-1 text-xs text-slate-300">
           NTAG213 Ready
         </span>
       </div>
 
       {isLocalOrigin && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+        <div className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
           <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
           <span>
             Abhi local URL active hai. Printing se pehle{' '}
@@ -82,7 +82,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-[236px_1fr] gap-5 items-center">
+      <div className="grid grid-cols-1 sm:grid-cols-[236px_1fr] gap-6 items-center">
         <div className="flex flex-col items-center justify-center rounded-2xl bg-white p-4">
           <canvas ref={canvasRef} />
           {qrError && <p className="mt-2 text-xs text-rose-600">{qrError}</p>}
@@ -91,12 +91,12 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
         <div className="space-y-4">
           <div>
             <div className="text-xs font-medium text-slate-400">NFC / QR Hub URL</div>
-            <div className="mt-1.5 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs font-mono text-emerald-300 break-all">
+            <div className="mt-2 rounded-xl border border-white/[0.08] bg-black/40 px-4 py-2 text-xs font-mono text-emerald-300 break-all">
               {hubUrl}
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={handleDownloadPng}
@@ -119,7 +119,7 @@ export default function ShopQrCard({ hubUrl, cardCode, shopName }) {
             </button>
           </div>
 
-          <ul className="space-y-1.5 text-xs text-slate-400 list-disc pl-4">
+          <ul className="space-y-2 text-xs text-slate-400 list-disc pl-4">
             <li>
               Pre-printed batch mein sirf <span className="text-slate-200">/s/&lt;code&gt;</span>{' '}
               likho; client ka Google review link DB mein baad mein assign karo.

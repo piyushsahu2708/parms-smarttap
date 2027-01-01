@@ -28,9 +28,18 @@ import {
   X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import api, { clearAuthStorage } from '../api';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
-import { EmptyState } from '@/components/PageSkeletons';
+import { AdminDashboardSkeleton, EmptyState } from '@/components/PageSkeletons';
+import {
+  HoldToConfirmButton,
+  NumberRoll,
+  SkeletonHandoff,
+  StackRecedeShell,
+  TabPill,
+} from '@/components/motion';
+import { hapticDetent } from '@/lib/haptics';
 import { toast } from 'sonner';
 import AdminBroadcast from '../components/AdminBroadcast';
 import DualQRCard from '../components/DualQRCard';
@@ -558,8 +567,8 @@ export default function AdminDashboard() {
     }
   }, [navItems, activeNav]);
 
-  const handlePurgeUnclaimedSlots = async () => {
-    if (!window.confirm('Saare unclaimed/dummy slots aur unke batches clean karein? Claimed shops safe rahenge.')) return;
+  const handlePurgeUnclaimedSlots = async (skipConfirm = false) => {
+    if (!skipConfirm && !window.confirm('Saare unclaimed/dummy slots aur unke batches clean karein? Claimed shops safe rahenge.')) return;
     setPurgingSlots(true);
     clearBanners();
     try {
@@ -888,8 +897,8 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleDeleteShop = async (shop) => {
-    if (!window.confirm(`Delete "${shop.name}" aur uska owner account (agar koi aur shop nahi hai)?`)) return;
+  const handleDeleteShop = async (shop, skipConfirm = false) => {
+    if (!skipConfirm && !window.confirm(`Delete "${shop.name}" aur uska owner account (agar koi aur shop nahi hai)?`)) return;
     setBusyId(shop.id);
     clearBanners();
     try {
@@ -1145,7 +1154,7 @@ export default function AdminDashboard() {
         <span className="min-w-0 break-words">
           <strong>{s.name}</strong> · {s.card_code || '—'} · {s.business_category || 'other'} · {s.status}
           {heldShopIds.has(Number(s.id)) && (
-            <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-200">
+            <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-xs text-rose-200">
               HOLD
             </span>
           )}
@@ -1175,15 +1184,15 @@ export default function AdminDashboard() {
 
   const renderSidebarContent = (onSelectNav) => (
     <>
-      <div className="space-y-5">
+      <div className="space-y-6">
         <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/10 font-extrabold text-emerald-300">
               P
             </div>
             <div className="min-w-0">
               <div className="text-sm font-extrabold tracking-wide text-white truncate">PARMS GROUP</div>
-              <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-400">
+              <div className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> ADMIN PORTAL · LIVE
               </div>
             </div>
@@ -1211,19 +1220,23 @@ export default function AdminDashboard() {
                   setActiveNav(item.id);
                   onSelectNav?.();
                 }}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 font-semibold transition ${
-                  active
-                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                    : 'text-slate-300 hover:bg-slate-800/60'
+                className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2 font-semibold transition ${
+                  active ? 'text-emerald-300' : 'text-slate-300 hover:bg-slate-800/60'
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0 truncate">
+                {active && (
+                  <TabPill
+                    layoutId={onSelectNav ? 'admin-mobile-nav-pill' : 'admin-nav-pill'}
+                    className="border border-emerald-500/35 bg-emerald-500/15"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-2 min-w-0 truncate">
                   <Icon className="h-4 w-4 shrink-0" />
                   <span className="truncate">{item.label}</span>
                 </span>
                 {typeof item.count === 'number' && (
                   <span
-                    className={`ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] tabular-nums ${
+                    className={`relative z-10 ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-xs tabular-nums ${
                       (item.id === 'requests' || item.id === 'staff') && item.count > 0
                         ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                         : 'bg-slate-800 text-slate-300'
@@ -1257,48 +1270,64 @@ export default function AdminDashboard() {
   );
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#070D17] text-slate-100 flex">
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
+    <SkeletonHandoff loading={loading && shops.length === 0 && slots.length === 0} skeleton={<AdminDashboardSkeleton />}>
+    <div className="glass-canvas min-h-screen w-full overflow-x-hidden text-slate-100 flex">
+      <aside className="glass-elevated hidden lg:flex w-60 shrink-0 flex-col justify-between border-y-0 border-l-0 border-r border-white/[0.08] p-4 rounded-none">
         {renderSidebarContent()}
       </aside>
 
+      <AnimatePresence>
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/70" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative z-10 flex w-72 max-w-[82vw] flex-col justify-between border-r border-slate-800 bg-[#0B1220] p-4">
+        <motion.div
+          key="admin-mobile-drawer"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 lg:hidden flex"
+        >
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
+          <motion.aside
+            initial={{ x: '-100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '-100%' }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="glass-elevated relative z-10 flex w-72 max-w-[82vw] flex-col justify-between border-y-0 border-l-0 border-r border-white/[0.10] p-4 rounded-none"
+          >
             {renderSidebarContent(() => setMobileMenuOpen(false))}
-          </aside>
-        </div>
+          </motion.aside>
+        </motion.div>
       )}
+      </AnimatePresence>
 
-      <div className="flex-1 min-w-0 p-3 sm:p-4 lg:p-6 space-y-4 sm:space-y-5">
-        <header className="flex flex-col gap-3">
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="flex items-start gap-2.5 min-w-0">
+      <StackRecedeShell active={Boolean(mobileMenuOpen || selectedQrShop || settleDrawerPayout || showPrintGrid)} className="flex-1 min-w-0 p-4 lg:p-6 space-y-6">
+        <header className="glass-elevated rounded-2xl p-4 flex flex-col gap-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden mt-0.5 shrink-0 rounded-xl border border-slate-700 bg-[#0E1726] p-2 text-slate-100"
+                className="lg:hidden shrink-0 flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.10] bg-white/[0.04] text-slate-100"
                 aria-label="Open menu"
               >
                 <Menu className="h-4 w-4" />
               </button>
               <div className="min-w-0">
-                <h1 className="text-base sm:text-xl lg:text-2xl font-extrabold text-white leading-tight break-words">
+                <h1 className="type-heading text-white break-words">
                   Parms Admin — Directory &amp; Lock Controls
                 </h1>
-                <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 truncate">
+                <p className="type-caption text-slate-400 mt-1 truncate">
                   Role v{me?.role_version ?? 1} · {me?.admin_role || 'ADMIN'} · Pune Operations
                 </p>
               </div>
             </div>
             {(pendingRequestsCount > 0 || pendingEmployeesCount > 0) && (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                 {pendingEmployeesCount > 0 && (
                   <button
                     type="button"
                     onClick={() => setActiveNav('staff')}
-                    className="rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
+                    className="type-caption h-10 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 font-semibold text-emerald-200 hover:bg-emerald-500/25 transition"
                   >
                     {pendingEmployeesCount} Staff Pending
                   </button>
@@ -1307,7 +1336,7 @@ export default function AdminDashboard() {
                   <button
                     type="button"
                     onClick={() => setActiveNav('requests')}
-                    className="rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                    className="type-caption h-10 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 font-semibold text-amber-200 hover:bg-amber-500/25 transition"
                   >
                     {pendingRequestsCount} Pending Requests
                   </button>
@@ -1316,56 +1345,56 @@ export default function AdminDashboard() {
             )}
           </div>
 
-          <div className="-mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto pb-1">
-            <div className="flex w-max sm:w-auto sm:flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
+          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto pb-1">
+            <div className="flex w-max sm:w-auto sm:flex-wrap items-center gap-2">
               {canExportCsv &&
                 ['orders', 'expenses', 'payouts', 'batch-profit', 'qr-scans'].map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => handleDownloadCsv(t)}
-                    className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#0E1726] px-2.5 py-2 text-emerald-200 hover:border-emerald-500/50"
+                    className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] px-4 text-emerald-200 hover:border-emerald-400/40 transition"
                   >
-                    <Download className="h-3.5 w-3.5" /> {t}
+                    <Download className="h-4 w-4" /> {t}
                   </button>
                 ))}
               <button
                 type="button"
                 onClick={() => setActiveNav('broadcast')}
-                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/45 bg-indigo-500/15 px-3 py-2 font-semibold text-indigo-200"
+                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-4 font-semibold text-indigo-200 hover:bg-indigo-500/25 transition"
               >
                 <Send className="h-4 w-4 text-indigo-300" /> Broadcast
               </button>
               <button
                 type="button"
                 onClick={() => setShowPrintGrid((p) => !p)}
-                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-slate-200"
+                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] px-4 font-semibold text-slate-200 hover:bg-white/[0.08] transition"
               >
                 <QrCode className="h-4 w-4 text-emerald-300" /> QR Grid
               </button>
               <button
                 type="button"
                 onClick={handleExportRangePdf}
-                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 font-semibold text-emerald-200"
+                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 font-semibold text-emerald-200 hover:bg-emerald-500/25 transition"
               >
                 <FileDown className="h-4 w-4" /> Range PDF ({rangedSlots.length})
               </button>
               {isOwnerAccess && (
-                <button
-                  type="button"
+                <HoldToConfirmButton
                   disabled={purgingSlots}
-                  onClick={handlePurgeUnclaimedSlots}
-                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                  holdingLabel="Hold to purge..."
+                  onConfirm={() => handlePurgeUnclaimedSlots(true)}
+                  className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60 transition"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {purgingSlots ? 'Purging...' : 'Purge Unclaimed'}
-                </button>
+                  <Trash2 className="h-4 w-4" />
+                  {purgingSlots ? 'Purging...' : 'Hold: Purge Unclaimed'}
+                </HoldToConfirmButton>
               )}
               <button
                 type="button"
                 onClick={() => loadAll(analyticsPeriod)}
                 disabled={loading}
-                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 font-semibold text-white disabled:opacity-60"
+                className="type-caption shrink-0 inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.14] bg-white/[0.06] px-4 font-semibold text-white hover:bg-white/[0.10] disabled:opacity-60 transition"
               >
                 <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
               </button>
@@ -1374,18 +1403,18 @@ export default function AdminDashboard() {
         </header>
 
         {errorMsg && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-200 break-words">
+          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2 text-xs text-rose-200 break-words">
             {errorMsg}
           </div>
         )}
         {statusMsg && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200 break-words">
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2 text-xs text-emerald-200 break-words">
             {statusMsg}
           </div>
         )}
 
         {lastCreatedTokens.length > 0 && (
-          <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0E1726] p-4 space-y-2.5 text-xs">
+          <section className="rounded-2xl border border-[#D4A72C]/45 bg-[#0E1726] p-4 space-y-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-bold text-[#F2D16B]">
                 Generated Access Tokens ({lastCreatedTokens.length}) — Stand ke peeche sticker lagayein
@@ -1399,7 +1428,7 @@ export default function AdminDashboard() {
                       'batch_tokens'
                     )
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-emerald-200"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-200"
                 >
                   {copiedId === 'batch_tokens' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   {copiedId === 'batch_tokens' ? 'Copied All' : 'Copy All'}
@@ -1421,7 +1450,7 @@ export default function AdminDashboard() {
                 >
                   <div className="min-w-0">
                     <div className="font-bold uppercase text-white">{item.code}</div>
-                    <div className="font-mono text-[11px] text-emerald-300 truncate">
+                    <div className="font-mono text-xs text-emerald-300 truncate">
                       {item.access_token || 'Pending'}
                     </div>
                   </div>
@@ -1429,7 +1458,7 @@ export default function AdminDashboard() {
                     <button
                       type="button"
                       onClick={() => handleCopyText(item.access_token, `tok-${item.code}`)}
-                      className="shrink-0 rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-200"
+                      className="shrink-0 rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-200"
                     >
                       {copiedId === `tok-${item.code}` ? 'Copied' : 'Copy'}
                     </button>
@@ -1442,34 +1471,36 @@ export default function AdminDashboard() {
 
         <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
-            <div className="text-[11px] text-slate-400">Total Active Shops</div>
-            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
-              {kpis.active_shops} Shops
+            <div className="text-xs text-slate-400">Total Active Shops</div>
+            <div className="mt-1 text-lg sm:text-[30px] font-extrabold text-white tabular-nums">
+              <NumberRoll value={kpis.active_shops} suffix=" Shops" />
             </div>
-            <div className="mt-1 text-[11px] text-emerald-400">Pune Directory Live</div>
+            <div className="mt-1 text-xs text-emerald-400">Pune Directory Live</div>
           </div>
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
-            <div className="text-[11px] text-slate-400">Total Slots Allocated</div>
-            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
-              {kpis.total_slots}
+            <div className="text-xs text-slate-400">Total Slots Allocated</div>
+            <div className="mt-1 text-lg sm:text-[30px] font-extrabold text-white tabular-nums">
+              <NumberRoll value={kpis.total_slots} />
             </div>
-            <div className="mt-1 text-[11px] text-slate-400">{kpis.dual_qrs} Dual QRs</div>
+            <div className="mt-1 text-xs text-slate-400">
+              <NumberRoll value={kpis.dual_qrs} suffix=" Dual QRs" />
+            </div>
           </div>
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
-            <div className="text-[11px] text-slate-400">Pending Requests</div>
-            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-amber-300 tabular-nums">
-              {pendingRequestsCount + pendingEmployeesCount}
+            <div className="text-xs text-slate-400">Pending Requests</div>
+            <div className="mt-1 text-lg sm:text-[30px] font-extrabold text-amber-300 tabular-nums">
+              <NumberRoll value={pendingRequestsCount + pendingEmployeesCount} />
             </div>
-            <div className="mt-1 text-[11px] text-slate-400">
+            <div className="mt-1 text-xs text-slate-400">
               {pendingRequestsCount} URL · {pendingEmployeesCount} Staff
             </div>
           </div>
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
-            <div className="text-[11px] text-slate-400">Total Payouts Due</div>
-            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-white tabular-nums">
-              {formatInr(kpis.payouts_due_inr)}
+            <div className="text-xs text-slate-400">Total Payouts Due</div>
+            <div className="mt-1 text-lg sm:text-[30px] font-extrabold text-white tabular-nums">
+              <NumberRoll value={kpis.payouts_due_inr} formatter={formatInr} />
             </div>
-            <div className="mt-1 text-[11px] text-slate-400">Commission Ledger</div>
+            <div className="mt-1 text-xs text-slate-400">Commission Ledger</div>
           </div>
         </section>
 
@@ -1482,14 +1513,14 @@ export default function AdminDashboard() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-white">Change Requests &amp; Approvals</h2>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Approve karne par shop ka Google Review URL turant update ho jayega.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => loadAll(analyticsPeriod)}
-                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-1.5 text-emerald-300"
+                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-emerald-300"
               >
                 Reload
               </button>
@@ -1503,11 +1534,11 @@ export default function AdminDashboard() {
                 onAction={() => loadAll(analyticsPeriod)}
               />
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {requests.map((req) => (
                   <div
                     key={req.id}
-                    className="rounded-xl border border-slate-800 bg-[#070D17] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="rounded-xl border border-slate-800 bg-[#070D17] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1515,7 +1546,7 @@ export default function AdminDashboard() {
                           #{req.id} · {req.request_type}
                         </span>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                          className={`rounded-full px-2 py-0.5 text-xs font-semibold uppercase ${
                             req.status === 'pending'
                               ? 'bg-amber-500/20 text-amber-300'
                               : req.status === 'approved'
@@ -1533,7 +1564,7 @@ export default function AdminDashboard() {
                         New URL: <span className="text-emerald-300">{req.requested_value}</span>
                       </div>
                       {req.reason && (
-                        <div className="text-[11px] text-slate-400">Reason: {req.reason}</div>
+                        <div className="text-xs text-slate-400">Reason: {req.reason}</div>
                       )}
                     </div>
 
@@ -1543,7 +1574,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={requestBusyId === req.id}
                           onClick={() => handleReviewRequest(req.id, 'approve')}
-                          className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                          className="rounded-lg bg-emerald-500 px-3 py-2 font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
                         >
                           Approve
                         </button>
@@ -1551,7 +1582,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={requestBusyId === req.id}
                           onClick={() => handleReviewRequest(req.id, 'reject')}
-                          className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                          className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
                         >
                           Reject
                         </button>
@@ -1574,13 +1605,13 @@ export default function AdminDashboard() {
                 <h2 className="flex items-center gap-2 text-sm font-bold text-white">
                   <Layers className="h-4 w-4 text-emerald-400 shrink-0" /> Batch Generate Dummy Slots
                 </h2>
-                <span className="rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[11px] text-amber-300 tabular-nums">
+                <span className="rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-xs text-amber-300 tabular-nums">
                   {normalizePrefix(batchForm.prefix)}
                   {String(batchForm.start).padStart(batchForm.pad || 3, '0')} → {normalizePrefix(batchForm.prefix)}
                   {String(batchForm.end).padStart(batchForm.pad || 3, '0')}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 <label className="min-w-0 space-y-1">
                   <span className="text-slate-400">Prefix</span>
                   <input
@@ -1665,7 +1696,7 @@ export default function AdminDashboard() {
               <button
                 type="submit"
                 disabled={batchBusy}
-                className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
               >
                 {batchBusy
                   ? 'Generating Batch...'
@@ -1679,12 +1710,12 @@ export default function AdminDashboard() {
                   <h2 className="flex items-center gap-2 text-sm font-bold text-white">
                     <Activity className="h-4 w-4 text-emerald-400 shrink-0" /> Live Activity &amp; Tap Analytics
                   </h2>
-                  <p className="text-[11px] text-slate-400 truncate">
+                  <p className="text-xs text-slate-400 truncate">
                     Asia/Kolkata · Bot-filtered
                     {peakPoint ? ` · Peak: ${peakPoint.label} (${peakPoint.total_taps} taps)` : ''}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-emerald-400">● Total Taps</span>
                   <span className="text-amber-400">● Review Clicks</span>
                   <div className="flex rounded-lg border border-slate-700 bg-[#070D17] p-0.5">
@@ -1692,18 +1723,27 @@ export default function AdminDashboard() {
                       <button
                         key={p}
                         type="button"
-                        onClick={() => handlePeriodChange(p)}
-                        className={`rounded-md px-2 py-0.5 font-semibold uppercase ${
-                          analyticsPeriod === p ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
+                        onClick={() => {
+                          hapticDetent('soft');
+                          handlePeriodChange(p);
+                        }}
+                        className={`relative rounded-md px-2 py-0.5 font-semibold uppercase transition ${
+                          analyticsPeriod === p ? 'text-slate-950' : 'text-slate-400 hover:text-white'
                         }`}
                       >
-                        {p}
+                        {analyticsPeriod === p && (
+                          <TabPill
+                            layoutId="admin-analytics-period-pill"
+                            className="rounded-md bg-emerald-500"
+                          />
+                        )}
+                        <span className="relative z-10">{p}</span>
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
-              <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-[#070D17] p-2.5">
+              <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-[#070D17] p-2">
                 <svg
                   viewBox={`0 0 ${dualLineGeometry.width} ${dualLineGeometry.height}`}
                   className="w-full min-w-[280px] sm:min-w-[360px] h-40 sm:h-44"
@@ -1736,7 +1776,7 @@ export default function AdminDashboard() {
                         x={pt.x}
                         y={dualLineGeometry.height - 2}
                         textAnchor="middle"
-                        className="fill-slate-400 text-[10px]"
+                        className="fill-slate-400 text-xs"
                       >
                         {pt.label}
                       </text>
@@ -1753,7 +1793,7 @@ export default function AdminDashboard() {
                   <select
                     value={activeShop?.id || ''}
                     onChange={(e) => setSelectedShopId(Number(e.target.value))}
-                    className="w-full sm:w-auto rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-[11px] text-white"
+                    className="w-full sm:w-auto rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-xs text-white"
                   >
                     {shops.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -1764,19 +1804,19 @@ export default function AdminDashboard() {
                 )}
               </div>
               {activeShop ? (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-extrabold text-white break-words">
                       {activeShop.name}{' '}
                       <span className="text-emerald-300">({activeShop.card_code || '—'})</span>
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
                       {heldShopIds.has(Number(activeShop.id)) && (
-                        <span className="rounded bg-rose-950 border border-rose-500/40 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+                        <span className="rounded bg-rose-950 border border-rose-500/40 px-2 py-0.5 text-xs font-bold text-rose-200">
                           PAYMENT HOLD
                         </span>
                       )}
-                      <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-xs font-semibold text-emerald-300">
                         {activeShop.status}
                       </span>
                     </div>
@@ -1800,14 +1840,14 @@ export default function AdminDashboard() {
                       </button>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1">
                     <input
                       type="text"
                       value={slotInputs[activeShop.id] ?? ''}
                       onChange={(e) =>
                         setSlotInputs((p) => ({ ...p, [activeShop.id]: e.target.value }))
                       }
-                      className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1.5 text-white"
+                      className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-2 text-white"
                     />
                     <button
                       type="button"
@@ -1817,7 +1857,7 @@ export default function AdminDashboard() {
                           card_code: slotInputs[activeShop.id],
                         })
                       }
-                      className="rounded-lg bg-emerald-500 px-2.5 py-1.5 font-bold text-slate-950"
+                      className="rounded-lg bg-emerald-500 px-2 py-2 font-bold text-slate-950"
                     >
                       Re-assign Slot
                     </button>
@@ -1827,7 +1867,7 @@ export default function AdminDashboard() {
                       onClick={() =>
                         handleShopAction(activeShop.id, `/admin/shops/${activeShop.id}/switch-plan/`)
                       }
-                      className="rounded-lg border border-slate-700 px-2.5 py-1.5"
+                      className="rounded-lg border border-slate-700 px-2 py-2"
                     >
                       Switch Plan
                     </button>
@@ -1840,7 +1880,7 @@ export default function AdminDashboard() {
                           `/admin/shops/${activeShop.id}/toggle-review-lock/`
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-2"
                     >
                       {activeShop.review_url_locked ? (
                         <Unlock className="h-3 w-3 text-amber-300" />
@@ -1852,7 +1892,7 @@ export default function AdminDashboard() {
                     <button
                       type="button"
                       onClick={() => setSelectedQrShop(activeShop)}
-                      className="rounded-lg border border-slate-700 px-2.5 py-1.5"
+                      className="rounded-lg border border-slate-700 px-2 py-2"
                     >
                       Get QRs
                     </button>
@@ -1865,20 +1905,20 @@ export default function AdminDashboard() {
                           `/admin/shops/${activeShop.id}/toggle-active/`
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 px-2.5 py-1.5 text-amber-200"
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 px-2 py-2 text-amber-200"
                     >
                       <Power className="h-3 w-3" />{' '}
                       {activeShop.status === 'active' ? 'Suspend' : 'Activate'}
                     </button>
                     {canDeleteShops && (
-                      <button
-                        type="button"
+                      <HoldToConfirmButton
                         disabled={busyId === activeShop.id}
-                        onClick={() => handleDeleteShop(activeShop)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-rose-200"
+                        holdingLabel="Hold..."
+                        onConfirm={() => handleDeleteShop(activeShop, true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/30 px-2 py-2 text-rose-200 disabled:opacity-60"
                       >
-                        <Trash2 className="h-3 w-3" /> Delete
-                      </button>
+                        <Trash2 className="h-3 w-3" /> Hold to Delete
+                      </HoldToConfirmButton>
                     )}
                   </div>
                 </div>
@@ -1887,7 +1927,7 @@ export default function AdminDashboard() {
               )}
             </section>
 
-            <section className="min-w-0 xl:col-span-4 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5 text-xs">
+            <section className="min-w-0 xl:col-span-4 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2 text-xs">
               <h2 className="text-sm font-bold text-white">Plan &amp; Slot Distribution</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div className="flex flex-col items-center gap-1 rounded-xl bg-[#070D17] p-3">
@@ -1897,7 +1937,7 @@ export default function AdminDashboard() {
                       { label: 'Growth', value: planDist.growth, color: '#f59e0b' },
                     ]}
                   />
-                  <span className="text-[11px] text-slate-300 tabular-nums text-center">
+                  <span className="text-xs text-slate-300 tabular-nums text-center">
                     Starter {planDist.starter} · Growth {planDist.growth}
                   </span>
                 </div>
@@ -1909,7 +1949,7 @@ export default function AdminDashboard() {
                       { label: 'Unclaimed', value: slotDist.unclaimed, color: '#475569' },
                     ]}
                   />
-                  <span className="text-[11px] text-slate-300 tabular-nums text-center">
+                  <span className="text-xs text-slate-300 tabular-nums text-center">
                     Active {slotDist.active} · Unclaimed {slotDist.unclaimed}
                   </span>
                 </div>
@@ -1921,7 +1961,7 @@ export default function AdminDashboard() {
               {recentLogs.map((log) => (
                 <div key={log.id} className="rounded-lg bg-[#070D17] px-3 py-2">
                   <div className="font-semibold text-emerald-300 truncate">{log.action}</div>
-                  <div className="text-[10px] text-slate-400 truncate">
+                  <div className="text-xs text-slate-400 truncate">
                     {log.actor || log.actor_username}
                   </div>
                 </div>
@@ -1935,10 +1975,10 @@ export default function AdminDashboard() {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#0E1726] p-3">
               <Tabs value={directoryTab} onValueChange={setDirectoryTab}>
                 <TabsList className="h-auto bg-[#070D17] border border-slate-700 p-0.5 rounded-xl">
-                  <TabsTrigger value="shops" className="px-3 py-1.5 text-xs data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                  <TabsTrigger value="shops" className="px-3 py-2 text-xs data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
                     Shops ({shops.length})
                   </TabsTrigger>
-                  <TabsTrigger value="owners" className="px-3 py-1.5 text-xs data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                  <TabsTrigger value="owners" className="px-3 py-2 text-xs data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
                     Owner Accounts ({owners.length})
                   </TabsTrigger>
                 </TabsList>
@@ -1979,7 +2019,7 @@ export default function AdminDashboard() {
                   filteredOwners.map((own) => (
                     <div
                       key={own.user_id}
-                      className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1992,7 +2032,7 @@ export default function AdminDashboard() {
                           {own.email || 'No email'} · {own.phone || '—'} · {own.city || 'Pune'}
                         </div>
                         {own.shops?.length > 0 && (
-                          <div className="text-[11px] text-emerald-300">
+                          <div className="text-xs text-emerald-300">
                             Shops: {own.shops.map((s) => `${s.name} (${s.card_code || '—'})`).join(', ')}
                           </div>
                         )}
@@ -2002,7 +2042,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={busyId === `owner-${own.user_id}`}
                           onClick={() => handleDeleteOwnerAccount(own)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60 shrink-0"
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60 shrink-0"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           {busyId === `owner-${own.user_id}` ? 'Deleting...' : 'Delete Account'}
@@ -2075,14 +2115,14 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-bold text-white">Employee Approval Requests</h2>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-400">
                     Pending, approved, reject, suspend aur delete actions.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => loadAll(analyticsPeriod)}
-                  className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-1.5 text-emerald-300"
+                  className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-emerald-300"
                 >
                   Reload
                 </button>
@@ -2100,13 +2140,13 @@ export default function AdminDashboard() {
                   {employees.map((emp) => (
                     <div
                       key={emp.id}
-                      className="rounded-xl border border-slate-800 bg-[#070D17] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="rounded-xl border border-slate-800 bg-[#070D17] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-white">{emp.username}</span>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold uppercase ${
                               emp.approval_status === 'pending'
                                 ? 'bg-amber-500/20 text-amber-300'
                                 : emp.approval_status === 'approved'
@@ -2131,7 +2171,7 @@ export default function AdminDashboard() {
                             type="button"
                             disabled={busyId === emp.id}
                             onClick={() => handleEmployeeAction(emp.id, 'approve')}
-                            className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 disabled:opacity-60"
+                            className="rounded-lg bg-emerald-500 px-3 py-2 font-bold text-slate-950 disabled:opacity-60"
                           >
                             Approve
                           </button>
@@ -2141,7 +2181,7 @@ export default function AdminDashboard() {
                             type="button"
                             disabled={busyId === emp.id}
                             onClick={() => handleEmployeeAction(emp.id, 'reject')}
-                            className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 disabled:opacity-60"
+                            className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 disabled:opacity-60"
                           >
                             Reject
                           </button>
@@ -2151,7 +2191,7 @@ export default function AdminDashboard() {
                             type="button"
                             disabled={busyId === emp.id}
                             onClick={() => handleEmployeeAction(emp.id, 'suspend')}
-                            className="rounded-lg border border-amber-500/45 bg-amber-950/40 px-3 py-1.5 font-semibold text-amber-200 disabled:opacity-60"
+                            className="rounded-lg border border-amber-500/45 bg-amber-950/40 px-3 py-2 font-semibold text-amber-200 disabled:opacity-60"
                           >
                             Suspend
                           </button>
@@ -2160,7 +2200,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={busyId === emp.id}
                           onClick={() => handleDeleteEmployee(emp)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 disabled:opacity-60"
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 disabled:opacity-60"
                         >
                           <Trash2 className="h-3.5 w-3.5" /> Delete
                         </button>
@@ -2176,7 +2216,7 @@ export default function AdminDashboard() {
               className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 max-w-2xl"
             >
               <h2 className="text-sm font-bold text-white">Assign Admin Role</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
                   required
@@ -2226,7 +2266,7 @@ export default function AdminDashboard() {
                       <span className="font-semibold text-white break-all">
                         {r.username} · {r.role} · v{r.role_version || 1}
                         {!r.is_active && (
-                          <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-200">
+                          <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-xs text-rose-200">
                             INACTIVE
                           </span>
                         )}
@@ -2236,7 +2276,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={busyId === r.id}
                           onClick={() => handleUpdateRole(r, { is_active: !r.is_active })}
-                          className="rounded-lg border border-slate-700 px-2.5 py-1 text-slate-200"
+                          className="rounded-lg border border-slate-700 px-2 py-1 text-slate-200"
                         >
                           {r.is_active ? 'Disable' : 'Enable'}
                         </button>
@@ -2245,16 +2285,16 @@ export default function AdminDashboard() {
                             type="button"
                             disabled={busyId === r.id}
                             onClick={() => handleRevokeRole(r)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-2.5 py-1 text-rose-200"
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-2 py-1 text-rose-200"
                           >
                             <Trash2 className="h-3 w-3" /> Revoke
                           </button>
                         )}
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-xs">
                       {PERMISSION_FIELDS.map(([key, label]) => (
-                        <label key={key} className="flex items-center gap-1.5 text-slate-300">
+                        <label key={key} className="flex items-center gap-1 text-slate-300">
                           <input
                             type="checkbox"
                             disabled={busyId === r.id}
@@ -2295,7 +2335,7 @@ export default function AdminDashboard() {
                         notes: '',
                       });
                     }}
-                    className="w-fit shrink-0 rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950"
+                    className="w-fit shrink-0 rounded-lg bg-emerald-500 px-3 py-2 font-bold text-slate-950"
                   >
                     Settle
                   </button>
@@ -2348,14 +2388,14 @@ export default function AdminDashboard() {
                   <button
                     type="button"
                     onClick={() => handleAdjustInventory(it.id, -1)}
-                    className="rounded border border-slate-700 px-2.5 py-1"
+                    className="rounded border border-slate-700 px-2 py-1"
                   >
                     -
                   </button>
                   <button
                     type="button"
                     onClick={() => handleAdjustInventory(it.id, 10)}
-                    className="rounded bg-emerald-500 text-slate-950 px-2.5 py-1 font-bold"
+                    className="rounded bg-emerald-500 text-slate-950 px-2 py-1 font-bold"
                   >
                     +10
                   </button>
@@ -2392,7 +2432,7 @@ export default function AdminDashboard() {
             {auditLogs.map((log) => (
               <div
                 key={log.id}
-                className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-2.5 flex flex-col sm:flex-row sm:justify-between gap-1"
+                className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-2 flex flex-col sm:flex-row sm:justify-between gap-1"
               >
                 <span className="break-all">
                   <strong>{log.actor_username}</strong> · {log.action} ({log.target_type}:{log.target_id})
@@ -2413,36 +2453,36 @@ export default function AdminDashboard() {
                 <strong className="text-amber-300">{slotDist.unclaimed}</strong>
               </span>
               {isOwnerAccess && (
-                <button
-                  type="button"
+                <HoldToConfirmButton
                   disabled={purgingSlots}
-                  onClick={handlePurgeUnclaimedSlots}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                  holdingLabel="Hold to purge..."
+                  onConfirm={() => handlePurgeUnclaimedSlots(true)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  {purgingSlots ? 'Purging...' : 'Purge All Unclaimed Slots'}
-                </button>
+                  {purgingSlots ? 'Purging...' : 'Hold: Purge All Unclaimed'}
+                </HoldToConfirmButton>
               )}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
               {sortedSlots.map((sl) => (
                 <div
                   key={sl.code}
-                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 space-y-1.5"
+                  className="rounded-xl border border-slate-800 bg-[#0E1726] p-3 space-y-2"
                 >
                   <div className="font-bold uppercase text-white truncate">{sl.code}</div>
-                  <div className="text-[10px] text-slate-400 truncate">
+                  <div className="text-xs text-slate-400 truncate">
                     {sl.is_claimed ? sl.shop_name : 'Unclaimed Stand'}
                   </div>
                   <div className="flex items-center justify-between gap-1 rounded bg-[#070D17] px-2 py-1">
-                    <span className="font-mono text-[10px] text-emerald-300 truncate">
+                    <span className="font-mono text-xs text-emerald-300 truncate">
                       {sl.access_token || 'No token'}
                     </span>
                     {sl.access_token && (
                       <button
                         type="button"
                         onClick={() => handleCopyText(sl.access_token, `grid-${sl.code}`)}
-                        className="text-[10px] text-slate-300 hover:text-white shrink-0"
+                        className="text-xs text-slate-300 hover:text-white shrink-0"
                       >
                         {copiedId === `grid-${sl.code}` ? '✓' : 'Copy'}
                       </button>
@@ -2463,14 +2503,14 @@ export default function AdminDashboard() {
                   min={1}
                   value={pdfRange.start}
                   onChange={(e) => setPdfRange((p) => ({ ...p, start: Number(e.target.value) || 1 }))}
-                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
+                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-2 text-white"
                 />
                 <input
                   type="number"
                   min={1}
                   value={pdfRange.end}
                   onChange={(e) => setPdfRange((p) => ({ ...p, end: Number(e.target.value) || 1 }))}
-                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-2 text-white"
+                  className="w-24 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-2 text-white"
                 />
                 <button
                   type="button"
@@ -2482,7 +2522,7 @@ export default function AdminDashboard() {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-1.5 text-slate-300">
+                <label className="flex items-center gap-1 text-slate-300">
                   <input
                     type="checkbox"
                     checked={deleteSlotsWithBatch}
@@ -2492,20 +2532,20 @@ export default function AdminDashboard() {
                   <span>Delete pe unclaimed dummy slots bhi hatao</span>
                 </label>
                 {isOwnerAccess && (
-                  <button
-                    type="button"
+                  <HoldToConfirmButton
                     disabled={purgingSlots}
-                    onClick={handlePurgeUnclaimedSlots}
-                    className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                    holdingLabel="Hold..."
+                    onConfirm={() => handlePurgeUnclaimedSlots(true)}
+                    className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
                   >
-                    {purgingSlots ? 'Purging...' : 'Purge Unclaimed'}
-                  </button>
+                    {purgingSlots ? 'Purging...' : 'Hold: Purge Unclaimed'}
+                  </HoldToConfirmButton>
                 )}
                 {batchHistory.length > 0 && (
                   <button
                     type="button"
                     onClick={handleClearLocalBatches}
-                    className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-1.5 text-slate-300 hover:text-white"
+                    className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-slate-300 hover:text-white"
                   >
                     Clear Cache
                   </button>
@@ -2529,7 +2569,7 @@ export default function AdminDashboard() {
                   return (
                     <div
                       key={`${pfx}-${b.start_num}-${b.end_num}-${b.id}`}
-                      className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <div>
                         <div className="font-bold text-white tabular-nums">
@@ -2537,7 +2577,7 @@ export default function AdminDashboard() {
                           {String(b.start_num).padStart(pad, '0')} → {pfx}
                           {String(b.end_num).padStart(pad, '0')}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-xs text-slate-400">
                           {b.city || 'Pune'} · {Number(b.end_num) - Number(b.start_num) + 1} slots · Access tokens PDF cards mein print honge
                         </div>
                       </div>
@@ -2545,7 +2585,7 @@ export default function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() => handleExportBatchPdf(b)}
-                          className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-emerald-400"
+                          className="rounded-lg bg-emerald-500 px-3 py-2 font-bold text-slate-950 hover:bg-emerald-400"
                         >
                           Download / Print PDF
                         </button>
@@ -2553,7 +2593,7 @@ export default function AdminDashboard() {
                           type="button"
                           disabled={deletingBatchId === b.id}
                           onClick={() => handleDeleteBatch(b)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           {deletingBatchId === b.id ? 'Deleting...' : 'Delete'}
@@ -2572,22 +2612,22 @@ export default function AdminDashboard() {
             <div>
               Orders: {orders.length} · Owners: {owners.length} · Staff: {employees.length} · Requests: {requests.length} · Batches: {batchHistory.length} · Timezone: Asia/Kolkata
             </div>
-            <button
-              type="button"
+            <HoldToConfirmButton
               disabled={purgingSlots}
-              onClick={handlePurgeUnclaimedSlots}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+              holdingLabel="Hold to purge..."
+              onConfirm={() => handlePurgeUnclaimedSlots(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              {purgingSlots ? 'Purging Unclaimed Slots...' : 'Purge All Unclaimed Slots'}
-            </button>
+              {purgingSlots ? 'Purging Unclaimed Slots...' : 'Hold: Purge All Unclaimed Slots'}
+            </HoldToConfirmButton>
           </div>
         )}
-      </div>
+      </StackRecedeShell>
 
       {selectedQrShop && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 sm:p-5 space-y-3">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-emerald-500/40 bg-[#0E1726] p-4 sm:p-6 space-y-3">
             <div className="flex justify-between items-center">
               <h3 className="text-sm font-bold text-white truncate">{selectedQrShop.name}</h3>
               <button type="button" onClick={() => setSelectedQrShop(null)}>
@@ -2614,7 +2654,7 @@ export default function AdminDashboard() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <form
             onSubmit={handleSettlePayout}
-            className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-5 text-xs"
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-slate-700 bg-[#0E1726] p-6 text-xs"
           >
             <div className="flex justify-between">
               <h2 className="font-bold text-white">Settle Payout #{settleDrawerPayout.id}</h2>
@@ -2640,7 +2680,7 @@ export default function AdminDashboard() {
             />
             <button
               type="submit"
-              className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950"
+              className="w-full rounded-xl bg-emerald-500 py-2 font-bold text-slate-950"
             >
               Confirm Settlement
             </button>
@@ -2669,7 +2709,7 @@ export default function AdminDashboard() {
                 >
                   <div>{sl.code}</div>
                   {sl.access_token && (
-                    <div className="font-mono text-[10px] text-teal-800 mt-0.5">
+                    <div className="font-mono text-xs text-teal-800 mt-0.5">
                       {sl.access_token}
                     </div>
                   )}
@@ -2680,5 +2720,6 @@ export default function AdminDashboard() {
         </div>
       )}
     </div>
+    </SkeletonHandoff>
   );
 }

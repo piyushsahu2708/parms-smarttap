@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import api from '../api';
 import { EmptyState } from '../components/PageSkeletons';
+import { NumberRoll } from '../components/motion';
+import { hapticDetent } from '../lib/haptics';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -151,6 +153,7 @@ export default function EmployeeDashboard() {
       }2 QRs active).`;
       setMsg(successText);
       toast.success(successText);
+      hapticDetent('success');
       setForm((prev) => ({
         ...INITIAL_ONBOARD_FORM,
         owner_mode: prev.owner_mode,
@@ -226,46 +229,54 @@ export default function EmployeeDashboard() {
   const isExistingOwner = form.owner_mode === 'existing';
 
   return (
-    <div className="min-h-screen bg-[#070D17] text-slate-100 px-4 py-6">
-      <div className="mx-auto max-w-2xl space-y-5">
-        <header className="flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-emerald-300">Parms Sales Field Console</p>
-            <h1 className="text-xl font-bold text-white">Employee Onboarding</h1>
+    <div className="glass-canvas min-h-screen text-slate-100 px-4 py-6">
+      <div className="mx-auto max-w-2xl space-y-6">
+        <header className="glass-elevated flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4">
+          <div className="min-w-0">
+            <p className="type-caption uppercase tracking-[0.14em] text-emerald-300">
+              Parms Sales Field Console
+            </p>
+            <h1 className="type-heading text-white mt-1">Employee Onboarding</h1>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => loadData()}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#0E1726] px-3 py-2 text-xs"
+              className="type-caption inline-flex h-10 items-center gap-1 rounded-xl border border-white/[0.10] bg-white/[0.04] px-4 text-slate-200 hover:bg-white/[0.08] transition"
             >
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+              <RefreshCw className="h-4 w-4" /> Refresh
             </button>
             <button
               type="button"
               onClick={logout}
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+              className="type-caption inline-flex h-10 items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-950/40 px-4 text-rose-200 hover:bg-rose-950/60 transition"
             >
-              <LogOut className="h-3.5 w-3.5" /> Logout
+              <LogOut className="h-4 w-4" /> Logout
             </button>
           </div>
         </header>
 
-        {errMsg && <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 p-3 text-xs text-rose-200">{errMsg}</div>}
-        {msg && <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-3 text-xs text-emerald-200">{msg}</div>}
+        {errMsg && <div className="type-caption rounded-xl border border-rose-500/35 bg-rose-950/50 p-4 text-rose-200">{errMsg}</div>}
+        {msg && <div className="type-caption rounded-xl border border-emerald-500/35 bg-emerald-950/50 p-4 text-emerald-200">{msg}</div>}
 
-        <section className="grid grid-cols-3 gap-2.5 text-xs">
-          <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
-            <div className="text-slate-400">Earned</div>
-            <div className="mt-1 text-base font-extrabold text-white tabular-nums">{formatInr(earnedTotal)}</div>
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="glass-surface rounded-2xl p-4">
+            <div className="type-caption text-slate-400">Earned</div>
+            <div className="type-heading mt-1 text-white tabular-nums">
+              <NumberRoll value={earnedTotal} formatter={formatInr} />
+            </div>
           </div>
           <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
             <div className="text-slate-400">Paid</div>
-            <div className="mt-1 text-base font-extrabold text-emerald-300 tabular-nums">{formatInr(paidTotal)}</div>
+            <div className="mt-1 text-base font-extrabold text-emerald-300 tabular-nums">
+              <NumberRoll value={paidTotal} formatter={formatInr} />
+            </div>
           </div>
           <div className="rounded-xl border border-slate-800 bg-[#0E1726] p-3">
             <div className="text-slate-400">Pending / Due</div>
-            <div className="mt-1 text-base font-extrabold text-amber-300 tabular-nums">{formatInr(dueTotal)}</div>
+            <div className="mt-1 text-base font-extrabold text-amber-300 tabular-nums">
+              <NumberRoll value={dueTotal} formatter={formatInr} />
+            </div>
           </div>
         </section>
 
@@ -275,7 +286,7 @@ export default function EmployeeDashboard() {
           className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
+            <h2 className="flex items-center gap-1 text-sm font-bold text-white">
               <PlusCircle className="h-4 w-4 text-emerald-400" /> Bind Pre-Created Slot &amp; Initial Links
             </h2>
             <Tabs
@@ -283,10 +294,10 @@ export default function EmployeeDashboard() {
               onValueChange={(val) => setForm((prev) => ({ ...prev, owner_mode: val }))}
             >
               <TabsList className="h-auto bg-[#070D17] border border-slate-700 p-0.5 rounded-lg">
-                <TabsTrigger value="new" className="px-2.5 py-1 text-[11px] data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                <TabsTrigger value="new" className="px-2 py-1 text-xs data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
                   New Owner
                 </TabsTrigger>
-                <TabsTrigger value="existing" className="px-2.5 py-1 text-[11px] data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
+                <TabsTrigger value="existing" className="px-2 py-1 text-xs data-[state=active]:bg-emerald-500 data-[state=active]:text-slate-950">
                   Existing Owner
                 </TabsTrigger>
               </TabsList>
@@ -294,12 +305,12 @@ export default function EmployeeDashboard() {
           </div>
 
           {isExistingOwner && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-[11px] text-emerald-200">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200">
               Same owner ke multiple businesses (Hospital, Cloth Store, Restaurant) ke liye existing email/username daalein — naya slot aur dual QR bind hoga.
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select
               name="onboard_card_code"
               autoComplete="off"
@@ -406,7 +417,7 @@ export default function EmployeeDashboard() {
           </div>
 
           <div className="space-y-2 pt-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Hub Links (Priority Order)
             </p>
             <input
@@ -416,7 +427,7 @@ export default function EmployeeDashboard() {
               onChange={(e) => setForm({ ...form, google_review_url: e.target.value })}
               className="w-full rounded-xl border border-slate-700 bg-[#070D17] px-3 py-2 text-xs text-white"
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 type="url"
                 placeholder="2. Website URL (https://...)"
@@ -485,7 +496,7 @@ export default function EmployeeDashboard() {
 
           <button
             disabled={busy || !form.card_code}
-            className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-slate-950 disabled:opacity-60"
+            className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 disabled:opacity-60"
           >
             {busy
               ? 'Onboarding...'
@@ -495,7 +506,7 @@ export default function EmployeeDashboard() {
           </button>
         </form>
 
-        <form onSubmit={handleSlotRequest} autoComplete="off" className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2.5">
+        <form onSubmit={handleSlotRequest} autoComplete="off" className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-2">
           <h2 className="text-sm font-bold text-white">Request Extra Stock Slots</h2>
           <div className="grid grid-cols-3 gap-2">
             <input
@@ -523,7 +534,7 @@ export default function EmployeeDashboard() {
           </div>
         </form>
 
-        <section className="space-y-2.5">
+        <section className="space-y-2">
           <h2 className="text-sm font-bold text-white">My Payout History ({myPayouts.length})</h2>
           {myPayouts.length === 0 ? (
             <EmptyState
@@ -534,7 +545,7 @@ export default function EmployeeDashboard() {
             />
           ) : (
             myPayouts.map((p) => (
-              <div key={p.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs flex items-center justify-between gap-2">
+              <div key={p.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-xs flex items-center justify-between gap-2">
                 <div>
                   <p className="font-bold text-white">
                     {p.period_start} → {p.period_end} · {p.units_sold} units
@@ -552,12 +563,12 @@ export default function EmployeeDashboard() {
           )}
         </section>
 
-        <section className="space-y-2.5">
+        <section className="space-y-2">
           <h2 className="text-sm font-bold text-white">My Onboarded Shops ({myShops.length})</h2>
           {myShops.map((shop) => {
             const isEditing = editingShopId === shop.id;
             return (
-              <div key={shop.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-3.5 text-xs space-y-3">
+              <div key={shop.id} className="rounded-xl border border-slate-800 bg-[#0E1726] p-4 text-xs space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="font-bold text-white">{shop.name}</p>
@@ -570,7 +581,7 @@ export default function EmployeeDashboard() {
                     <button
                       type="button"
                       onClick={() => (isEditing ? setEditingShopId(null) : openEditUrls(shop))}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#070D17] px-2.5 py-1 text-emerald-300 hover:border-emerald-500/50"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-emerald-300 hover:border-emerald-500/50"
                     >
                       {isEditing ? <X className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
                       {isEditing ? 'Cancel' : 'Edit URLs'}
@@ -582,7 +593,7 @@ export default function EmployeeDashboard() {
                 </div>
 
                 {isEditing && (
-                  <div className="rounded-xl border border-slate-800 bg-[#070D17] p-3 space-y-2.5">
+                  <div className="rounded-xl border border-slate-800 bg-[#070D17] p-3 space-y-2">
                     <input
                       type="url"
                       placeholder="Google Review URL (https://...)"
@@ -659,7 +670,7 @@ export default function EmployeeDashboard() {
                       type="button"
                       disabled={savingShopId === shop.id}
                       onClick={() => handleSaveShopUrls(shop.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 disabled:opacity-60"
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 disabled:opacity-60"
                     >
                       <Save className="h-3.5 w-3.5" />
                       {savingShopId === shop.id ? 'Saving...' : 'Save URLs'}
