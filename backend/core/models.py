@@ -13,12 +13,56 @@ def generate_access_token(slot_code: str) -> str:
 
 
 class CardSlot(models.Model):
+    class Status(models.TextChoices):
+        UNCLAIMED = 'UNCLAIMED', 'Unclaimed (Fresh Stock)'
+        ACTIVE = 'ACTIVE', 'Active / Assigned'
+        TRANSFER_PENDING = 'TRANSFER_PENDING', 'Transfer Pending'
+        UNLINKED = 'UNLINKED', 'Unlinked (Previously Assigned Pool)'
+        HOLD = 'HOLD', 'Hold / Quarantine'
+        RETIRED = 'RETIRED', 'Retired'
+
     code = models.CharField(max_length=20, unique=True)
     access_token = models.CharField(max_length=32, unique=True, null=True, blank=True, db_index=True)
+    claim_pin_hash = models.CharField(max_length=255, blank=True, default='')
+    status = models.CharField(
+        max_length=24,
+        choices=Status.choices,
+        default=Status.UNCLAIMED,
+        db_index=True,
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='owned_stands',
+    )
+    token_version = models.PositiveIntegerField(default=1)
+    token_rotated_at = models.DateTimeField(null=True, blank=True)
+    was_previously_assigned = models.BooleanField(default=False, db_index=True)
+    last_owner_snapshot = models.JSONField(default=dict, blank=True)
+    unlinked_at = models.DateTimeField(null=True, blank=True)
+    unlink_reason = models.CharField(max_length=255, blank=True, default='')
     is_assigned = models.BooleanField(default=False)
     is_claimed = models.BooleanField(default=False)
     claimed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def slot_code(self):
+        return self.code
+
+    def rotate_access_token(self):
+        """Increment token_version and issue a fresh unique access token."""
+        self.token_version = (self.token_version or 1) + 1
+        self.token_rotated_at = timezone.now()
+        self.access_token = None
+        for _ in range(10):
+            candidate = generate_access_token(self.code)
+            if not CardSlot.objects.filter(access_token=candidate).exists():
+                self.access_token = candidate
+                break
+        return self.access_token
 
     def ensure_access_token(self):
         if not self.access_token:
@@ -787,3 +831,101 @@ class UserNominee(models.Model):
 
     def __str__(self):
         return f"Nominee({self.user.username} -> {self.nominee_name})"
+
+
+class StandTransferRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'Pending'
+        APPROVED = 'APPROVED', 'Approved'
+        REJECTED = 'REJECTED', 'Rejected'
+        CANCELLED = 'CANCELLED', 'Cancelled'
+
+    stand = models.ForeignKey(
+        CardSlot,
+        on_delete=models.CASCADE,
+        related_name='transfer_requests',
+    )
+    from_owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='outgoing_stand_transfers',
+    )
+    to_owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='incoming_stand_transfers',
+    )
+    to_owner_email = models.EmailField(blank=True, default='')
+    to_owner_phone = models.CharField(max_length=32, blank=True, default='')
+    reason = models.CharField(max_length=500, blank=True, default='')
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='reviewed_stand_transfers',
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['stand', 'status']),
+            models.Index(fields=['status', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f"Transfer({self.stand.code}: {self.from_owner.username} -> {self.to_owner_email or self.to_owner_phone}, {self.status})"
+
+
+class StandAuditLog(models.Model):
+    class Action(models.TextChoices):
+        CLAIMED = 'CLAIMED', 'Claimed'
+        TRANSFER_REQUESTED = 'TRANSFER_REQUESTED', 'Transfer Requested'
+        TRANSFER_APPROVED = 'TRANSFER_APPROVED', 'Transfer Approved'
+        TRANSFER_REJECTED = 'TRANSFER_REJECTED', 'Transfer Rejected'
+        TRANSFER_CANCELLED = 'TRANSFER_CANCELLED', 'Transfer Cancelled'
+        UNLINKED = 'UNLINKED', 'Unlinked'
+        RECYCLED = 'RECYCLED', 'Recycled'
+        TOKEN_ROTATED = 'TOKEN_ROTATED', 'Token Rotated'
+        HOLD = 'HOLD', 'Moved to Hold'
+        RETIRED = 'RETIRED', 'Retired'
+        HARD_DELETED = 'HARD_DELETED', 'Hard Deleted'
+
+    stand = models.ForeignKey(
+        CardSlot,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='lifecycle_logs',
+    )
+    slot_code_snapshot = models.CharField(max_length=32, db_index=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='stand_audit_actions',
+    )
+    action = models.CharField(max_length=24, choices=Action.choices, db_index=True)
+    meta_json = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['slot_code_snapshot', '-created_at']),
+            models.Index(fields=['action', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f"StandAudit({self.slot_code_snapshot}, {self.action})"

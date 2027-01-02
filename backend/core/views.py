@@ -781,6 +781,12 @@ def _serialize_shop_with_user(shop, fallback_user=None):
     data['account_email'] = active_user.email if active_user else ''
     data['onboarded_by_username'] = shop.onboarded_by.username if shop.onboarded_by else ''
     data['is_claimed'] = not _is_dummy_slot_shop(shop, active_user)
+    if shop.card_slot_id and shop.card_slot:
+        data['stand_status'] = shop.card_slot.status
+        data['token_version'] = int(shop.card_slot.token_version or 1)
+    else:
+        data['stand_status'] = ''
+        data['token_version'] = 1
     return data
 
 

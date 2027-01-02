@@ -44,6 +44,7 @@ import {
 import { hapticDetent } from '@/lib/haptics';
 import { toast } from 'sonner';
 import AdminBroadcast from '../components/AdminBroadcast';
+import StandLifecyclePanel from '../components/admin/StandLifecyclePanel';
 import DualQRCard from '../components/DualQRCard';
 import { renderQrToDataUrl } from '@/lib/qrUtils';
 import { downloadSlotsRangePdf } from '@/lib/pdfExport';
@@ -558,6 +559,7 @@ export default function AdminDashboard() {
       { id: 'shops', label: 'Shops & Directory', icon: Store, count: shops.length, show: true },
       { id: 'broadcast', label: 'Broadcast', icon: Send, count: shops.length, show: true },
       { id: 'qr-grid', label: 'QR Grid & Stands', icon: QrCode, count: sortedSlots.length, show: true },
+      { id: 'stands-lifecycle', label: 'Stand Lifecycle', icon: Layers, count: sortedSlots.length, show: true },
       { id: 'pdf-gen', label: 'Range PDF Generator', icon: Printer, count: batchHistory.length, show: true },
       { id: 'staff', label: 'Staff Management', icon: Users, count: pendingEmployeesCount || employees.length, show: isOwnerAccess },
       { id: 'payouts', label: 'Payouts', icon: Wallet, count: pendingPayoutsCount, show: canViewFinance || canSettlePayouts },
@@ -2541,6 +2543,10 @@ export default function AdminDashboard() {
               </div>
             ))}
           </div>
+        )}
+
+        {activeNav === 'stands-lifecycle' && (
+          <StandLifecyclePanel isSuperAdmin={Boolean(me?.admin_role === 'SUPER_ADMIN' || me?.is_superuser)} />
         )}
 
         {activeNav === 'qr-grid' && (

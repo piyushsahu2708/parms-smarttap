@@ -1856,3 +1856,181 @@ class Phase3RetentionAccuracyAndReceiptTests(TestCase):
             res2 = self.client.get(url)
         self.assertEqual(res2.status_code, 200)
         self.assertEqual(res2.data['issuer']['gstin'], '27AAACP1234A1Z5')
+
+
+class StandLifecycleTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.hashers import make_password
+        from .models import AdminRoleAssignment, CardSlot, Shop
+
+        self.client = APIClient()
+        self.owner_a = User.objects.create_user(username='life_owner_a', email='a@example.com', password='Password!123')
+        self.owner_b = User.objects.create_user(username='life_owner_b', email='b@example.com', password='Password!123')
+        self.admin = User.objects.create_user(username='life_admin', email='adm@example.com', password='Password!123', is_staff=True)
+        self.super_admin = User.objects.create_user(
+            username='life_super', email='sup@example.com', password='Password!123', is_staff=True, is_superuser=True
+        )
+        AdminRoleAssignment.objects.create(user=self.admin, role=AdminRoleAssignment.Role.CO_ADMIN, is_active=True)
+        AdminRoleAssignment.objects.create(user=self.super_admin, role=AdminRoleAssignment.Role.SUPER_ADMIN, is_active=True)
+
+        self.fresh_stand = CardSlot.objects.create(
+            code='pt-901',
+            status=CardSlot.Status.UNCLAIMED,
+            claim_pin_hash=make_password('123456'),
+        )
+        self.active_stand = CardSlot.objects.create(
+            code='pt-902',
+            status=CardSlot.Status.ACTIVE,
+            owner=self.owner_a,
+            is_claimed=True,
+            is_assigned=True,
+            token_version=1,
+        )
+        self.shop_a = Shop.objects.create(
+            owner=self.owner_a,
+            card_slot=self.active_stand,
+            name='Alpha Stand Shop',
+            city='Pune',
+            status='active',
+        )
+
+    def test_public_tap_unclaimed_returns_200_no_pii(self):
+        res = self.client.get(reverse('public_tap', kwargs={'slot_code': 'pt-901'}))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['state'], 'unassigned')
+        self.assertTrue(res.data['contact_support'])
+        self.assertNotIn('owner_email', res.data)
+
+    def test_claim_requires_pin_and_rotates_token(self):
+        self.client.force_authenticate(user=self.owner_b)
+        bad = self.client.post(reverse('stand_claim'), {'slot_code': 'pt-901'}, format='json')
+        self.assertIn(bad.status_code, (400, 403))
+
+        wrong_pin = self.client.post(reverse('stand_claim'), {'slot_code': 'pt-901', 'claim_pin': '000000'}, format='json')
+        self.assertEqual(wrong_pin.status_code, 403)
+
+        ok = self.client.post(reverse('stand_claim'), {'slot_code': 'pt-901', 'claim_pin': '123456'}, format='json')
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.data['status'], 'ACTIVE')
+        self.assertEqual(ok.data['token_version'], 2)
+
+    def test_token_rotation_invalidates_old_bound_token(self):
+        from .stand_lifecycle_views import issue_bound_stand_token
+
+        old_tok = issue_bound_stand_token(self.active_stand, self.owner_a.id)
+        ok_before = self.client.get(f"{reverse('public_tap', kwargs={'slot_code': 'pt-902'})}?t={old_tok}")
+        self.assertEqual(ok_before.status_code, 200)
+        self.assertTrue(ok_before.data['token_valid'])
+
+        self.client.force_authenticate(user=self.owner_a)
+        rot = self.client.post(reverse('stand_rotate_token', kwargs={'slot_code': 'pt-902'}), {}, format='json')
+        self.assertEqual(rot.status_code, 200)
+        self.assertEqual(rot.data['token_version'], 2)
+
+        self.client.force_authenticate(user=None)
+        stale = self.client.get(f"{reverse('public_tap', kwargs={'slot_code': 'pt-902'})}?t={old_tok}")
+        self.assertEqual(stale.status_code, 403)
+        self.assertFalse(stale.data['token_valid'])
+
+    def test_transfer_cancel_approve_and_bucket_moves(self):
+        self.client.force_authenticate(user=self.owner_a)
+        req1 = self.client.post(
+            reverse('stand_transfer_request', kwargs={'slot_code': 'pt-902'}),
+            {'to_owner_email': 'b@example.com', 'reason': 'Sold shop'},
+            format='json',
+        )
+        self.assertEqual(req1.status_code, 201)
+        self.assertEqual(req1.data['status'], 'TRANSFER_PENDING')
+
+        cancel = self.client.post(reverse('stand_transfer_cancel', kwargs={'slot_code': 'pt-902'}), {}, format='json')
+        self.assertEqual(cancel.status_code, 200)
+        self.assertEqual(cancel.data['status'], 'ACTIVE')
+
+        req2 = self.client.post(
+            reverse('stand_transfer_request', kwargs={'slot_code': 'pt-902'}),
+            {'to_owner_email': 'b@example.com', 'reason': 'Final handover'},
+            format='json',
+        )
+        self.assertEqual(req2.status_code, 201)
+        tr_id = req2.data['id']
+
+        self.client.force_authenticate(user=self.admin)
+        app = self.client.post(reverse('admin_transfer_approve', kwargs={'req_id': tr_id}), {}, format='json')
+        self.assertEqual(app.status_code, 200)
+        self.assertEqual(app.data['status'], 'ACTIVE')
+        self.assertEqual(app.data['owner_id'], self.owner_b.id)
+        self.assertGreaterEqual(app.data['token_version'], 2)
+
+    def test_unlink_recycle_and_super_admin_hard_delete(self):
+        from .models import CardSlot, StandAuditLog
+
+        # Unlink moves to previously_assigned pool with snapshot
+        self.client.force_authenticate(user=self.admin)
+        un = self.client.post(
+            reverse('admin_stand_unlink', kwargs={'slot_code': 'pt-902'}),
+            {'reason': 'Returned stand'},
+            format='json',
+        )
+        self.assertEqual(un.status_code, 200)
+        self.assertEqual(un.data['status'], 'UNLINKED')
+        self.assertTrue(un.data['was_previously_assigned'])
+        self.assertEqual(un.data['last_owner_snapshot']['shop_name'], 'Alpha Stand Shop')
+
+        pool = self.client.get(f"{reverse('admin_stands_bucket')}?bucket=previously_assigned")
+        self.assertEqual(pool.status_code, 200)
+        self.assertIn('pt-902', [s['slot_code'] for s in pool.data['stands']])
+
+        # Public tap on unlinked stand returns clean 200, zero PII
+        tap = self.client.get(reverse('public_tap', kwargs={'slot_code': 'pt-902'}))
+        self.assertEqual(tap.status_code, 200)
+        self.assertEqual(tap.data['state'], 'unassigned')
+        self.assertNotIn('Alpha Stand Shop', str(tap.data))
+
+        # Non-super-admin blocked from permanent delete
+        denied = self.client.delete(
+            reverse('admin_stand_permanent_delete', kwargs={'slot_code': 'pt-902'}),
+            {'confirm_slot_code': 'pt-902'},
+            format='json',
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        # Recycle resets to UNCLAIMED with fresh claim_pin
+        rec = self.client.post(reverse('admin_stand_recycle', kwargs={'slot_code': 'pt-902'}), {}, format='json')
+        self.assertEqual(rec.status_code, 200)
+        self.assertEqual(rec.data['status'], 'UNCLAIMED')
+        self.assertTrue(rec.data['claim_pin'])
+
+        # Move to HOLD so Super Admin can guarded hard-delete
+        self.client.post(reverse('admin_stand_hold', kwargs={'slot_code': 'pt-902'}), {}, format='json')
+        self.client.force_authenticate(user=self.super_admin)
+
+        bad_confirm = self.client.delete(
+            reverse('admin_stand_permanent_delete', kwargs={'slot_code': 'pt-902'}),
+            {'confirm_slot_code': 'WRONG'},
+            format='json',
+        )
+        self.assertEqual(bad_confirm.status_code, 400)
+
+        deleted = self.client.delete(
+            reverse('admin_stand_permanent_delete', kwargs={'slot_code': 'pt-902'}),
+            {'confirm_slot_code': 'pt-902'},
+            format='json',
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(CardSlot.objects.filter(code='pt-902').exists())
+        audit = StandAuditLog.objects.filter(slot_code_snapshot='PT-902', action='HARD_DELETED').first()
+        self.assertIsNotNone(audit)
+        self.assertEqual(audit.meta_json['last_owner_snapshot']['shop_name'], 'Alpha Stand Shop')
+
+    def test_account_deactivate_unlinks_all_owned_stands(self):
+        from .models import CardSlot
+
+        self.client.force_authenticate(user=self.owner_a)
+        res = self.client.post(reverse('account_deactivate'), {'reason': 'Closing business'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.owner_a.refresh_from_db()
+        self.assertFalse(self.owner_a.is_active)
+        self.active_stand.refresh_from_db()
+        self.assertEqual(self.active_stand.status, CardSlot.Status.UNLINKED)
+        self.assertTrue(self.active_stand.was_previously_assigned)
+        self.assertIsNone(self.active_stand.owner)

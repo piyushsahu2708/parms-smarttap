@@ -58,6 +58,7 @@ import {
 import { hapticDetent } from '../lib/haptics';
 import BrandingEditor from '@/components/owner/BrandingEditor';
 import FollowupDueList from '@/components/owner/FollowupDueList';
+import StandSecurityCard from '@/components/owner/StandSecurityCard';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 
 const ACTIVE_SHOP_STORAGE_KEY = 'parms_active_shop_id';
@@ -1859,6 +1860,16 @@ export default function OwnerDashboard() {
                 <LogOut className="h-4 w-4" /> Sign Out
               </button>
             </GlassCard>
+
+            {hasAssignedSlot && (
+              <StandSecurityCard
+                slotCode={rawSlotCode}
+                standStatus={shop?.stand_status || 'ACTIVE'}
+                tokenVersion={shop?.token_version || 1}
+                onUpdated={() => selectShopById(shop?.id)}
+                onDeactivated={handleLogout}
+              />
+            )}
 
             {/* Data Rights & Nominee Card (Section 14, Rule 14(4)) */}
             <form

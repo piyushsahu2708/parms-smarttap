@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from . import views
+from . import stand_lifecycle_views, views
 
 urlpatterns = [
     path('health/', views.health_check, name='health_check'),
@@ -90,4 +90,21 @@ urlpatterns = [
     path('admin/grievances/', views.admin_grievance_list_view, name='admin_grievance_list'),
     path('admin/grievances/<int:grievance_id>/', views.admin_grievance_detail_view, name='admin_grievance_detail'),
     path('orders/<int:order_id>/receipt/', views.order_receipt_view, name='order_receipt'),
+    # Stand Lifecycle, Previously Assigned Pool, Transfers, Token Rotation & Guarded Hard-Delete
+    path('tap/<str:slot_code>/', stand_lifecycle_views.public_tap_view, name='public_tap'),
+    path('stands/claim/', stand_lifecycle_views.owner_stand_claim_view, name='stand_claim'),
+    path('stands/<str:slot_code>/transfer-request/', stand_lifecycle_views.owner_transfer_request_view, name='stand_transfer_request'),
+    path('stands/<str:slot_code>/transfer-cancel/', stand_lifecycle_views.owner_transfer_cancel_view, name='stand_transfer_cancel'),
+    path('stands/<str:slot_code>/rotate-token/', stand_lifecycle_views.owner_rotate_token_view, name='stand_rotate_token'),
+    path('account/deactivate/', stand_lifecycle_views.account_deactivate_view, name='account_deactivate'),
+    path('admin/stands/', stand_lifecycle_views.admin_stands_bucket_view, name='admin_stands_bucket'),
+    path('admin/transfers/', stand_lifecycle_views.admin_transfers_list_view, name='admin_transfers_list'),
+    path('admin/transfers/<int:req_id>/approve/', stand_lifecycle_views.admin_transfer_approve_view, name='admin_transfer_approve'),
+    path('admin/transfers/<int:req_id>/reject/', stand_lifecycle_views.admin_transfer_reject_view, name='admin_transfer_reject'),
+    path('admin/stands/<str:slot_code>/unlink/', stand_lifecycle_views.admin_stand_unlink_view, name='admin_stand_unlink'),
+    path('admin/stands/<str:slot_code>/reassign/', stand_lifecycle_views.admin_stand_reassign_view, name='admin_stand_reassign'),
+    path('admin/stands/<str:slot_code>/recycle/', stand_lifecycle_views.admin_stand_recycle_view, name='admin_stand_recycle'),
+    path('admin/stands/<str:slot_code>/hold/', stand_lifecycle_views.admin_stand_hold_view, name='admin_stand_hold'),
+    path('admin/stands/<str:slot_code>/retire/', stand_lifecycle_views.admin_stand_retire_view, name='admin_stand_retire'),
+    path('admin/stands/<str:slot_code>/permanent-delete/', stand_lifecycle_views.admin_stand_permanent_delete_view, name='admin_stand_permanent_delete'),
 ]
