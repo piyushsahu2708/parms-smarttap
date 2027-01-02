@@ -168,10 +168,15 @@ function formatInr(val) {
 function extractApiError(err, fallback) {
   const status = err?.response?.status;
   const data = err?.response?.data;
-  const detail =
-    typeof data === 'string'
-      ? data.slice(0, 140)
-      : data?.detail || data?.message || data?.error || '';
+  let detail = '';
+  if (typeof data === 'string') {
+    const looksLikeHtml = /<!doctype|<html|<head|<body/i.test(data);
+    detail = looksLikeHtml
+      ? 'Server encountered an unexpected error. Please try again shortly.'
+      : data.trim().slice(0, 180);
+  } else if (data && typeof data === 'object') {
+    detail = data.detail || data.message || data.error || '';
+  }
   if (status && detail) return `${fallback} (HTTP ${status}): ${detail}`;
   if (status) return `${fallback} (HTTP ${status}).`;
   return `${fallback}: ${err?.message || 'Network error'}`;
@@ -252,6 +257,7 @@ export default function AdminDashboard() {
   const [staleDeactivations, setStaleDeactivations] = useState([]);
   const [lifecycleRefreshKey, setLifecycleRefreshKey] = useState(0);
   const [lifecycleInitialBucket, setLifecycleInitialBucket] = useState('active');
+  const [deleteOwnerTarget, setDeleteOwnerTarget] = useState(null);
   const [requestBusyId, setRequestBusyId] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [slotInputs, setSlotInputs] = useState({});
@@ -486,6 +492,8 @@ export default function AdminDashboard() {
 
       if (shopList.length > 0) {
         setSelectedShopId((prev) => (prev && shopList.some((s) => s.id === prev) ? prev : shopList[0].id));
+      } else {
+        setSelectedShopId(null);
       }
 
       const nextInputs = {};
@@ -668,29 +676,30 @@ export default function AdminDashboard() {
 
   const handleDeleteOwnerAccount = async (ownerRow) => {
     if (!ownerRow?.user_id) return;
-    if (
-      !window.confirm(
-        `Delete business owner account "${ownerRow.username}" (${ownerRow.email || 'no email'}) aur uski ${
-          ownerRow.shops_count || 0
-        } shops?`
-      )
-    ) {
-      return;
-    }
     setBusyId(`owner-${ownerRow.user_id}`);
     clearBanners();
     try {
       const res = await api.delete(resolvePath(`/admin/owners/${ownerRow.user_id}/`), {
         headers: getAuthHeaders(),
       });
-      setStatusMsg(res?.data?.detail || `Owner "${ownerRow.username}" deleted.`);
+      const msg = res?.data?.detail || `Owner "${ownerRow.username}" deleted.`;
+      setStatusMsg(msg);
+      toast.success(msg);
+      const deletedShopIds = new Set((ownerRow.shops || []).map((s) => s.id));
+      if (deletedShopIds.size > 0) {
+        setSelectedShopId((prev) => (prev && deletedShopIds.has(prev) ? null : prev));
+      }
+      setDeleteOwnerTarget(null);
+      setLifecycleRefreshKey((k) => k + 1);
       await loadAll(analyticsPeriod);
     } catch (err) {
       if (err?.response?.status === 401) {
         handleLogout();
         return;
       }
-      setErrorMsg(extractApiError(err, 'Owner account delete failed'));
+      const msg = extractApiError(err, 'Owner account delete failed');
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -2369,6 +2378,11 @@ export default function AdminDashboard() {
                           <Badge variant="outline" className="border-[#34D399]/[0.28] text-emerald-300">
                             {own.shops_count} {own.shops_count === 1 ? 'Shop' : 'Shops'}
                           </Badge>
+                          {own.is_active === false && (
+                            <Badge variant="outline" className="border-rose-500/35 bg-rose-950/30 text-rose-300">
+                              Inactive
+                            </Badge>
+                          )}
                         </div>
                         <div className="text-slate-400 break-all">
                           {own.email || 'No email'} · {own.phone || '—'} · {own.city || 'Pune'}
@@ -2383,11 +2397,11 @@ export default function AdminDashboard() {
                         <button
                           type="button"
                           disabled={busyId === `owner-${own.user_id}`}
-                          onClick={() => handleDeleteOwnerAccount(own)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60 shrink-0"
+                          onClick={() => setDeleteOwnerTarget(own)}
+                          className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60 shrink-0"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          {busyId === `owner-${own.user_id}` ? 'Deleting...' : 'Delete Account'}
+                          {busyId === `owner-${own.user_id}` ? 'Processing...' : own.is_active === false ? 'Clean Up / Delete' : 'Delete Account'}
                         </button>
                       )}
                     </div>
@@ -3260,6 +3274,85 @@ export default function AdminDashboard() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {deleteOwnerTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-owner-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (busyId !== `owner-${deleteOwnerTarget.user_id}`) setDeleteOwnerTarget(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-2xl border border-rose-500/40 bg-[rgba(11,24,20,0.97)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="delete-owner-title" className="text-sm font-bold text-rose-300">
+                  {deleteOwnerTarget.is_active === false
+                    ? 'Clean Up / Delete Owner Account'
+                    : 'Delete Owner Account'}
+                </h3>
+                <p className="mt-0.5 text-xs text-[#9FB0AA] break-all">
+                  {deleteOwnerTarget.username}
+                  {deleteOwnerTarget.email ? ` · ${deleteOwnerTarget.email}` : ''}
+                </p>
+              </div>
+              <Badge variant="outline" className="shrink-0 border-amber-400/40 bg-amber-500/12 text-amber-200">
+                {deleteOwnerTarget.shops_count || 0}{' '}
+                {(deleteOwnerTarget.shops_count || 0) === 1 ? 'Shop' : 'Shops'}
+              </Badge>
+            </div>
+
+            {Array.isArray(deleteOwnerTarget.shops) && deleteOwnerTarget.shops.length > 0 && (
+              <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-white/[0.08] bg-[#0A1412] p-3 text-xs">
+                {deleteOwnerTarget.shops.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between gap-2 text-[#C8D5D0]">
+                    <span className="truncate font-medium text-[#F4F7F6]">{s.name}</span>
+                    <span className="shrink-0 font-mono text-[11px] text-[#34D399]">
+                      {s.card_code || 'No slot'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <p className="text-xs leading-relaxed text-[#C8D5D0]">
+              All linked stands will be detached and moved to the{' '}
+              <strong className="text-amber-200">UNLINKED / Previously Assigned Pool</strong> with{' '}
+              <strong className="text-[#E5C76B]">rotated tokens</strong>, and open transfer requests
+              will be cancelled. If historical orders, payouts, or transfer logs exist, this account
+              will be safely deactivated (<code className="text-[#34D399]">is_active=False</code>)
+              so financial history stays intact.
+            </p>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busyId === `owner-${deleteOwnerTarget.user_id}`}
+                onClick={() => setDeleteOwnerTarget(null)}
+                className="min-h-[44px] rounded-xl border border-white/[0.12] px-4 text-xs font-semibold text-[#9FB0AA] hover:text-white disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === `owner-${deleteOwnerTarget.user_id}`}
+                onClick={() => handleDeleteOwnerAccount(deleteOwnerTarget)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {busyId === `owner-${deleteOwnerTarget.user_id}`
+                  ? 'Processing...'
+                  : 'Confirm & Unlink Stands'}
+              </button>
+            </div>
           </div>
         </div>
       )}

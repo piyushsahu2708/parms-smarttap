@@ -2977,48 +2977,114 @@ def admin_owner_accounts_view(request):
 @api_view(['DELETE'])
 @permission_classes([IsSuperAdmin])
 def admin_delete_owner_account_view(request, user_id):
+    from django.db import IntegrityError
+    from django.db.models import ProtectedError, Q
+    from .models import StandAuditLog, StandTransferRequest
+
     target_user = get_object_or_404(User, id=user_id)
     if target_user.is_staff or target_user.is_superuser:
         return Response({'detail': 'Admin/staff accounts cannot be deleted here.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    with transaction.atomic():
-        from .models import StandAuditLog, StandTransferRequest
+    try:
+        with transaction.atomic():
+            owned_shops = list(
+                Shop.objects.select_for_update().select_related('card_slot').filter(owner=target_user)
+            )
+            owned_shop_ids = [s.id for s in owned_shops]
+            freed_slots = 0
+            freed_slot_codes = []
+            handled_slot_ids = set()
+            username = target_user.username
+            owner_email = target_user.email or ''
+            actor_snapshot = (request.user.email or request.user.username) if getattr(request.user, 'is_authenticated', False) else 'system'
+            target_actor_snapshot = owner_email or username
+            now = timezone.now()
 
-        owned_shops = list(Shop.objects.select_related('card_slot').filter(owner=target_user))
-        freed_slots = 0
-        freed_slot_codes = []
-        username = target_user.username
-        owner_email = target_user.email or ''
-        now = timezone.now()
+            # Check whether protected financial/audit history requires soft-deactivation
+            orders_count = SalesOrder.objects.filter(shop_id__in=owned_shop_ids).count() if owned_shop_ids else 0
+            payouts_count = SalesmanPayout.objects.filter(salesman=target_user).count()
+            has_transfers = StandTransferRequest.objects.filter(
+                Q(from_owner=target_user) | Q(to_owner=target_user)
+            ).exists()
+            has_protected_history = bool(orders_count > 0 or payouts_count > 0 or has_transfers)
 
-        for shop in owned_shops:
-            slot = shop.card_slot
-            city = shop.city or 'Pune'
-            plan_tier = shop.plan_tier or 'starter'
-            snapshot = {
-                'owner_id': target_user.id,
-                'username': username,
-                'email': owner_email,
-                'shop_id': shop.id,
-                'shop_name': shop.name or '',
-                'phone': shop.phone or shop.whatsapp_number or '',
-                'city': city,
-                'captured_at': now.isoformat(),
-            }
-            shop.delete()
-            if slot:
-                slot.owner = None
-                slot.status = CardSlot.Status.UNLINKED
-                slot.was_previously_assigned = True
-                slot.last_owner_snapshot = snapshot
-                slot.unlinked_at = now
-                slot.unlink_reason = 'owner_account_deleted'
-                slot.is_assigned = False
-                slot.is_claimed = False
-                slot.rotate_access_token()
-                slot.save()
+            # Detach & unlink every stand linked through owned shops
+            for shop in owned_shops:
+                slot = shop.card_slot
+                city = shop.city or 'Pune'
+                snapshot = {
+                    'owner_id': target_user.id,
+                    'username': username,
+                    'email': owner_email,
+                    'shop_id': shop.id,
+                    'shop_name': shop.name or '',
+                    'phone': shop.phone or shop.whatsapp_number or '',
+                    'city': city,
+                    'captured_at': now.isoformat(),
+                }
+                if slot:
+                    slot = CardSlot.objects.select_for_update().get(pk=slot.pk)
+                    handled_slot_ids.add(slot.id)
+                    slot.owner = None
+                    slot.status = CardSlot.Status.UNLINKED
+                    slot.was_previously_assigned = True
+                    slot.last_owner_snapshot = snapshot
+                    slot.unlinked_at = now
+                    slot.unlink_reason = 'Owner Account Deleted'
+                    slot.is_assigned = False
+                    slot.is_claimed = False
+                    slot.rotate_access_token()
+                    slot.save()
+
+                    StandTransferRequest.objects.filter(
+                        stand=slot,
+                        status=StandTransferRequest.Status.PENDING,
+                    ).update(
+                        status=StandTransferRequest.Status.CANCELLED,
+                        reviewed_by=request.user,
+                        reviewed_at=now,
+                    )
+                    StandAuditLog.objects.create(
+                        stand=slot,
+                        slot_code_snapshot=slot.code.upper(),
+                        actor=request.user,
+                        action=StandAuditLog.Action.UNLINKED,
+                        meta_json={
+                            'reason': 'Owner Account Deleted',
+                            'actor_email_snapshot': actor_snapshot,
+                            'last_owner_snapshot': snapshot,
+                            'new_token_version': slot.token_version,
+                        },
+                    )
+                    freed_slot_codes.append(slot.code)
+                    freed_slots += 1
+                    _invalidate_shop_caches(slot_code=slot.code)
+
+                # Always detach slot from shop before either soft-deactivating or hard-deleting
+                shop.card_slot = None
+                shop.status = 'suspended'
+                shop.save(update_fields=['card_slot', 'status'])
+
+            # Also detach any stands directly linked to target_user without a Shop row
+            for orphan in CardSlot.objects.select_for_update().filter(owner=target_user).exclude(id__in=handled_slot_ids):
+                snapshot = {
+                    'owner_id': target_user.id,
+                    'username': username,
+                    'email': owner_email,
+                    'captured_at': now.isoformat(),
+                }
+                orphan.owner = None
+                orphan.status = CardSlot.Status.UNLINKED
+                orphan.was_previously_assigned = True
+                orphan.last_owner_snapshot = snapshot
+                orphan.unlinked_at = now
+                orphan.unlink_reason = 'Owner Account Deleted'
+                orphan.is_assigned = False
+                orphan.is_claimed = False
+                orphan.rotate_access_token()
+                orphan.save()
                 StandTransferRequest.objects.filter(
-                    stand=slot,
+                    stand=orphan,
                     status=StandTransferRequest.Status.PENDING,
                 ).update(
                     status=StandTransferRequest.Status.CANCELLED,
@@ -3026,61 +3092,129 @@ def admin_delete_owner_account_view(request, user_id):
                     reviewed_at=now,
                 )
                 StandAuditLog.objects.create(
-                    stand=slot,
-                    slot_code_snapshot=slot.code.upper(),
+                    stand=orphan,
+                    slot_code_snapshot=orphan.code.upper(),
                     actor=request.user,
                     action=StandAuditLog.Action.UNLINKED,
                     meta_json={
-                        'reason': 'owner_account_deleted',
+                        'reason': 'Owner Account Deleted',
+                        'actor_email_snapshot': actor_snapshot,
                         'last_owner_snapshot': snapshot,
-                        'new_token_version': slot.token_version,
+                        'new_token_version': orphan.token_version,
                     },
                 )
-                freed_slot_codes.append(slot.code)
+                freed_slot_codes.append(orphan.code)
                 freed_slots += 1
-                _invalidate_shop_caches(slot_code=slot.code)
+                _invalidate_shop_caches(slot_code=orphan.code)
 
-        # Also catch any stands directly linked to target_user without a Shop row
-        for orphan in CardSlot.objects.select_for_update().filter(owner=target_user):
-            snapshot = {
-                'owner_id': target_user.id,
-                'username': username,
-                'email': owner_email,
-                'captured_at': now.isoformat(),
-            }
-            orphan.owner = None
-            orphan.status = CardSlot.Status.UNLINKED
-            orphan.was_previously_assigned = True
-            orphan.last_owner_snapshot = snapshot
-            orphan.unlinked_at = now
-            orphan.unlink_reason = 'owner_account_deleted'
-            orphan.is_assigned = False
-            orphan.is_claimed = False
-            orphan.rotate_access_token()
-            orphan.save()
-            StandAuditLog.objects.create(
-                stand=orphan,
-                slot_code_snapshot=orphan.code.upper(),
-                actor=request.user,
-                action=StandAuditLog.Action.UNLINKED,
-                meta_json={'reason': 'owner_account_deleted', 'last_owner_snapshot': snapshot},
+            # Cancel any remaining open transfer requests referencing this owner
+            StandTransferRequest.objects.filter(
+                Q(from_owner=target_user) | Q(to_owner=target_user),
+                status=StandTransferRequest.Status.PENDING,
+            ).update(
+                status=StandTransferRequest.Status.CANCELLED,
+                reviewed_by=request.user,
+                reviewed_at=now,
             )
-            freed_slot_codes.append(orphan.code)
-            freed_slots += 1
-            _invalidate_shop_caches(slot_code=orphan.code)
 
-        target_user.delete()
-        _bump_cache_version('dash_ver')
-        record_audit(
-            request.user,
-            'owner_account_deleted',
-            'user',
-            user_id,
-            {'username': username, 'freed_slots': freed_slots, 'freed_slot_codes': freed_slot_codes},
-            request=request,
+            # Preserve actor_email_snapshot in StandAuditLog.meta_json before nullifying actor
+            for audit_row in StandAuditLog.objects.filter(actor=target_user):
+                meta = dict(audit_row.meta_json or {})
+                meta.setdefault('actor_email_snapshot', target_actor_snapshot)
+                audit_row.meta_json = meta
+                audit_row.actor = None
+                audit_row.save(update_fields=['meta_json', 'actor'])
+
+            # Prefer soft-deactivation when historical orders/payouts/transfers exist
+            mode = 'soft_deactivated'
+            if not has_protected_history:
+                try:
+                    with transaction.atomic():
+                        StandTransferRequest.objects.filter(to_owner=target_user).update(to_owner=None)
+                        for shop in owned_shops:
+                            shop.delete()
+                        target_user.delete()
+                        mode = 'hard_deleted'
+                except (ProtectedError, IntegrityError):
+                    logger.warning(
+                        'Hard delete blocked for owner user_id=%s; falling back to soft deactivation.',
+                        user_id,
+                    )
+                    mode = 'soft_deactivated'
+
+            if mode == 'soft_deactivated':
+                target_user.is_active = False
+                target_user.save(update_fields=['is_active'])
+
+            _bump_cache_version('dash_ver')
+            record_audit(
+                request.user,
+                'owner_account_deleted',
+                'user',
+                user_id,
+                {
+                    'username': username,
+                    'email': owner_email,
+                    'mode': mode,
+                    'freed_slots': freed_slots,
+                    'freed_slot_codes': freed_slot_codes,
+                    'preserved_orders_count': orders_count,
+                    'preserved_payouts_count': payouts_count,
+                    'actor_email_snapshot': actor_snapshot,
+                },
+                request=request,
+            )
+
+        if mode == 'soft_deactivated':
+            return Response(
+                {
+                    'detail': (
+                        f'Owner "{username}" deactivated safely ({freed_slots} '
+                        f'{"stand" if freed_slots == 1 else "stands"} moved to Previously Assigned Pool; '
+                        f'historical orders/transfers preserved).'
+                    ),
+                    'mode': mode,
+                    'freed_slot_codes': freed_slot_codes,
+                    'preserved_orders_count': orders_count,
+                    'preserved_payouts_count': payouts_count,
+                },
+                status=status.HTTP_200_OK,
+            )
+        return Response(
+            {
+                'detail': (
+                    f'Owner "{username}" deleted ({freed_slots} '
+                    f'{"stand" if freed_slots == 1 else "stands"} moved to Previously Assigned Pool).'
+                ),
+                'mode': mode,
+                'freed_slot_codes': freed_slot_codes,
+            },
+            status=status.HTTP_200_OK,
         )
-
-    return Response({'detail': f'Owner "{username}" deleted ({freed_slots} stands moved to Previously Assigned Pool).', 'freed_slot_codes': freed_slot_codes})
+    except ProtectedError as exc:
+        logger.exception('ProtectedError deleting owner user_id=%s: %s', user_id, exc)
+        return Response(
+            {
+                'detail': 'Owner account has protected financial records and could not be hard-deleted. Please try again to soft-deactivate.',
+                'error': 'protected_record',
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+    except IntegrityError as exc:
+        logger.exception('IntegrityError deleting owner user_id=%s: %s', user_id, exc)
+        return Response(
+            {
+                'detail': 'Database constraint prevented deleting this owner account.',
+                'error': 'integrity_error',
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+    except Exception:
+        logger.exception('Unexpected error deleting owner user_id=%s', user_id)
+        return Response(
+            {'detail': 'Could not delete owner account due to an unexpected server error.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
 
 
 @api_view(['POST'])

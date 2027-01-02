@@ -2197,3 +2197,99 @@ class StandLifecycleTests(TestCase):
         self.assertEqual(reissued_unclaimed.data['status'], 'UNCLAIMED')
         self.assertTrue(reissued_unclaimed.data['claim_pin'])
         self.assertGreater(reissued_unclaimed.data['token_version'], 1)
+
+    def test_admin_delete_owner_with_multiple_shops_and_protected_order_succeeds(self):
+        from decimal import Decimal
+        from .models import CardSlot, ProductPlan, SalesOrder, Shop, StandAuditLog, StandTransferRequest
+
+        second_stand = CardSlot.objects.create(
+            code='pt-906',
+            status=CardSlot.Status.ACTIVE,
+            owner=self.owner_a,
+            is_claimed=True,
+            is_assigned=True,
+            token_version=1,
+        )
+        second_shop = Shop.objects.create(
+            owner=self.owner_a,
+            card_slot=second_stand,
+            name='Beta Order Shop',
+            city='Pune',
+            status='active',
+        )
+        plan = ProductPlan.objects.create(code='STARTER_DEL', name='Starter', price_inr=Decimal('2000.00'))
+        order = SalesOrder.objects.create(
+            shop=self.shop_a,
+            plan=plan,
+            slot_code='pt-902',
+            gross_amount=Decimal('2000.00'),
+            paid_amount=Decimal('2000.00'),
+            payment_status=SalesOrder.PaymentStatus.PAID,
+        )
+        tr = StandTransferRequest.objects.create(
+            stand=second_stand,
+            from_owner=self.owner_a,
+            to_owner=self.owner_b,
+            to_owner_email=self.owner_b.email,
+            reason='Pending handover',
+            status=StandTransferRequest.Status.PENDING,
+        )
+        actor_log = StandAuditLog.objects.create(
+            stand=self.active_stand,
+            slot_code_snapshot='PT-902',
+            actor=self.owner_a,
+            action=StandAuditLog.Action.TOKEN_ROTATED,
+            meta_json={},
+        )
+
+        self.client.force_authenticate(user=self.super_admin)
+        res = self.client.delete(reverse('admin_delete_owner_account', kwargs={'user_id': self.owner_a.id}))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['mode'], 'soft_deactivated')
+        self.assertEqual(sorted(res.data['freed_slot_codes']), ['pt-902', 'pt-906'])
+
+        self.owner_a.refresh_from_db()
+        self.assertFalse(self.owner_a.is_active)
+
+        for st in (self.active_stand, second_stand):
+            st.refresh_from_db()
+            self.assertIsNone(st.owner)
+            self.assertEqual(st.status, CardSlot.Status.UNLINKED)
+            self.assertTrue(st.was_previously_assigned)
+            self.assertEqual(st.unlink_reason, 'Owner Account Deleted')
+            self.assertGreaterEqual(st.token_version, 2)
+
+        # Historical order & shops stay intact (detached from slots)
+        self.assertTrue(SalesOrder.objects.filter(pk=order.pk).exists())
+        self.shop_a.refresh_from_db()
+        second_shop.refresh_from_db()
+        self.assertIsNone(self.shop_a.card_slot)
+        self.assertIsNone(second_shop.card_slot)
+
+        # Open transfer cancelled & actor_email_snapshot preserved
+        tr.refresh_from_db()
+        self.assertEqual(tr.status, StandTransferRequest.Status.CANCELLED)
+        actor_log.refresh_from_db()
+        self.assertIsNone(actor_log.actor)
+        self.assertEqual(actor_log.meta_json.get('actor_email_snapshot'), self.owner_a.email)
+
+    def test_admin_delete_owner_without_history_hard_deletes_cleanly(self):
+        from .models import CardSlot, StandAuditLog
+
+        self.client.force_authenticate(user=self.super_admin)
+        res = self.client.delete(reverse('admin_delete_owner_account', kwargs={'user_id': self.owner_a.id}))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['mode'], 'hard_deleted')
+        self.assertEqual(res.data['freed_slot_codes'], ['pt-902'])
+
+        self.assertFalse(User.objects.filter(pk=self.owner_a.id).exists())
+        self.active_stand.refresh_from_db()
+        self.assertIsNone(self.active_stand.owner)
+        self.assertEqual(self.active_stand.status, CardSlot.Status.UNLINKED)
+        self.assertTrue(self.active_stand.was_previously_assigned)
+        self.assertEqual(self.active_stand.unlink_reason, 'Owner Account Deleted')
+        unlink_log = StandAuditLog.objects.filter(
+            stand=self.active_stand, action=StandAuditLog.Action.UNLINKED
+        ).first()
+        self.assertIsNotNone(unlink_log)
+        self.assertEqual(unlink_log.meta_json.get('actor_email_snapshot'), self.super_admin.email)
