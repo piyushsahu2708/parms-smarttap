@@ -543,15 +543,113 @@ def owner_rotate_token_view(request, slot_code):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+def owner_unlink_request_view(request, slot_code):
+    """Owner requests unlinking a SINGLE stand without deactivating their account or other shops."""
+    reason = (request.data.get('reason') or 'Single stand unlink requested').strip()[:500]
+    with transaction.atomic():
+        stand = CardSlot.objects.select_for_update().filter(code__iexact=slot_code).first()
+        if not stand:
+            return Response({'detail': 'Stand not found.'}, status=status.HTTP_404_NOT_FOUND)
+        shop = _get_slot_shop(stand)
+        owner = stand.owner or (_get_shop_owner(shop) if shop else None)
+        if not owner or owner.id != request.user.id:
+            return Response({'detail': 'You do not own this stand.'}, status=status.HTTP_403_FORBIDDEN)
+
+        existing = StandTransferRequest.objects.filter(
+            stand=stand,
+            status=StandTransferRequest.Status.PENDING,
+        ).first()
+        if existing:
+            return Response({'detail': 'A request is already pending for this stand.'}, status=status.HTTP_409_CONFLICT)
+
+        req_obj = StandTransferRequest.objects.create(
+            stand=stand,
+            from_owner=request.user,
+            to_owner=None,
+            to_owner_email='',
+            to_owner_phone='',
+            reason=f'[UNLINK] {reason}',
+            status=StandTransferRequest.Status.PENDING,
+        )
+        stand.owner = request.user
+        stand.status = CardSlot.Status.TRANSFER_PENDING
+        stand.save(update_fields=['owner', 'status'])
+
+        _log_stand_audit(
+            stand,
+            stand.code,
+            request.user,
+            StandAuditLog.Action.TRANSFER_REQUESTED,
+            {'request_id': req_obj.id, 'request_type': 'UNLINK', 'reason': reason},
+        )
+        _invalidate_hub_cache(stand.code)
+        return Response(
+            {
+                'id': req_obj.id,
+                'slot_code': stand.code,
+                'status': stand.status,
+                'request_type': 'UNLINK',
+                'request_status': req_obj.status,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
 def account_deactivate_view(request):
+    """
+    Safe deactivation:
+    - If `slot_code` is provided OR `confirm_full_account` is false while other active shops exist,
+      NEVER sets `user.is_active=False`; only unlinks the targeted stand.
+    - Full account deactivation (`user.is_active=False`) requires explicit `confirm_full_account=True`.
+    """
     user = request.user
     reason = (request.data.get('reason') or 'Account Deactivated').strip()[:255]
+    target_slot_code = (request.data.get('slot_code') or '').strip()
+    confirm_full_account = bool(request.data.get('confirm_full_account', True if not target_slot_code else False))
+
     with transaction.atomic():
+        if target_slot_code:
+            stand = CardSlot.objects.select_for_update().filter(code__iexact=target_slot_code).first()
+            if not stand:
+                return Response({'detail': 'Stand not found.'}, status=status.HTTP_404_NOT_FOUND)
+            shop = _get_slot_shop(stand)
+            owner = stand.owner or (_get_shop_owner(shop) if shop else None)
+            if not owner or owner.id != user.id:
+                return Response({'detail': 'You do not own this stand.'}, status=status.HTTP_403_FORBIDDEN)
+            _unlink_stand_locked(stand, user, reason=reason or 'Single Shop Deactivated')
+            record_audit(
+                user,
+                'stand_unlinked_single',
+                'slot',
+                stand.code,
+                {'slot_code': stand.code, 'reason': reason, 'account_kept_active': True},
+                request=request,
+                tenant_slot=stand.code,
+            )
+            return Response(
+                {
+                    'detail': f'Stand {stand.code} unlinked to Previously Assigned Pool. Your account and other shops remain active.',
+                    'account_deactivated': False,
+                    'unlinked_stands': [stand.code],
+                }
+            )
+
         user_shops = list(Shop.objects.select_for_update().filter(owner=user))
         shop_slot_ids = [s.card_slot_id for s in user_shops if s.card_slot_id]
         stands = list(
             CardSlot.objects.select_for_update().filter(Q(owner=user) | Q(id__in=shop_slot_ids))
         )
+
+        if not confirm_full_account and len(stands) > 0:
+            return Response(
+                {
+                    'detail': 'Refusing full account deactivation without confirm_full_account=true. Use slot_code to unlink a single stand.',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         unlinked_codes = []
         for stand in stands:
             _unlink_stand_locked(stand, user, reason=reason or 'Account Deactivated')
@@ -570,6 +668,7 @@ def account_deactivate_view(request):
         return Response(
             {
                 'detail': 'Account deactivated and all owned stands moved to the Previously Assigned Pool.',
+                'account_deactivated': True,
                 'unlinked_stands': unlinked_codes,
             }
         )
@@ -692,7 +791,11 @@ def admin_transfers_list_view(request):
             'transfers': [
                 {
                     'id': tr.id,
-                    'request_type': 'TRANSFER',
+                    'request_type': (
+                        'UNLINK'
+                        if (tr.reason or '').startswith('[UNLINK]') or (not tr.to_owner_email and not tr.to_owner_phone)
+                        else 'TRANSFER'
+                    ),
                     'slot_code': tr.stand.code,
                     'stand_status': tr.stand.status,
                     'from_owner_id': tr.from_owner_id,
@@ -999,3 +1102,122 @@ def admin_stand_permanent_delete_view(request, slot_code):
         _invalidate_hub_cache(deleted_code)
         stand.delete()
         return Response({'detail': f'Stand {deleted_code} permanently deleted with audit snapshot retained.', 'slot_code': deleted_code})
+
+
+@api_view(['GET'])
+@permission_classes([IsActiveAdmin])
+def admin_deleted_stands_history_view(request):
+    """Return HARD_DELETED stand snapshots that have not yet been re-issued."""
+    existing_codes = {c.upper() for c in CardSlot.objects.values_list('code', flat=True)}
+    seen = set()
+    rows = []
+    for log in StandAuditLog.objects.select_related('actor').filter(
+        action=StandAuditLog.Action.HARD_DELETED
+    ).order_by('-created_at')[:100]:
+        code_upper = (log.slot_code_snapshot or '').strip().upper()
+        if not code_upper or code_upper in existing_codes or code_upper in seen:
+            continue
+        seen.add(code_upper)
+        meta = log.meta_json or {}
+        rows.append({
+            'audit_id': log.id,
+            'slot_code': code_upper.lower(),
+            'last_owner_snapshot': meta.get('last_owner_snapshot') or {},
+            'final_token_version': int(meta.get('final_token_version') or 1),
+            'final_status': meta.get('final_status') or 'RETIRED',
+            'deleted_by': log.actor.username if log.actor else '',
+            'deleted_at': log.created_at.isoformat() if log.created_at else None,
+        })
+    return Response({'deleted_stands': rows})
+
+
+@api_view(['POST'])
+@permission_classes([IsActiveAdmin])
+def admin_stand_reissue_view(request, slot_code):
+    """
+    Super-Admin-only Re-issue / Restore Slot flow after HARD_DELETED.
+    Never reuses old tokens: always mints a higher token_version + fresh access_token + claim PIN.
+    Optionally assigns directly into ACTIVE status for `to_owner_email` / `to_owner_id`.
+    """
+    if not _is_super_admin(request.user):
+        return Response({'detail': 'Strictly restricted to Super Admin.'}, status=status.HTTP_403_FORBIDDEN)
+
+    norm_code = (slot_code or '').strip().lower()
+    if not norm_code:
+        return Response({'detail': 'Valid slot_code is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    to_email = (request.data.get('to_owner_email') or '').strip().lower()
+    to_owner_id = request.data.get('to_owner_id')
+    shop_name = (request.data.get('shop_name') or '').strip()
+
+    # Resolve target owner before creating CardSlot so missing owner returns 404 cleanly
+    assigned_owner = None
+    if to_owner_id or to_email:
+        if to_owner_id:
+            try:
+                assigned_owner = User.objects.filter(id=int(to_owner_id)).first()
+            except (TypeError, ValueError):
+                return Response({'detail': 'Invalid to_owner_id.'}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            assigned_owner = User.objects.filter(Q(email__iexact=to_email) | Q(username__iexact=to_email)).first()
+        if not assigned_owner:
+            return Response({'detail': 'Target owner account not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    with transaction.atomic():
+        if CardSlot.objects.filter(code__iexact=norm_code).exists():
+            return Response(
+                {'detail': f'Stand {norm_code} already exists. Use Recycle or Reassign instead.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        last_log = (
+            StandAuditLog.objects.filter(
+                slot_code_snapshot__iexact=norm_code,
+                action=StandAuditLog.Action.HARD_DELETED,
+            )
+            .order_by('-created_at')
+            .first()
+        )
+        meta = (last_log.meta_json or {}) if last_log else {}
+        prev_version = int(meta.get('final_token_version') or 1)
+        prev_snapshot = meta.get('last_owner_snapshot') or {}
+        fresh_pin = _generate_claim_pin()
+
+        stand = CardSlot(
+            code=norm_code,
+            status=CardSlot.Status.UNCLAIMED,
+            owner=None,
+            is_assigned=False,
+            is_claimed=False,
+            was_previously_assigned=bool(prev_snapshot),
+            last_owner_snapshot=prev_snapshot,
+            claim_pin_hash=make_password(fresh_pin),
+            token_version=prev_version + 1,
+            token_rotated_at=timezone.now(),
+        )
+        stand.ensure_access_token()
+        stand.save()
+
+        if assigned_owner:
+            _assign_stand_to_owner(
+                stand,
+                assigned_owner,
+                request.user,
+                shop_name=shop_name or prev_snapshot.get('shop_name', ''),
+                action_label=StandAuditLog.Action.RECYCLED,
+                meta={'reissued_from_hard_delete': True, 'prev_token_version': prev_version},
+            )
+        else:
+            _log_stand_audit(
+                stand,
+                stand.code,
+                request.user,
+                StandAuditLog.Action.RECYCLED,
+                {'reissued_from_hard_delete': True, 'prev_token_version': prev_version, 'new_token_version': stand.token_version},
+            )
+            _invalidate_hub_cache(stand.code)
+
+        data = _serialize_stand_row(stand, request)
+        data['claim_pin'] = fresh_pin
+        data['reissued'] = True
+        return Response(data, status=status.HTTP_201_CREATED)

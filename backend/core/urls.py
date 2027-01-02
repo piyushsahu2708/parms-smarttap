@@ -95,6 +95,7 @@ urlpatterns = [
     path('stands/claim/', stand_lifecycle_views.owner_stand_claim_view, name='stand_claim'),
     path('stands/<str:slot_code>/transfer-request/', stand_lifecycle_views.owner_transfer_request_view, name='stand_transfer_request'),
     path('stands/<str:slot_code>/transfer-cancel/', stand_lifecycle_views.owner_transfer_cancel_view, name='stand_transfer_cancel'),
+    path('stands/<str:slot_code>/unlink-request/', stand_lifecycle_views.owner_unlink_request_view, name='stand_unlink_request'),
     path('stands/<str:slot_code>/rotate-token/', stand_lifecycle_views.owner_rotate_token_view, name='stand_rotate_token'),
     path('account/deactivate/', stand_lifecycle_views.account_deactivate_view, name='account_deactivate'),
     path('admin/stands/', stand_lifecycle_views.admin_stands_bucket_view, name='admin_stands_bucket'),
@@ -106,5 +107,7 @@ urlpatterns = [
     path('admin/stands/<str:slot_code>/recycle/', stand_lifecycle_views.admin_stand_recycle_view, name='admin_stand_recycle'),
     path('admin/stands/<str:slot_code>/hold/', stand_lifecycle_views.admin_stand_hold_view, name='admin_stand_hold'),
     path('admin/stands/<str:slot_code>/retire/', stand_lifecycle_views.admin_stand_retire_view, name='admin_stand_retire'),
+    path('admin/stands/<str:slot_code>/reissue/', stand_lifecycle_views.admin_stand_reissue_view, name='admin_stand_reissue'),
+    path('admin/stands/deleted-history/', stand_lifecycle_views.admin_deleted_stands_history_view, name='admin_deleted_stands_history'),
     path('admin/stands/<str:slot_code>/permanent-delete/', stand_lifecycle_views.admin_stand_permanent_delete_view, name='admin_stand_permanent_delete'),
 ]

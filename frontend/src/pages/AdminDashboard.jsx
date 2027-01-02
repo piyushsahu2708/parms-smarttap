@@ -251,6 +251,7 @@ export default function AdminDashboard() {
   const [transferRequests, setTransferRequests] = useState([]);
   const [staleDeactivations, setStaleDeactivations] = useState([]);
   const [lifecycleRefreshKey, setLifecycleRefreshKey] = useState(0);
+  const [lifecycleInitialBucket, setLifecycleInitialBucket] = useState('active');
   const [requestBusyId, setRequestBusyId] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [slotInputs, setSlotInputs] = useState({});
@@ -1772,7 +1773,13 @@ export default function AdminDashboard() {
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/12 px-2 py-0.5 text-[10px] font-bold text-[#E5C76B]">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              tr.request_type === 'UNLINK'
+                                ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                                : 'border-[#D4AF37]/35 bg-[#D4AF37]/12 text-[#E5C76B]'
+                            }`}
+                          >
                             {tr.request_type || 'TRANSFER'}
                           </span>
                           <strong className="uppercase text-[#F4F7F6]">{tr.slot_code}</strong>
@@ -1789,11 +1796,21 @@ export default function AdminDashboard() {
                           </span>
                         </div>
                         <div className="text-[#C8D5D0] break-words">
-                          From: <strong>{tr.from_owner_username}</strong>
-                          {tr.from_owner_email ? ` (${tr.from_owner_email})` : ''} → To:{' '}
-                          <strong className="text-[#34D399]">
-                            {tr.to_owner_email || tr.to_owner_phone || '—'}
-                          </strong>
+                          {tr.request_type === 'UNLINK' ? (
+                            <>
+                              From: <strong>{tr.from_owner_username}</strong>
+                              {tr.from_owner_email ? ` (${tr.from_owner_email})` : ''} · Unlink{' '}
+                              <strong className="text-amber-200">{tr.slot_code}</strong> only (account stays active)
+                            </>
+                          ) : (
+                            <>
+                              From: <strong>{tr.from_owner_username}</strong>
+                              {tr.from_owner_email ? ` (${tr.from_owner_email})` : ''} → To:{' '}
+                              <strong className="text-[#34D399]">
+                                {tr.to_owner_email || tr.to_owner_phone || '—'}
+                              </strong>
+                            </>
+                          )}
                         </div>
                         {tr.reason && <div className="text-[#9FB0AA]">Reason: {tr.reason}</div>}
                         {tr.created_at && (
@@ -1805,14 +1822,16 @@ export default function AdminDashboard() {
 
                       {tr.status === 'PENDING' && (
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={requestBusyId === `tr-${tr.id}`}
-                            onClick={() => handleTransferDecision(tr, 'approve')}
-                            className="min-h-[40px] rounded-xl bg-[#10B981] px-3 font-bold text-[#06100D] hover:bg-[#34D399] disabled:opacity-60"
-                          >
-                            Approve &amp; Transfer
-                          </button>
+                          {tr.request_type !== 'UNLINK' && (
+                            <button
+                              type="button"
+                              disabled={requestBusyId === `tr-${tr.id}`}
+                              onClick={() => handleTransferDecision(tr, 'approve')}
+                              className="min-h-[40px] rounded-xl bg-[#10B981] px-3 font-bold text-[#06100D] hover:bg-[#34D399] disabled:opacity-60"
+                            >
+                              Approve &amp; Transfer
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={requestBusyId === `tr-${tr.id}`}
@@ -2751,26 +2770,67 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'audit' && isOwnerAccess && (
-          <div className="space-y-2 text-xs">
-            {auditLogs.map((log) => (
-              <div
-                key={log.id}
-                className="rounded-xl border border-slate-800 bg-[#0E1726] px-4 py-2 flex flex-col sm:flex-row sm:justify-between gap-1"
-              >
-                <span className="break-all">
-                  <strong>{log.actor_username}</strong> · {log.action} ({log.target_type}:{log.target_id})
-                </span>
-                <span className="text-slate-500 shrink-0">
-                  {new Date(log.created_at).toLocaleString('en-IN')}
-                </span>
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/22 bg-[rgba(11,24,20,0.88)] p-4">
+              <div>
+                <h2 className="text-sm font-bold text-[#F4F7F6]">Audit Logs &amp; Deleted Slot Recovery</h2>
+                <p className="text-[11px] text-[#9FB0AA]">
+                  Need to restore or re-issue a permanently deleted stand? Open the Deleted / Re-issue pool in Stand Lifecycle.
+                </p>
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setLifecycleInitialBucket('deleted');
+                  setActiveNav('stands-lifecycle');
+                }}
+                className="min-h-[40px] shrink-0 rounded-xl bg-gradient-to-r from-[#E5C76B] via-[#D4AF37] to-[#9C791B] px-3.5 text-xs font-bold text-[#06100D]"
+              >
+                Open Deleted / Re-issue Pool
+              </button>
+            </div>
+            <div className="space-y-2">
+              {auditLogs.map((log) => {
+                const isDeletedAction = /HARD_DELETED|permanent_delete|stand_deleted|owner_account_deleted/i.test(
+                  String(log.action || '')
+                );
+                return (
+                  <div
+                    key={log.id}
+                    className="rounded-xl border border-[#D4AF37]/15 bg-[#0B1814]/88 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                  >
+                    <span className="break-all text-[#C8D5D0]">
+                      <strong className="text-[#F4F7F6]">{log.actor_username}</strong> · {log.action} ({log.target_type}:{log.target_id})
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isDeletedAction && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLifecycleInitialBucket('deleted');
+                            setActiveNav('stands-lifecycle');
+                          }}
+                          className="rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/12 px-2.5 py-1 text-[10px] font-bold text-[#E5C76B] hover:bg-[#D4AF37]/20"
+                        >
+                          Re-issue Slot
+                        </button>
+                      )}
+                      <span className="text-[#9FB0AA]">
+                        {new Date(log.created_at).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 
         {activeNav === 'stands-lifecycle' && (
           <StandLifecyclePanel
+            key={lifecycleInitialBucket}
             isSuperAdmin={Boolean(me?.admin_role === 'SUPER_ADMIN' || me?.is_superuser)}
+            initialBucket={lifecycleInitialBucket}
             refreshKey={lifecycleRefreshKey}
             onMutated={() => loadAll(analyticsPeriod)}
           />

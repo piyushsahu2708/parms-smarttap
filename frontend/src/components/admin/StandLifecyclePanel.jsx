@@ -6,6 +6,7 @@ import {
   PauseCircle,
   Recycle,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   Trash2,
   Unlink,
@@ -29,10 +30,11 @@ const BUCKET_TABS = [
   { id: 'transfer_pending', label: 'Transfer Pending' },
   { id: 'transfers', label: 'Transfer Requests' },
   { id: 'retired', label: 'Retired' },
+  { id: 'deleted', label: 'Deleted / Re-issue' },
 ];
 
-export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, refreshKey = 0 }) {
-  const [bucket, setBucket] = useState('active');
+export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, refreshKey = 0, initialBucket = 'active' }) {
+  const [bucket, setBucket] = useState(initialBucket || 'active');
   const [stands, setStands] = useState([]);
   const [counts, setCounts] = useState({
     active: 0,
@@ -43,6 +45,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
     retired: 0,
   });
   const [transfers, setTransfers] = useState([]);
+  const [deletedStands, setDeletedStands] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyCode, setBusyCode] = useState('');
   const [recycledPinInfo, setRecycledPinInfo] = useState(null);
@@ -55,6 +58,9 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
   const [unlinkReason, setUnlinkReason] = useState('Stand returned by merchant');
   const [deleteStand, setDeleteStand] = useState(null);
   const [confirmCodeInput, setConfirmCodeInput] = useState('');
+  const [reissueTarget, setReissueTarget] = useState(null);
+  const [reissueEmail, setReissueEmail] = useState('');
+  const [reissueShopName, setReissueShopName] = useState('');
 
   const authHeaders = () => {
     const token = localStorage.getItem('parms_access_token');
@@ -65,13 +71,16 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
     setLoading(true);
     try {
       const headers = authHeaders();
-      const [standsRes, transfersRes] = await Promise.all([
-        api.get(resolvePath(`/admin/stands/?bucket=${encodeURIComponent(targetBucket === 'transfers' ? 'active' : targetBucket)}`), { headers }),
+      const apiBucket = targetBucket === 'transfers' || targetBucket === 'deleted' ? 'active' : targetBucket;
+      const [standsRes, transfersRes, deletedRes] = await Promise.all([
+        api.get(resolvePath(`/admin/stands/?bucket=${encodeURIComponent(apiBucket)}`), { headers }),
         api.get(resolvePath('/admin/transfers/'), { headers }),
+        api.get(resolvePath('/admin/stands/deleted-history/'), { headers }).catch(() => ({ data: { deleted_stands: [] } })),
       ]);
       setStands(standsRes?.data?.stands || []);
       if (standsRes?.data?.counts) setCounts(standsRes.data.counts);
       setTransfers(transfersRes?.data?.transfers || []);
+      setDeletedStands(deletedRes?.data?.deleted_stands || []);
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Failed to load stand lifecycle data.');
     } finally {
@@ -117,8 +126,17 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
   const handleApproveTransfer = async (tr) => {
     setBusyCode(`tr-${tr.id}`);
     try {
-      await api.post(resolvePath(`/admin/transfers/${tr.id}/approve/`), {}, { headers: authHeaders() });
-      toast.success(`Transfer approved for ${tr.slot_code}`);
+      if (tr.request_type === 'UNLINK') {
+        await api.post(
+          resolvePath(`/admin/stands/${encodeURIComponent(tr.slot_code)}/unlink/`),
+          { reason: (tr.reason || 'Approved unlink request').replace(/^\[UNLINK\]\s*/i, '') },
+          { headers: authHeaders() }
+        );
+        toast.success(`${tr.slot_code} unlinked to Previously Assigned Pool`);
+      } else {
+        await api.post(resolvePath(`/admin/transfers/${tr.id}/approve/`), {}, { headers: authHeaders() });
+        toast.success(`Transfer approved for ${tr.slot_code}`);
+      }
       await loadData(bucket);
       onMutated?.();
     } catch (err) {
@@ -132,7 +150,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
     setBusyCode(`tr-${tr.id}`);
     try {
       await api.post(resolvePath(`/admin/transfers/${tr.id}/reject/`), {}, { headers: authHeaders() });
-      toast.success(`Transfer rejected for ${tr.slot_code}`);
+      toast.success(`Request rejected for ${tr.slot_code}`);
       await loadData(bucket);
       onMutated?.();
     } catch (err) {
@@ -197,6 +215,47 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
     }
   };
 
+  const handleReissueSubmit = async (assignToOwner) => {
+    if (!reissueTarget) return;
+    if (assignToOwner && !reissueEmail.trim()) {
+      toast.error('Enter target owner email or username to reassign.');
+      return;
+    }
+    setBusyCode(reissueTarget.slot_code);
+    try {
+      const payload = assignToOwner
+        ? { to_owner_email: reissueEmail.trim(), shop_name: reissueShopName.trim() }
+        : {};
+      const res = await api.post(
+        resolvePath(`/admin/stands/${encodeURIComponent(reissueTarget.slot_code)}/reissue/`),
+        payload,
+        { headers: authHeaders() }
+      );
+      if (res?.data?.claim_pin) {
+        setRecycledPinInfo({
+          slot_code: res.data.slot_code,
+          claim_pin: res.data.claim_pin,
+          access_token: res.data.access_token,
+          token_version: res.data.token_version,
+        });
+      }
+      toast.success(
+        assignToOwner
+          ? `Re-issued & assigned ${res.data.slot_code} to ${reissueEmail.trim()} (ACTIVE)`
+          : `Re-issued ${res.data.slot_code} as UNCLAIMED with fresh token v${res.data.token_version}`
+      );
+      setReissueTarget(null);
+      setReissueEmail('');
+      setReissueShopName('');
+      await loadData(bucket);
+      onMutated?.();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Re-issue failed.');
+    } finally {
+      setBusyCode('');
+    }
+  };
+
   return (
     <div className="space-y-4 text-xs">
       {/* Header & Bucket Tabs */}
@@ -205,7 +264,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
           <div>
             <h2 className="text-base font-bold text-[#F4F7F6]">Stand Lifecycle &amp; Pool Manager</h2>
             <p className="text-xs text-[#9FB0AA]">
-              Atomic token rotation, transfer approvals, recycled pool, and guarded Super-Admin cleanup.
+              Atomic token rotation, transfer approvals, recycled pool, and guarded Super-Admin cleanup &amp; re-issue.
             </p>
           </div>
           <button
@@ -223,7 +282,11 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
           {BUCKET_TABS.map((t) => {
             const active = bucket === t.id;
             const badge =
-              t.id === 'transfers' ? pendingTransfersCount : counts[t.id] ?? 0;
+              t.id === 'transfers'
+                ? pendingTransfersCount
+                : t.id === 'deleted'
+                ? deletedStands.length
+                : counts[t.id] ?? 0;
             return (
               <button
                 key={t.id}
@@ -245,12 +308,12 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
         </div>
       </div>
 
-      {/* One-time Recycle PIN banner */}
+      {/* One-time Recycle / Re-issue PIN banner */}
       {recycledPinInfo && (
         <div className="rounded-2xl border border-[#10B981]/40 bg-[#10B981]/12 p-4 space-y-1.5 text-xs">
           <div className="flex items-center justify-between">
             <strong className="text-[#34D399]">
-              Recycled {recycledPinInfo.slot_code} (Token v{recycledPinInfo.token_version}) — Save One-Time PIN
+              Issued {recycledPinInfo.slot_code} (Token v{recycledPinInfo.token_version}) — Save One-Time PIN
             </strong>
             <button type="button" onClick={() => setRecycledPinInfo(null)} className="text-[#9FB0AA] hover:text-white">
               <X className="h-4 w-4" />
@@ -266,61 +329,152 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
       {/* Bucket Content */}
       {loading ? (
         <ListSkeleton rows={4} rowClassName="h-20" />
+      ) : bucket === 'deleted' ? (
+        deletedStands.length === 0 ? (
+          <EmptyState
+            title="No permanently deleted slots awaiting re-issue"
+            description="HARD_DELETED stand snapshots appear here so Super Admin can safely re-issue them with fresh tokens."
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {deletedStands.map((ds) => {
+              const snap = ds.last_owner_snapshot || {};
+              return (
+                <div
+                  key={ds.audit_id || ds.slot_code}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-rose-500/25 bg-[#0B1814]/88 p-4"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <strong className="text-sm uppercase text-[#F4F7F6]">{ds.slot_code}</strong>
+                        <span className="rounded-md border border-white/[0.10] bg-[#0A1412] px-1.5 py-0.5 font-mono text-[10px] text-[#E5C76B]">
+                          Last v{ds.final_token_version}
+                        </span>
+                      </div>
+                      <span className="rounded-full border border-rose-500/35 bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-300">
+                        HARD_DELETED
+                      </span>
+                    </div>
+                    <div className="text-[#9FB0AA]">
+                      Previous Owner:{' '}
+                      <strong className="text-[#F4F7F6]">
+                        {snap.shop_name || snap.username || snap.email || 'Unknown'}
+                      </strong>
+                      {snap.email ? ` (${snap.email})` : ''}
+                    </div>
+                    <div className="text-[#9FB0AA]">
+                      Deleted: {ds.deleted_at ? new Date(ds.deleted_at).toLocaleString('en-IN') : '—'}
+                      {ds.deleted_by ? ` · by ${ds.deleted_by}` : ''}
+                    </div>
+                  </div>
+
+                  {isSuperAdmin ? (
+                    <div className="border-t border-white/[0.08] pt-2.5">
+                      <button
+                        type="button"
+                        disabled={busyCode === ds.slot_code}
+                        onClick={() => {
+                          setReissueTarget(ds);
+                          setReissueEmail(snap.email || snap.username || '');
+                          setReissueShopName(snap.shop_name || '');
+                        }}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E5C76B] via-[#D4AF37] to-[#9C791B] px-3.5 text-xs font-bold text-[#06100D] disabled:opacity-60"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> Re-issue / Restore Slot
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="border-t border-white/[0.08] pt-2 text-[11px] text-[#9FB0AA]">
+                      Super Admin access required to re-issue deleted slots.
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
       ) : bucket === 'transfers' ? (
         transfers.length === 0 ? (
-          <EmptyState title="No transfer requests" description="Owner handover requests will appear here for review." />
+          <EmptyState title="No transfer or unlink requests" description="Owner handover and single-stand unlink requests will appear here for review." />
         ) : (
           <div className="space-y-2.5">
-            {transfers.map((tr) => (
-              <div
-                key={tr.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4AF37]/20 bg-[#0B1814]/88 p-4"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <ArrowRightLeft className="h-4 w-4 text-[#E5C76B]" />
-                    <strong className="uppercase text-[#F4F7F6]">{tr.slot_code}</strong>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        tr.status === 'PENDING'
-                          ? 'bg-amber-500/15 text-amber-300 border border-amber-400/35'
-                          : tr.status === 'APPROVED'
-                          ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/35'
-                          : 'bg-rose-500/15 text-rose-300 border border-rose-400/35'
-                      }`}
-                    >
-                      {tr.status}
-                    </span>
+            {transfers.map((tr) => {
+              const isUnlink = tr.request_type === 'UNLINK';
+              return (
+                <div
+                  key={tr.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4AF37]/20 bg-[#0B1814]/88 p-4"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isUnlink ? (
+                        <Unlink className="h-4 w-4 text-amber-300" />
+                      ) : (
+                        <ArrowRightLeft className="h-4 w-4 text-[#E5C76B]" />
+                      )}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                          isUnlink
+                            ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                            : 'border-[#D4AF37]/35 bg-[#D4AF37]/12 text-[#E5C76B]'
+                        }`}
+                      >
+                        {isUnlink ? 'UNLINK' : 'TRANSFER'}
+                      </span>
+                      <strong className="uppercase text-[#F4F7F6]">{tr.slot_code}</strong>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          tr.status === 'PENDING'
+                            ? 'bg-amber-500/15 text-amber-300 border border-amber-400/35'
+                            : tr.status === 'APPROVED'
+                            ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/35'
+                            : 'bg-rose-500/15 text-rose-300 border border-rose-400/35'
+                        }`}
+                      >
+                        {tr.status}
+                      </span>
+                    </div>
+                    <div className="text-[#C8D5D0]">
+                      {isUnlink ? (
+                        <>
+                          Owner <strong>{tr.from_owner_username}</strong> requested unlinking <strong>{tr.slot_code}</strong> only (account stays active)
+                        </>
+                      ) : (
+                        <>
+                          From <strong>{tr.from_owner_username}</strong> →{' '}
+                          <strong>{tr.to_owner_email || tr.to_owner_phone || '—'}</strong>
+                        </>
+                      )}
+                    </div>
+                    {tr.reason && <div className="text-[#9FB0AA]">Reason: {tr.reason}</div>}
                   </div>
-                  <div className="text-[#C8D5D0]">
-                    From <strong>{tr.from_owner_username}</strong> →{' '}
-                    <strong>{tr.to_owner_email || tr.to_owner_phone || '—'}</strong>
-                  </div>
-                  {tr.reason && <div className="text-[#9FB0AA]">Reason: {tr.reason}</div>}
-                </div>
 
-                {tr.status === 'PENDING' && (
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busyCode === `tr-${tr.id}`}
-                      onClick={() => handleApproveTransfer(tr)}
-                      className="inline-flex min-h-[40px] items-center gap-1 rounded-xl bg-[#10B981] px-3 font-bold text-[#06100D] hover:bg-[#34D399] disabled:opacity-60"
-                    >
-                      <Check className="h-3.5 w-3.5" /> Approve
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyCode === `tr-${tr.id}`}
-                      onClick={() => handleRejectTransfer(tr)}
-                      className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
-                    >
-                      <X className="h-3.5 w-3.5" /> Reject
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
+                  {tr.status === 'PENDING' && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busyCode === `tr-${tr.id}`}
+                        onClick={() => handleApproveTransfer(tr)}
+                        className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl px-3 font-bold text-[#06100D] disabled:opacity-60 ${
+                          isUnlink ? 'bg-amber-400 hover:bg-amber-300' : 'bg-[#10B981] hover:bg-[#34D399]'
+                        }`}
+                      >
+                        <Check className="h-3.5 w-3.5" /> {isUnlink ? 'Approve Unlink' : 'Approve'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyCode === `tr-${tr.id}`}
+                        onClick={() => handleRejectTransfer(tr)}
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                      >
+                        <X className="h-3.5 w-3.5" /> Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )
       ) : stands.length === 0 ? (
@@ -582,6 +736,61 @@ export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, r
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Super-Admin Re-issue / Restore Slot Modal */}
+      {reissueTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm space-y-3 rounded-2xl border border-[#D4AF37]/30 bg-[rgba(11,24,20,0.97)] p-5">
+            <div className="flex items-center gap-2 text-[#E5C76B]">
+              <RotateCcw className="h-5 w-5" />
+              <h3 className="text-sm font-bold text-[#F4F7F6]">Re-issue Slot {reissueTarget.slot_code}</h3>
+            </div>
+            <p className="text-xs leading-relaxed text-[#C8D5D0]">
+              Mints a fresh <code className="text-[#E5C76B]">token_version &gt; v{reissueTarget.final_token_version}</code>{' '}
+              and brand-new Claim PIN (old tokens are never reused). Restore as unclaimed stock or assign directly back to an owner.
+            </p>
+            <input
+              type="text"
+              value={reissueEmail}
+              onChange={(e) => setReissueEmail(e.target.value)}
+              placeholder="Target owner email or username (optional)"
+              className="min-h-[44px] w-full rounded-xl border border-[#9FB0AA]/25 bg-[#0A1412] px-3 text-xs text-[#F4F7F6] focus:border-[#D4AF37] focus:outline-none"
+            />
+            <input
+              type="text"
+              value={reissueShopName}
+              onChange={(e) => setReissueShopName(e.target.value)}
+              placeholder="Shop name (optional)"
+              className="min-h-[44px] w-full rounded-xl border border-[#9FB0AA]/25 bg-[#0A1412] px-3 text-xs text-[#F4F7F6] focus:border-[#D4AF37] focus:outline-none"
+            />
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                disabled={busyCode === reissueTarget.slot_code || !reissueEmail.trim()}
+                onClick={() => handleReissueSubmit(true)}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E5C76B] via-[#D4AF37] to-[#9C791B] px-4 text-xs font-bold text-[#06100D] disabled:opacity-45"
+              >
+                <UserPlus className="h-4 w-4" /> Re-issue &amp; Reassign to Owner
+              </button>
+              <button
+                type="button"
+                disabled={busyCode === reissueTarget.slot_code}
+                onClick={() => handleReissueSubmit(false)}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#10B981]/35 bg-[#10B981]/14 px-4 text-xs font-semibold text-[#34D399] hover:bg-[#10B981]/22 disabled:opacity-50"
+              >
+                <Recycle className="h-4 w-4" /> Re-issue as Unclaimed Stock
+              </button>
+              <button
+                type="button"
+                onClick={() => setReissueTarget(null)}
+                className="flex min-h-[40px] w-full items-center justify-center rounded-xl border border-white/[0.12] px-3 text-xs text-[#9FB0AA]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

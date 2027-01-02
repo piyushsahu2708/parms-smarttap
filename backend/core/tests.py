@@ -2026,7 +2026,11 @@ class StandLifecycleTests(TestCase):
         from .models import CardSlot
 
         self.client.force_authenticate(user=self.owner_a)
-        res = self.client.post(reverse('account_deactivate'), {'reason': 'Closing business'}, format='json')
+        res = self.client.post(
+            reverse('account_deactivate'),
+            {'confirm_full_account': True, 'reason': 'Closing business'},
+            format='json',
+        )
         self.assertEqual(res.status_code, 200)
         self.owner_a.refresh_from_db()
         self.assertFalse(self.owner_a.is_active)
@@ -2034,3 +2038,162 @@ class StandLifecycleTests(TestCase):
         self.assertEqual(self.active_stand.status, CardSlot.Status.UNLINKED)
         self.assertTrue(self.active_stand.was_previously_assigned)
         self.assertIsNone(self.active_stand.owner)
+
+    def test_single_stand_deactivate_keeps_account_and_other_shop_active(self):
+        from .models import CardSlot, Shop
+
+        second_stand = CardSlot.objects.create(
+            code='pt-904',
+            status=CardSlot.Status.ACTIVE,
+            owner=self.owner_a,
+            is_claimed=True,
+            is_assigned=True,
+            token_version=1,
+        )
+        second_shop = Shop.objects.create(
+            owner=self.owner_a,
+            card_slot=second_stand,
+            name='Second Active Shop',
+            city='Pune',
+            status='active',
+        )
+
+        self.client.force_authenticate(user=self.owner_a)
+        # Guardrail: refusing full deactivate without explicit confirm_full_account=True
+        refused = self.client.post(
+            reverse('account_deactivate'),
+            {'confirm_full_account': False, 'reason': 'Unintended click'},
+            format='json',
+        )
+        self.assertEqual(refused.status_code, 400)
+        self.owner_a.refresh_from_db()
+        self.assertTrue(self.owner_a.is_active)
+
+        # Single-stand deactivate unlinks ONLY pt-902 and keeps user + pt-904 active
+        res = self.client.post(
+            reverse('account_deactivate'),
+            {'slot_code': 'pt-902', 'reason': 'Retiring one branch'},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.data['account_deactivated'])
+        self.assertEqual(res.data['unlinked_stands'], ['pt-902'])
+
+        self.owner_a.refresh_from_db()
+        self.assertTrue(self.owner_a.is_active)
+        self.active_stand.refresh_from_db()
+        self.assertEqual(self.active_stand.status, CardSlot.Status.UNLINKED)
+        self.assertIsNone(self.active_stand.owner)
+        second_stand.refresh_from_db()
+        self.assertEqual(second_stand.status, CardSlot.Status.ACTIVE)
+        self.assertEqual(second_stand.owner_id, self.owner_a.id)
+        second_shop.refresh_from_db()
+        self.assertEqual(second_shop.status, 'active')
+
+    def test_single_stand_unlink_request_labels_unlink_without_touching_other_shops(self):
+        from .models import CardSlot, Shop
+
+        second_stand = CardSlot.objects.create(
+            code='pt-905',
+            status=CardSlot.Status.ACTIVE,
+            owner=self.owner_a,
+            is_claimed=True,
+            is_assigned=True,
+        )
+        Shop.objects.create(owner=self.owner_a, card_slot=second_stand, name='Other Shop', status='active')
+
+        self.client.force_authenticate(user=self.owner_a)
+        req = self.client.post(
+            reverse('stand_unlink_request', kwargs={'slot_code': 'pt-902'}),
+            {'reason': 'Closing this branch only'},
+            format='json',
+        )
+        self.assertEqual(req.status_code, 201)
+        self.assertEqual(req.data['request_type'], 'UNLINK')
+        self.assertEqual(req.data['status'], 'TRANSFER_PENDING')
+
+        self.owner_a.refresh_from_db()
+        self.assertTrue(self.owner_a.is_active)
+        second_stand.refresh_from_db()
+        self.assertEqual(second_stand.status, CardSlot.Status.ACTIVE)
+
+        self.client.force_authenticate(user=self.admin)
+        lst = self.client.get(reverse('admin_transfers_list'))
+        self.assertEqual(lst.status_code, 200)
+        matching = [t for t in lst.data['transfers'] if t['slot_code'] == 'pt-902']
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0]['request_type'], 'UNLINK')
+
+    def test_reissue_after_permanent_delete_mints_fresh_tokens_and_reassigns(self):
+        from .models import CardSlot
+
+        self.client.force_authenticate(user=self.admin)
+        self.client.post(
+            reverse('admin_stand_unlink', kwargs={'slot_code': 'pt-902'}),
+            {'reason': 'Returned'},
+            format='json',
+        )
+        self.client.force_authenticate(user=self.super_admin)
+        del_res = self.client.delete(
+            reverse('admin_stand_permanent_delete', kwargs={'slot_code': 'pt-902'}),
+            {'confirm_slot_code': 'pt-902'},
+            format='json',
+        )
+        self.assertEqual(del_res.status_code, 200)
+        self.assertFalse(CardSlot.objects.filter(code='pt-902').exists())
+
+        # Listed in deleted-history
+        hist = self.client.get(reverse('admin_deleted_stands_history'))
+        self.assertEqual(hist.status_code, 200)
+        deleted_codes = [d['slot_code'] for d in hist.data['deleted_stands']]
+        self.assertIn('pt-902', deleted_codes)
+        prev_ver = next(d['final_token_version'] for d in hist.data['deleted_stands'] if d['slot_code'] == 'pt-902')
+
+        # Non-super-admin blocked from reissue
+        self.client.force_authenticate(user=self.admin)
+        denied = self.client.post(reverse('admin_stand_reissue', kwargs={'slot_code': 'pt-902'}), {}, format='json')
+        self.assertEqual(denied.status_code, 403)
+
+        # Missing target owner returns 404 cleanly without creating orphan stand
+        self.client.force_authenticate(user=self.super_admin)
+        missing_owner = self.client.post(
+            reverse('admin_stand_reissue', kwargs={'slot_code': 'pt-902'}),
+            {'to_owner_email': 'nobody@example.com'},
+            format='json',
+        )
+        self.assertEqual(missing_owner.status_code, 404)
+        self.assertFalse(CardSlot.objects.filter(code='pt-902').exists())
+
+        # Re-issue directly back to owner_a into ACTIVE with fresh token_version & claim_pin
+        reissued = self.client.post(
+            reverse('admin_stand_reissue', kwargs={'slot_code': 'pt-902'}),
+            {'to_owner_email': 'a@example.com', 'shop_name': 'Alpha Restored'},
+            format='json',
+        )
+        self.assertEqual(reissued.status_code, 201)
+        self.assertTrue(reissued.data['reissued'])
+        self.assertEqual(reissued.data['status'], 'ACTIVE')
+        self.assertEqual(reissued.data['owner_id'], self.owner_a.id)
+        self.assertGreater(reissued.data['token_version'], prev_ver)
+        self.assertTrue(reissued.data['claim_pin'])
+
+        # Cleared from deleted-history
+        hist_after = self.client.get(reverse('admin_deleted_stands_history'))
+        self.assertNotIn('pt-902', [d['slot_code'] for d in hist_after.data['deleted_stands']])
+
+        # Test unclaimed reissue path on pt-901
+        self.client.post(reverse('admin_stand_hold', kwargs={'slot_code': 'pt-901'}), {}, format='json')
+        self.client.delete(
+            reverse('admin_stand_permanent_delete', kwargs={'slot_code': 'pt-901'}),
+            {'confirm_slot_code': 'pt-901'},
+            format='json',
+        )
+        reissued_unclaimed = self.client.post(
+            reverse('admin_stand_reissue', kwargs={'slot_code': 'pt-901'}),
+            {},
+            format='json',
+        )
+        self.assertEqual(reissued_unclaimed.status_code, 201)
+        self.assertEqual(reissued_unclaimed.data['status'], 'UNCLAIMED')
+        self.assertTrue(reissued_unclaimed.data['claim_pin'])
+        self.assertGreater(reissued_unclaimed.data['token_version'], 1)
