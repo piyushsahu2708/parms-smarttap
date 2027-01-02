@@ -1243,48 +1243,124 @@ def readiness_check(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def register_owner_view(request):
+    from django.db import IntegrityError
+    from django.db.models import Q
+
     ip = _get_client_ip(request)
     if not _cache_incr_limited(f'reg_owner_ip:{ip}', 10, 900):
         return Response({'detail': GENERIC_TOO_MANY_ATTEMPTS_MESSAGE}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     serializer = OwnerRegisterSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    norm_username = data['username']
+    norm_email = data['email']
 
-    with transaction.atomic():
-        user = User.objects.create_user(
-            username=data['username'],
-            email=data['email'],
-            password=data['password'],
-            is_active=True,
-        )
-        UserProfile.objects.create(
-            user=user,
-            role='owner',
-            approval_status='approved',
-            phone=data['phone'],
-            city=data['city'],
-        )
-        shop_kwargs = {}
-        _set_shop_name(shop_kwargs, data['shop_name'])
-        _set_shop_owner(shop_kwargs, user)
-        fields = _shop_field_names()
-        if 'phone' in fields:
-            shop_kwargs['phone'] = data['phone']
-        if 'city' in fields:
-            shop_kwargs['city'] = data['city']
-        if 'business_category' in fields:
-            shop_kwargs['business_category'] = data['business_category']
-        elif 'category' in fields:
-            shop_kwargs['category'] = data['business_category']
-        if 'status' in fields:
-            shop_kwargs['status'] = 'pending'
-        if 'plan_tier' in fields:
-            shop_kwargs['plan_tier'] = 'starter'
-        if 'review_url_locked' in fields:
-            shop_kwargs['review_url_locked'] = True
+    try:
+        with transaction.atomic():
+            matches = list(
+                User.objects.select_for_update().filter(
+                    Q(username__iexact=norm_username) | Q(email__iexact=norm_email)
+                )
+            )
+            now_ts = int(timezone.now().timestamp())
 
-        shop = Shop.objects.create(**shop_kwargs)
-        record_audit(user, 'owner_registered', 'shop', shop.id, {'username': user.username})
+            for existing in matches:
+                if existing.is_staff or existing.is_superuser:
+                    return Response(
+                        {
+                            'detail': 'An account with this username or email already exists. Please sign in instead.',
+                            'code': 'account_exists',
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                if existing.is_active:
+                    field_msg = (
+                        'An active account with this email already exists. Please sign in or reset your password.'
+                        if (existing.email or '').lower() == norm_email
+                        else 'An active account with this username already exists. Please sign in or choose another username.'
+                    )
+                    return Response(
+                        {'detail': field_msg, 'code': 'account_exists'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                has_active_shops = Shop.objects.filter(owner=existing, status='active').exists()
+                has_open_payouts = SalesmanPayout.objects.filter(
+                    salesman=existing,
+                    status__in=['PENDING', 'APPROVED', 'HOLD'],
+                ).exists()
+                if has_active_shops or has_open_payouts:
+                    return Response(
+                        {
+                            'detail': 'This account is currently deactivated while linked shops or payouts are still active. Please sign in or request reactivation from Parms Support.',
+                            'code': 'account_deactivated',
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                # Safe to archive/release previously deleted or deactivated user identity
+                old_username = existing.username
+                old_email = existing.email or ''
+                suffix = f'deleted_{existing.id}_{now_ts}'
+                existing.username = suffix
+                existing.email = f'{suffix}@deleted.smarttap.local'
+                existing.save(update_fields=['username', 'email'])
+                record_audit(
+                    None,
+                    'owner_identity_released',
+                    'user',
+                    existing.id,
+                    {
+                        'old_username': old_username,
+                        'old_email': old_email,
+                        'archived_username': existing.username,
+                        'reason': 're_registration',
+                    },
+                    request=request,
+                )
+
+            user = User.objects.create_user(
+                username=norm_username,
+                email=norm_email,
+                password=data['password'],
+                is_active=True,
+            )
+            UserProfile.objects.create(
+                user=user,
+                role='owner',
+                approval_status='approved',
+                phone=data['phone'],
+                city=data['city'],
+            )
+            shop_kwargs = {}
+            _set_shop_name(shop_kwargs, data['shop_name'])
+            _set_shop_owner(shop_kwargs, user)
+            fields = _shop_field_names()
+            if 'phone' in fields:
+                shop_kwargs['phone'] = data['phone']
+            if 'city' in fields:
+                shop_kwargs['city'] = data['city']
+            if 'business_category' in fields:
+                shop_kwargs['business_category'] = data['business_category']
+            elif 'category' in fields:
+                shop_kwargs['category'] = data['business_category']
+            if 'status' in fields:
+                shop_kwargs['status'] = 'pending'
+            if 'plan_tier' in fields:
+                shop_kwargs['plan_tier'] = 'starter'
+            if 'review_url_locked' in fields:
+                shop_kwargs['review_url_locked'] = True
+
+            shop = Shop.objects.create(**shop_kwargs)
+            record_audit(user, 'owner_registered', 'shop', shop.id, {'username': user.username, 'email': user.email})
+    except IntegrityError:
+        return Response(
+            {
+                'detail': 'An account with this username or email already exists. Please sign in instead.',
+                'code': 'account_exists',
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
 
     return Response(
         {
@@ -3142,9 +3218,16 @@ def admin_delete_owner_account_view(request, user_id):
                     )
                     mode = 'soft_deactivated'
 
+            archived_username = ''
+            archived_email = ''
             if mode == 'soft_deactivated':
+                ts = int(now.timestamp())
+                archived_username = f'deleted_{target_user.id}_{ts}'
+                archived_email = f'{archived_username}@deleted.smarttap.local'
+                target_user.username = archived_username
+                target_user.email = archived_email
                 target_user.is_active = False
-                target_user.save(update_fields=['is_active'])
+                target_user.save(update_fields=['username', 'email', 'is_active'])
 
             _bump_cache_version('dash_ver')
             record_audit(
@@ -3155,6 +3238,8 @@ def admin_delete_owner_account_view(request, user_id):
                 {
                     'username': username,
                     'email': owner_email,
+                    'email_snapshot': owner_email,
+                    'archived_username': archived_username,
                     'mode': mode,
                     'freed_slots': freed_slots,
                     'freed_slot_codes': freed_slot_codes,
@@ -3169,11 +3254,13 @@ def admin_delete_owner_account_view(request, user_id):
             return Response(
                 {
                     'detail': (
-                        f'Owner "{username}" deactivated safely ({freed_slots} '
+                        f'Owner "{username}" archived & deactivated ({freed_slots} '
                         f'{"stand" if freed_slots == 1 else "stands"} moved to Previously Assigned Pool; '
-                        f'historical orders/transfers preserved).'
+                        f'email/username released for future reuse and historical orders preserved).'
                     ),
                     'mode': mode,
+                    'released_email': owner_email,
+                    'archived_username': archived_username,
                     'freed_slot_codes': freed_slot_codes,
                     'preserved_orders_count': orders_count,
                     'preserved_payouts_count': payouts_count,

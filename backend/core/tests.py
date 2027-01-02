@@ -2242,6 +2242,7 @@ class StandLifecycleTests(TestCase):
             meta_json={},
         )
 
+        orig_email = self.owner_a.email
         self.client.force_authenticate(user=self.super_admin)
         res = self.client.delete(reverse('admin_delete_owner_account', kwargs={'user_id': self.owner_a.id}))
         self.assertEqual(res.status_code, 200)
@@ -2250,6 +2251,8 @@ class StandLifecycleTests(TestCase):
 
         self.owner_a.refresh_from_db()
         self.assertFalse(self.owner_a.is_active)
+        self.assertTrue(self.owner_a.email.startswith(f'deleted_{self.owner_a.id}_'))
+        self.assertTrue(self.owner_a.username.startswith(f'deleted_{self.owner_a.id}_'))
 
         for st in (self.active_stand, second_stand):
             st.refresh_from_db()
@@ -2271,7 +2274,7 @@ class StandLifecycleTests(TestCase):
         self.assertEqual(tr.status, StandTransferRequest.Status.CANCELLED)
         actor_log.refresh_from_db()
         self.assertIsNone(actor_log.actor)
-        self.assertEqual(actor_log.meta_json.get('actor_email_snapshot'), self.owner_a.email)
+        self.assertEqual(actor_log.meta_json.get('actor_email_snapshot'), orig_email)
 
     def test_admin_delete_owner_without_history_hard_deletes_cleanly(self):
         from .models import CardSlot, StandAuditLog
@@ -2293,3 +2296,112 @@ class StandLifecycleTests(TestCase):
         ).first()
         self.assertIsNotNone(unlink_log)
         self.assertEqual(unlink_log.meta_json.get('actor_email_snapshot'), self.super_admin.email)
+
+    def test_reregister_after_soft_delete_and_legacy_inactive_user_succeeds(self):
+        from decimal import Decimal
+        from .models import ProductPlan, SalesOrder
+
+        orig_email = 'Ajeet.sahu71@gmail.com'
+        orig_username = 'Ajeet sahu'
+        ajeet = User.objects.create_user(
+            username=orig_username,
+            email=orig_email.lower(),
+            password='OldPassword!123',
+            is_active=True,
+        )
+        self.shop_a.owner = ajeet
+        self.shop_a.save(update_fields=['owner'])
+        plan = ProductPlan.objects.create(code='STARTER_RE', name='Starter', price_inr=Decimal('2000.00'))
+        SalesOrder.objects.create(
+            shop=self.shop_a,
+            plan=plan,
+            slot_code='pt-902',
+            gross_amount=Decimal('2000.00'),
+            paid_amount=Decimal('2000.00'),
+            payment_status=SalesOrder.PaymentStatus.PAID,
+        )
+
+        # Admin soft-deletes -> email & username archived & released immediately
+        self.client.force_authenticate(user=self.super_admin)
+        del_res = self.client.delete(reverse('admin_delete_owner_account', kwargs={'user_id': ajeet.id}))
+        self.assertEqual(del_res.status_code, 200)
+        self.assertEqual(del_res.data['mode'], 'soft_deactivated')
+        ajeet.refresh_from_db()
+        self.assertFalse(ajeet.is_active)
+        self.assertTrue(ajeet.username.startswith(f'deleted_{ajeet.id}_'))
+        self.assertTrue(ajeet.email.startswith(f'deleted_{ajeet.id}_'))
+
+        # Re-registering with exact same mixed-case email & username succeeds!
+        self.client.force_authenticate(user=None)
+        re_reg = self.client.post(
+            reverse('register_owner'),
+            {
+                'shop_name': 'Kothiya ambulance and travels',
+                'username': '  Ajeet   sahu ',
+                'email': orig_email,
+                'password': 'NewPassword!123',
+                'city': 'Narsinghpur',
+            },
+            format='json',
+        )
+        self.assertEqual(re_reg.status_code, 201)
+        new_user = User.objects.get(email=orig_email.lower(), is_active=True)
+        self.assertEqual(new_user.username, 'Ajeet sahu')
+        self.assertNotEqual(new_user.id, ajeet.id)
+
+        # Active duplicate returns clear 409 account_exists
+        dup = self.client.post(
+            reverse('register_owner'),
+            {
+                'shop_name': 'Dup Shop',
+                'username': 'Ajeet sahu',
+                'email': orig_email,
+                'password': 'NewPassword!123',
+            },
+            format='json',
+        )
+        self.assertEqual(dup.status_code, 409)
+        self.assertEqual(dup.data['code'], 'account_exists')
+
+        # Legacy inactive user with NO active shops/payouts gets archived cleanly on signup
+        legacy = User.objects.create_user(
+            username='Legacy Owner',
+            email='legacy.reuse@example.com',
+            password='OldPassword!123',
+            is_active=False,
+        )
+        legacy_reg = self.client.post(
+            reverse('register_owner'),
+            {
+                'shop_name': 'Legacy Reborn',
+                'username': 'Legacy Owner',
+                'email': 'Legacy.Reuse@example.com',
+                'password': 'NewPassword!123',
+            },
+            format='json',
+        )
+        self.assertEqual(legacy_reg.status_code, 201)
+        legacy.refresh_from_db()
+        self.assertTrue(legacy.username.startswith(f'deleted_{legacy.id}_'))
+
+        # Legacy inactive user WITH active shop returns clear 409 account_deactivated
+        blocked = User.objects.create_user(
+            username='Blocked Owner',
+            email='blocked.owner@example.com',
+            password='OldPassword!123',
+            is_active=False,
+        )
+        from .models import Shop
+        Shop.objects.create(owner=blocked, name='Still Active Shop', status='active')
+        blocked_res = self.client.post(
+            reverse('register_owner'),
+            {
+                'shop_name': 'Blocked Retry',
+                'username': 'Blocked Owner',
+                'email': 'blocked.owner@example.com',
+                'password': 'NewPassword!123',
+            },
+            format='json',
+        )
+        self.assertEqual(blocked_res.status_code, 409)
+        self.assertEqual(blocked_res.data['code'], 'account_deactivated')

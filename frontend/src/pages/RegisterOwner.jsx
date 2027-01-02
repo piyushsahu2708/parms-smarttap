@@ -21,23 +21,41 @@ export default function RegisterOwner() {
     password: '',
   });
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setErrorCode('');
     setLoading(true);
     try {
-      await api.post(resolvePath('/auth/register/owner/'), form);
+      await api.post(resolvePath('/auth/register/owner/'), {
+        ...form,
+        username: form.username.trim().replace(/\s+/g, ' '),
+        email: form.email.trim().toLowerCase(),
+      });
       navigate('/login', { replace: true });
     } catch (err) {
       const data = err?.response?.data;
-      setError(
-        data?.detail ||
-          data?.username?.[0] ||
-          data?.email?.[0] ||
-          'Owner account creation failed.'
-      );
+      const msg =
+        (typeof data === 'string' && /<!doctype|<html/i.test(data)
+          ? 'Server encountered an unexpected error. Please try again.'
+          : data?.detail ||
+            data?.username?.[0] ||
+            data?.email?.[0] ||
+            data?.non_field_errors?.[0] ||
+            (typeof data === 'string' ? data.trim().slice(0, 180) : '') ||
+            'Owner account creation failed.');
+      setError(msg);
+      const code =
+        data?.code ||
+        (/deactivated/i.test(msg)
+          ? 'account_deactivated'
+          : err?.response?.status === 409 || /already exists|already registered/i.test(msg)
+          ? 'account_exists'
+          : '');
+      setErrorCode(code);
     } finally {
       setLoading(false);
     }
@@ -58,9 +76,25 @@ export default function RegisterOwner() {
         </div>
 
         {error && (
-          <p className="type-caption rounded-xl border border-rose-500/35 bg-rose-950/50 p-4 text-rose-200 text-center">
-            {error}
-          </p>
+          <div className="type-caption rounded-xl border border-rose-500/35 bg-rose-950/50 p-4 text-rose-200 text-center space-y-3">
+            <p>{error}</p>
+            {(errorCode === 'account_exists' || errorCode === 'account_deactivated') && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Link
+                  to="/login"
+                  className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-[#34D399]/35 bg-[#34D399]/15 px-3 text-xs font-semibold text-[#34D399] hover:bg-[#34D399]/25"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  to="/grievance"
+                  className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/15 px-3 text-xs font-semibold text-[#E5C76B] hover:bg-[#D4AF37]/25"
+                >
+                  Request Reactivation
+                </Link>
+              </div>
+            )}
+          </div>
         )}
 
         <div className="space-y-4">

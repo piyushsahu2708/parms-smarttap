@@ -575,12 +575,12 @@ class OwnerRegisterSerializer(serializers.Serializer):
     def validate(self, attrs):
         raw_data = self.initial_data or {}
         reject_unexpected_fields(raw_data, self.ALLOWED_FIELDS)
-        username = attrs['username'].strip()
-        email = attrs['email'].strip().lower()
-        if User.objects.filter(username__iexact=username).exists():
-            raise serializers.ValidationError({'username': 'Username already exists.'})
-        if User.objects.filter(email__iexact=email).exists():
-            raise serializers.ValidationError({'email': 'Email is already registered.'})
+        username = ' '.join((attrs['username'] or '').strip().split())
+        email = (attrs['email'] or '').strip().lower()
+        if not username:
+            raise serializers.ValidationError({'username': 'Username is required.'})
+        if not email:
+            raise serializers.ValidationError({'email': 'Email is required.'})
         attrs['username'] = username
         attrs['email'] = email
         return attrs
@@ -603,8 +603,8 @@ class EmployeeRegisterSerializer(serializers.Serializer):
     def validate(self, attrs):
         raw_data = self.initial_data or {}
         reject_unexpected_fields(raw_data, self.ALLOWED_FIELDS)
-        username = attrs['username'].strip()
-        email = attrs['email'].strip().lower()
+        username = ' '.join((attrs['username'] or '').strip().split())
+        email = (attrs['email'] or '').strip().lower()
         if User.objects.filter(username__iexact=username).exists():
             raise serializers.ValidationError({'username': 'Username already exists.'})
         if User.objects.filter(email__iexact=email).exists():
