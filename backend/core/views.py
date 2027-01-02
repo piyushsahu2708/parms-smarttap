@@ -2982,21 +2982,105 @@ def admin_delete_owner_account_view(request, user_id):
         return Response({'detail': 'Admin/staff accounts cannot be deleted here.'}, status=status.HTTP_400_BAD_REQUEST)
 
     with transaction.atomic():
+        from .models import StandAuditLog, StandTransferRequest
+
         owned_shops = list(Shop.objects.select_related('card_slot').filter(owner=target_user))
         freed_slots = 0
+        freed_slot_codes = []
+        username = target_user.username
+        owner_email = target_user.email or ''
+        now = timezone.now()
+
         for shop in owned_shops:
             slot = shop.card_slot
             city = shop.city or 'Pune'
             plan_tier = shop.plan_tier or 'starter'
+            snapshot = {
+                'owner_id': target_user.id,
+                'username': username,
+                'email': owner_email,
+                'shop_id': shop.id,
+                'shop_name': shop.name or '',
+                'phone': shop.phone or shop.whatsapp_number or '',
+                'city': city,
+                'captured_at': now.isoformat(),
+            }
             shop.delete()
             if slot:
-                _create_dummy_slot_stand(slot, city=city, plan_tier=plan_tier)
+                slot.owner = None
+                slot.status = CardSlot.Status.UNLINKED
+                slot.was_previously_assigned = True
+                slot.last_owner_snapshot = snapshot
+                slot.unlinked_at = now
+                slot.unlink_reason = 'owner_account_deleted'
+                slot.is_assigned = False
+                slot.is_claimed = False
+                slot.rotate_access_token()
+                slot.save()
+                StandTransferRequest.objects.filter(
+                    stand=slot,
+                    status=StandTransferRequest.Status.PENDING,
+                ).update(
+                    status=StandTransferRequest.Status.CANCELLED,
+                    reviewed_by=request.user,
+                    reviewed_at=now,
+                )
+                StandAuditLog.objects.create(
+                    stand=slot,
+                    slot_code_snapshot=slot.code.upper(),
+                    actor=request.user,
+                    action=StandAuditLog.Action.UNLINKED,
+                    meta_json={
+                        'reason': 'owner_account_deleted',
+                        'last_owner_snapshot': snapshot,
+                        'new_token_version': slot.token_version,
+                    },
+                )
+                freed_slot_codes.append(slot.code)
                 freed_slots += 1
-        username = target_user.username
-        target_user.delete()
-        record_audit(request.user, 'owner_account_deleted', 'user', user_id, {'username': username, 'freed_slots': freed_slots})
+                _invalidate_shop_caches(slot_code=slot.code)
 
-    return Response({'detail': f'Owner "{username}" deleted ({freed_slots} slots reset).'})
+        # Also catch any stands directly linked to target_user without a Shop row
+        for orphan in CardSlot.objects.select_for_update().filter(owner=target_user):
+            snapshot = {
+                'owner_id': target_user.id,
+                'username': username,
+                'email': owner_email,
+                'captured_at': now.isoformat(),
+            }
+            orphan.owner = None
+            orphan.status = CardSlot.Status.UNLINKED
+            orphan.was_previously_assigned = True
+            orphan.last_owner_snapshot = snapshot
+            orphan.unlinked_at = now
+            orphan.unlink_reason = 'owner_account_deleted'
+            orphan.is_assigned = False
+            orphan.is_claimed = False
+            orphan.rotate_access_token()
+            orphan.save()
+            StandAuditLog.objects.create(
+                stand=orphan,
+                slot_code_snapshot=orphan.code.upper(),
+                actor=request.user,
+                action=StandAuditLog.Action.UNLINKED,
+                meta_json={'reason': 'owner_account_deleted', 'last_owner_snapshot': snapshot},
+            )
+            freed_slot_codes.append(orphan.code)
+            freed_slots += 1
+            _invalidate_shop_caches(slot_code=orphan.code)
+
+        target_user.delete()
+        _bump_cache_version('dash_ver')
+        record_audit(
+            request.user,
+            'owner_account_deleted',
+            'user',
+            user_id,
+            {'username': username, 'freed_slots': freed_slots, 'freed_slot_codes': freed_slot_codes},
+            request=request,
+        )
+
+    return Response({'detail': f'Owner "{username}" deleted ({freed_slots} stands moved to Previously Assigned Pool).', 'freed_slot_codes': freed_slot_codes})
 
 
 @api_view(['POST'])

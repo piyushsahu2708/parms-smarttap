@@ -23,17 +23,25 @@ function resolvePath(path) {
 }
 
 const BUCKET_TABS = [
-  { id: 'active', label: 'Active / Assigned' },
-  { id: 'unclaimed', label: 'Fresh Stock' },
+  { id: 'active', label: 'Active' },
+  { id: 'unclaimed', label: 'Unclaimed' },
   { id: 'previously_assigned', label: 'Previously Assigned' },
+  { id: 'transfer_pending', label: 'Transfer Pending' },
   { id: 'transfers', label: 'Transfer Requests' },
   { id: 'retired', label: 'Retired' },
 ];
 
-export default function StandLifecyclePanel({ isSuperAdmin = false }) {
+export default function StandLifecyclePanel({ isSuperAdmin = false, onMutated, refreshKey = 0 }) {
   const [bucket, setBucket] = useState('active');
   const [stands, setStands] = useState([]);
-  const [counts, setCounts] = useState({ active: 0, unclaimed: 0, previously_assigned: 0, hold: 0, retired: 0 });
+  const [counts, setCounts] = useState({
+    active: 0,
+    unclaimed: 0,
+    previously_assigned: 0,
+    transfer_pending: 0,
+    hold: 0,
+    retired: 0,
+  });
   const [transfers, setTransfers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyCode, setBusyCode] = useState('');
@@ -76,7 +84,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false }) {
       loadData(bucket);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [bucket, loadData]);
+  }, [bucket, refreshKey, loadData]);
 
   const pendingTransfersCount = transfers.filter((t) => t.status === 'PENDING').length;
 
@@ -96,6 +104,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false }) {
       }
       toast.success(successLabel);
       await loadData(bucket);
+      onMutated?.();
       return true;
     } catch (err) {
       toast.error(err?.response?.data?.detail || `Action failed for ${slotCode}`);
@@ -111,6 +120,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false }) {
       await api.post(resolvePath(`/admin/transfers/${tr.id}/approve/`), {}, { headers: authHeaders() });
       toast.success(`Transfer approved for ${tr.slot_code}`);
       await loadData(bucket);
+      onMutated?.();
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Approve failed.');
     } finally {
@@ -124,6 +134,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false }) {
       await api.post(resolvePath(`/admin/transfers/${tr.id}/reject/`), {}, { headers: authHeaders() });
       toast.success(`Transfer rejected for ${tr.slot_code}`);
       await loadData(bucket);
+      onMutated?.();
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Reject failed.');
     } finally {
@@ -178,6 +189,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false }) {
       setDeleteStand(null);
       setConfirmCodeInput('');
       await loadData(bucket);
+      onMutated?.();
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Permanent delete failed.');
     } finally {
@@ -370,7 +382,7 @@ export default function StandLifecyclePanel({ isSuperAdmin = false }) {
 
                 {/* Actions by bucket */}
                 <div className="flex flex-wrap gap-1.5 border-t border-white/[0.08] pt-2.5">
-                  {bucket === 'active' && (
+                  {(bucket === 'active' || bucket === 'transfer_pending') && (
                     <>
                       <button
                         type="button"

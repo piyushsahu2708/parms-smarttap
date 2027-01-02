@@ -248,6 +248,9 @@ export default function AdminDashboard() {
   });
 
   const [requests, setRequests] = useState([]);
+  const [transferRequests, setTransferRequests] = useState([]);
+  const [staleDeactivations, setStaleDeactivations] = useState([]);
+  const [lifecycleRefreshKey, setLifecycleRefreshKey] = useState(0);
   const [requestBusyId, setRequestBusyId] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [slotInputs, setSlotInputs] = useState({});
@@ -446,6 +449,7 @@ export default function AdminDashboard() {
         batchesData,
         empData,
         reqData,
+        transfersPayload,
         auditData,
         rolesData,
         ordersData,
@@ -461,6 +465,7 @@ export default function AdminDashboard() {
         safeGet('/admin/slots/batches/', null),
         safeGet('/admin/employees/', []),
         safeGet('/admin/requests/', []),
+        safeGet('/admin/transfers/', { transfers: [], stale_deactivations: [] }),
         safeGet('/admin/audit-logs/', []),
         safeGet('/admin/roles/', []),
         safeGet('/admin/orders/', []),
@@ -501,6 +506,8 @@ export default function AdminDashboard() {
       setEmployees(Array.isArray(empData) ? empData : []);
       setRoles(Array.isArray(rolesData) ? rolesData : []);
       setRequests(Array.isArray(reqData) ? reqData : []);
+      setTransferRequests(Array.isArray(transfersPayload?.transfers) ? transfersPayload.transfers : []);
+      setStaleDeactivations(Array.isArray(transfersPayload?.stale_deactivations) ? transfersPayload.stale_deactivations : []);
       setAuditLogs(Array.isArray(auditData) ? auditData : []);
       setOrders(Array.isArray(ordersData) ? ordersData : []);
       setExpenses(Array.isArray(expData) ? expData : []);
@@ -533,10 +540,70 @@ export default function AdminDashboard() {
   const canSettlePayouts = Boolean(isOwnerAccess || me?.permissions?.can_settle_payouts);
   const canExportCsv = Boolean(isOwnerAccess || me?.permissions?.can_export_csv);
 
-  const pendingRequestsCount = useMemo(
+  const pendingChangeRequestsCount = useMemo(
     () => requests.filter((r) => r.status === 'pending').length,
     [requests]
   );
+  const pendingTransfersCount = useMemo(
+    () => transferRequests.filter((t) => t.status === 'PENDING').length,
+    [transferRequests]
+  );
+  const pendingRequestsCount =
+    pendingChangeRequestsCount + pendingTransfersCount + staleDeactivations.length;
+
+  const handleTransferDecision = async (tr, action) => {
+    setRequestBusyId(`tr-${tr.id}`);
+    clearBanners();
+    try {
+      const token = localStorage.getItem('parms_access_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      if (action === 'approve') {
+        await api.post(resolvePath(`/admin/transfers/${tr.id}/approve/`), {}, { headers });
+        toast.success(`Transfer approved & token rotated for ${tr.slot_code}`);
+      } else if (action === 'unlink') {
+        await api.post(
+          resolvePath(`/admin/stands/${encodeURIComponent(tr.slot_code)}/unlink/`),
+          { reason: tr.reason || 'Unlinked from Requests Queue' },
+          { headers }
+        );
+        toast.success(`${tr.slot_code} unlinked to Previously Assigned Pool`);
+      } else {
+        await api.post(resolvePath(`/admin/transfers/${tr.id}/reject/`), {}, { headers });
+        toast.success(`Transfer rejected for ${tr.slot_code}`);
+      }
+      setLifecycleRefreshKey((k) => k + 1);
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      const msg = extractApiError(err, 'Transfer action failed');
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setRequestBusyId(null);
+    }
+  };
+
+  const handleUnlinkStaleStand = async (item) => {
+    setRequestBusyId(`stale-${item.slot_code}`);
+    clearBanners();
+    try {
+      const token = localStorage.getItem('parms_access_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      await api.post(
+        resolvePath(`/admin/stands/${encodeURIComponent(item.slot_code)}/unlink/`),
+        { reason: item.audit_action || 'owner_account_deleted' },
+        { headers }
+      );
+      toast.success(`${item.slot_code} cleaned up & moved to Previously Assigned Pool`);
+      setLifecycleRefreshKey((k) => k + 1);
+      await loadAll(analyticsPeriod);
+    } catch (err) {
+      const msg = extractApiError(err, 'Failed to unlink stale stand');
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setRequestBusyId(null);
+    }
+  };
   const pendingEmployeesCount = useMemo(
     () => employees.filter((e) => e.approval_status === 'pending').length,
     [employees]
@@ -1207,9 +1274,23 @@ export default function AdminDashboard() {
     unclaimed: Math.max(0, sortedSlots.length - shops.length),
   };
 
+  const activeShopsList = useMemo(
+    () =>
+      shops.filter(
+        (s) =>
+          s.status === 'active' &&
+          s.card_code &&
+          !staleDeactivations.some((st) => st.slot_code?.toLowerCase() === String(s.card_code).toLowerCase())
+      ),
+    [shops, staleDeactivations]
+  );
+
   const activeShop = useMemo(
-    () => shops.find((s) => s.id === selectedShopId) || shops[0] || null,
-    [shops, selectedShopId]
+    () =>
+      activeShopsList.find((s) => s.id === selectedShopId) ||
+      activeShopsList[0] ||
+      null,
+    [activeShopsList, selectedShopId]
   );
   const recentLogs = summary?.recent_logs || auditLogs.slice(0, 6);
 
@@ -1573,7 +1654,7 @@ export default function AdminDashboard() {
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
             <div className="text-xs text-slate-400">Total Active Shops</div>
             <div className="mt-1 text-lg sm:text-[30px] font-extrabold text-white tabular-nums">
-              <NumberRoll value={kpis.active_shops} suffix=" Shops" />
+              <NumberRoll value={activeShopsList.length} suffix=" Shops" />
             </div>
             <div className="mt-1 text-xs text-emerald-400">Pune Directory Live</div>
           </div>
@@ -1592,7 +1673,7 @@ export default function AdminDashboard() {
               <NumberRoll value={pendingRequestsCount + pendingEmployeesCount} />
             </div>
             <div className="mt-1 text-xs text-slate-400">
-              {pendingRequestsCount} URL · {pendingEmployeesCount} Staff
+              {pendingTransfersCount + staleDeactivations.length} Stands · {pendingChangeRequestsCount} URL · {pendingEmployeesCount} Staff
             </div>
           </div>
           <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0E1726] p-4">
@@ -1609,22 +1690,163 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'requests' && (
-          <section className="rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-bold text-white">Change Requests &amp; Approvals</h2>
-                <p className="text-xs text-slate-400">
-                  Approve karne par shop ka Google Review URL turant update ho jayega.
-                </p>
+          <section className="space-y-4 text-xs">
+            {/* Stale stands detected from recent owner_account_deleted / account_deactivated logs */}
+            {staleDeactivations.length > 0 && (
+              <div className="rounded-2xl border border-amber-400/40 bg-amber-950/35 p-4 space-y-3">
+                <div>
+                  <h2 className="text-sm font-bold text-amber-200">
+                    Account Deactivation / Stale Stand Review ({staleDeactivations.length})
+                  </h2>
+                  <p className="text-xs text-amber-100/80">
+                    These stands appear in recent owner deletion logs but still carry an owner or active status.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  {staleDeactivations.map((item) => (
+                    <div
+                      key={item.slot_code}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/25 bg-[#0B1814]/90 p-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+                            ACCOUNT_DEACTIVATION
+                          </span>
+                          <strong className="uppercase text-[#F4F7F6]">{item.slot_code}</strong>
+                          <span className="text-[#9FB0AA]">({item.status})</span>
+                        </div>
+                        <div className="text-[#C8D5D0]">
+                          Owner: <strong>{item.shop_name || item.owner_username || 'Deleted owner'}</strong>
+                          {item.owner_email ? ` · ${item.owner_email}` : ''}
+                        </div>
+                        <div className="text-[11px] text-[#9FB0AA]">
+                          Event: {item.audit_action}
+                          {item.detected_at ? ` · ${new Date(item.detected_at).toLocaleString()}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={requestBusyId === `stale-${item.slot_code}`}
+                        onClick={() => handleUnlinkStaleStand(item)}
+                        className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 font-bold text-[#06100D] hover:bg-amber-400 disabled:opacity-60"
+                      >
+                        Review &amp; Unlink
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => loadAll(analyticsPeriod)}
-                className="rounded-lg border border-slate-700 bg-[#070D17] px-3 py-2 text-emerald-300"
-              >
-                Reload
-              </button>
+            )}
+
+            {/* Stand Transfer / Handover Queue */}
+            <div className="rounded-2xl border border-[#D4AF37]/22 bg-[rgba(11,24,20,0.88)] p-4 space-y-3 backdrop-blur-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#F4F7F6]">
+                    Stand Transfers &amp; Handovers ({pendingTransfersCount} pending)
+                  </h2>
+                  <p className="text-xs text-[#9FB0AA]">
+                    Approve reassignment (rotates token), unlink to Previously Assigned Pool, or reject.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadAll(analyticsPeriod)}
+                  className="min-h-[38px] rounded-xl border border-[#D4AF37]/25 bg-[#0A1412] px-3 font-semibold text-[#34D399]"
+                >
+                  Reload
+                </button>
+              </div>
+
+              {transferRequests.length === 0 ? (
+                <div className="rounded-xl border border-white/[0.08] bg-[#0A1412] p-4 text-center text-[#9FB0AA]">
+                  No stand transfer requests yet.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {transferRequests.map((tr) => (
+                    <div
+                      key={tr.id}
+                      className="flex flex-col gap-3 rounded-xl border border-[#D4AF37]/20 bg-[#0A1412] p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/12 px-2 py-0.5 text-[10px] font-bold text-[#E5C76B]">
+                            {tr.request_type || 'TRANSFER'}
+                          </span>
+                          <strong className="uppercase text-[#F4F7F6]">{tr.slot_code}</strong>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              tr.status === 'PENDING'
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : tr.status === 'APPROVED'
+                                ? 'bg-[#10B981]/20 text-[#34D399]'
+                                : 'bg-rose-500/20 text-rose-300'
+                            }`}
+                          >
+                            {tr.status}
+                          </span>
+                        </div>
+                        <div className="text-[#C8D5D0] break-words">
+                          From: <strong>{tr.from_owner_username}</strong>
+                          {tr.from_owner_email ? ` (${tr.from_owner_email})` : ''} → To:{' '}
+                          <strong className="text-[#34D399]">
+                            {tr.to_owner_email || tr.to_owner_phone || '—'}
+                          </strong>
+                        </div>
+                        {tr.reason && <div className="text-[#9FB0AA]">Reason: {tr.reason}</div>}
+                        {tr.created_at && (
+                          <div className="text-[11px] text-[#9FB0AA]">
+                            Requested: {new Date(tr.created_at).toLocaleString()}
+                          </div>
+                        )}
+                      </div>
+
+                      {tr.status === 'PENDING' && (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={requestBusyId === `tr-${tr.id}`}
+                            onClick={() => handleTransferDecision(tr, 'approve')}
+                            className="min-h-[40px] rounded-xl bg-[#10B981] px-3 font-bold text-[#06100D] hover:bg-[#34D399] disabled:opacity-60"
+                          >
+                            Approve &amp; Transfer
+                          </button>
+                          <button
+                            type="button"
+                            disabled={requestBusyId === `tr-${tr.id}`}
+                            onClick={() => handleTransferDecision(tr, 'unlink')}
+                            className="min-h-[40px] rounded-xl border border-amber-400/40 bg-amber-500/12 px-3 font-semibold text-amber-200 hover:bg-amber-500/22 disabled:opacity-60"
+                          >
+                            Approve Unlink to Pool
+                          </button>
+                          <button
+                            type="button"
+                            disabled={requestBusyId === `tr-${tr.id}`}
+                            onClick={() => handleTransferDecision(tr, 'reject')}
+                            className="min-h-[40px] rounded-xl border border-rose-500/45 bg-rose-950/40 px-3 font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-60"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
+
+            {/* Existing URL / Slot Change Requests */}
+            <div className="rounded-2xl border border-[#D4AF37]/20 bg-[rgba(11,24,20,0.84)] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-[#F4F7F6]">Change Requests &amp; Approvals</h2>
+                  <p className="text-xs text-[#9FB0AA]">
+                    Approve karne par shop ka Google Review URL turant update ho jayega.
+                  </p>
+                </div>
+              </div>
 
             {requests.length === 0 ? (
               <EmptyState
@@ -1692,6 +1914,7 @@ export default function AdminDashboard() {
                 ))}
               </div>
             )}
+            </div>
           </section>
         )}
 
@@ -1889,13 +2112,13 @@ export default function AdminDashboard() {
             <section className="min-w-0 xl:col-span-5 rounded-2xl border border-slate-800 bg-[#0E1726] p-4 space-y-3 text-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-white">Active Shop Inspector</h2>
-                {shops.length > 1 && (
+                {activeShopsList.length > 1 && (
                   <select
                     value={activeShop?.id || ''}
                     onChange={(e) => setSelectedShopId(Number(e.target.value))}
                     className="w-full sm:w-auto rounded-lg border border-slate-700 bg-[#070D17] px-2 py-1 text-xs text-white"
                   >
-                    {shops.map((s) => (
+                    {activeShopsList.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.card_code || '—'})
                       </option>
@@ -2546,7 +2769,11 @@ export default function AdminDashboard() {
         )}
 
         {activeNav === 'stands-lifecycle' && (
-          <StandLifecyclePanel isSuperAdmin={Boolean(me?.admin_role === 'SUPER_ADMIN' || me?.is_superuser)} />
+          <StandLifecyclePanel
+            isSuperAdmin={Boolean(me?.admin_role === 'SUPER_ADMIN' || me?.is_superuser)}
+            refreshKey={lifecycleRefreshKey}
+            onMutated={() => loadAll(analyticsPeriod)}
+          />
         )}
 
         {activeNav === 'qr-grid' && (

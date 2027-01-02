@@ -15,6 +15,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .models import (
+    AuditLog,
     CardSlot,
     Shop,
     StandAuditLog,
@@ -25,6 +26,7 @@ from .views import (
     GENERIC_TOO_MANY_ATTEMPTS_MESSAGE,
     IsActiveAdmin,
     _api_base_url,
+    _bump_cache_version,
     _cache_incr_limited,
     _frontend_base_url,
     _get_client_ip,
@@ -108,11 +110,14 @@ def _log_stand_audit(stand, slot_code: str, actor, action: str, meta=None):
 
 
 def _invalidate_hub_cache(slot_code: str):
-    if not slot_code:
-        return
+    if slot_code:
+        try:
+            cache.delete(f'hub_cfg:{slot_code.lower()}')
+            cache.delete(f'review_cfg:{slot_code.lower()}')
+        except Exception:
+            pass
     try:
-        cache.delete(f'hub_cfg:{slot_code.lower()}')
-        cache.delete(f'review_cfg:{slot_code.lower()}')
+        _bump_cache_version('dash_ver')
     except Exception:
         pass
 
@@ -590,14 +595,24 @@ def admin_stands_bucket_view(request):
     }
 
     rows = []
-    counts = {'active': 0, 'unclaimed': 0, 'previously_assigned': 0, 'hold': 0, 'retired': 0}
+    counts = {
+        'active': 0,
+        'unclaimed': 0,
+        'previously_assigned': 0,
+        'transfer_pending': 0,
+        'hold': 0,
+        'retired': 0,
+    }
 
     for stand in stands:
         shop = _get_slot_shop(stand)
         owner = stand.owner or (_get_shop_owner(shop) if shop else None)
         eff = _effective_stand_status(stand, shop, owner)
 
-        if eff in (CardSlot.Status.ACTIVE, CardSlot.Status.TRANSFER_PENDING):
+        if eff == CardSlot.Status.TRANSFER_PENDING:
+            counts['transfer_pending'] += 1
+            row_bucket = 'transfer_pending'
+        elif eff == CardSlot.Status.ACTIVE:
             counts['active'] += 1
             row_bucket = 'active'
         elif eff == CardSlot.Status.UNCLAIMED:
@@ -629,11 +644,55 @@ def admin_transfers_list_view(request):
     qs = StandTransferRequest.objects.select_related('stand', 'from_owner', 'to_owner', 'reviewed_by')
     if req_status in ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'):
         qs = qs.filter(status=req_status)
+
+    # Detect any stale stands referenced by owner_account_deleted / account_deactivated audit logs
+    stale_deactivations = []
+    try:
+        recent_deletes = AuditLog.objects.filter(
+            action__in=('owner_account_deleted', 'account_deactivated')
+        ).order_by('-created_at')[:40]
+        flagged_codes = {}
+        for log in recent_deletes:
+            details = log.details or {}
+            codes = list(details.get('freed_slot_codes') or []) + list(details.get('unlinked_stands') or [])
+            if log.tenant_slot:
+                codes.append(log.tenant_slot)
+            for c in codes:
+                norm = str(c or '').strip().lower()
+                if norm and norm not in flagged_codes:
+                    flagged_codes[norm] = {
+                        'action': log.action,
+                        'username': details.get('username') or '',
+                        'timestamp': log.created_at.isoformat() if log.created_at else None,
+                    }
+
+        if flagged_codes:
+            for st in CardSlot.objects.select_related('owner', 'shop', 'shop__owner').filter(
+                code__in=list(flagged_codes.keys())
+            ):
+                shop = _get_slot_shop(st)
+                owner = st.owner or (_get_shop_owner(shop) if shop else None)
+                is_real_shop = bool(shop) and not _is_dummy_slot_shop(shop, owner)
+                if owner is not None or is_real_shop or st.status == CardSlot.Status.ACTIVE:
+                    info = flagged_codes.get(st.code.lower(), {})
+                    stale_deactivations.append({
+                        'slot_code': st.code,
+                        'status': st.status,
+                        'owner_username': owner.username if owner else info.get('username', ''),
+                        'owner_email': (owner.email or '') if owner else '',
+                        'shop_name': shop.name if is_real_shop else '',
+                        'audit_action': info.get('action', 'owner_account_deleted'),
+                        'detected_at': info.get('timestamp'),
+                    })
+    except Exception:
+        stale_deactivations = []
+
     return Response(
         {
             'transfers': [
                 {
                     'id': tr.id,
+                    'request_type': 'TRANSFER',
                     'slot_code': tr.stand.code,
                     'stand_status': tr.stand.status,
                     'from_owner_id': tr.from_owner_id,
@@ -649,7 +708,8 @@ def admin_transfers_list_view(request):
                     'created_at': tr.created_at.isoformat() if tr.created_at else None,
                 }
                 for tr in qs[:200]
-            ]
+            ],
+            'stale_deactivations': stale_deactivations,
         }
     )
 
